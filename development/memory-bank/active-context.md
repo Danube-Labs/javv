@@ -1,23 +1,24 @@
 # Active context
 
-As of: 2026-11-25
+As of: 2026-12-07
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
 
 ## Where the project is
 
-- The last release is 0.9.14 (2026-11-25). It holds the fixes for five issues from a 0.9.13
-  deployment. The operator closed the five issues:
-  - Issue 1294: an image name keeps its tag, and Findings takes a Tag filter and a No tag flag.
-  - Issue 1292: the New findings strip under Scan ingest, and as a dashboard panel.
-  - Issue 1293: the Scan ingest strip follows the scan filters of its screen.
-  - Issue 1291: a range of 2 days or less starts at the exact time, on the clock of the backend.
-  - Issue 1313: an Exact range of the time picker that ends now starts at its From time.
+- The last release is 0.9.15 (2026-11-26). It holds two issues from a 0.9.14 deployment:
+  - Issue 1317 (closed): the Image and Tag groups of the filter list of Findings, and a Tag column.
+  - Issue 1318 (open), slice 1: each read at a past time logs the time of each of its steps.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
 
+- Issue 1318: a read at a past time takes 3 to 12 s. PRs 1324 and 1336 merged slices 1 and 2.
+  Slice 2 gives a CI parity test and an A/B rig. The first full run of the rig on the dev store
+  started on 2026-12-07, and its result goes on the issue.
+- Slices 3 to 6 of issue 1318 change the reader. They wait for Q6, the design of the new reader
+  (comment 7184018192). Q4 and Q5 are also open.
 - Issue 1263 closes after a new scan of the deployment that reported the 1,360 findings, on 0.9.12.
 
 Apart from this, the operator chooses the next step from the tables below.
@@ -89,6 +90,9 @@ Small items that no issue tracks.
 - An Exact range counts its To time as now only when it is at most 60 seconds before now. The To
   field has minutes only. So a To of the current minute that a user applies in the next minute goes
   to a past time. No change, by the word of the operator (after issue 1313).
+- With the parity test of issue 1318, the CI Pytest step of the first push of PR 1336 took 9 min
+  9 s. The bar in `development/standards/testing.md` is 5 minutes. The ten CI runs before that PR
+  took 5 min 12 s to 8 min 17 s.
 
 ## Open, in the 1.0.0 milestone
 
