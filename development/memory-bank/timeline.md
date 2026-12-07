@@ -203,6 +203,23 @@ On 2026-10-10 each open issue went into the 1.0.0 milestone (issue 555, phase 3)
     From time (issue 1313, PR 1314).
   - The audited lines of PRs 1297 to 1305 are in strict STE (PR 1315).
   - These changes shipped in 0.9.14 (2026-11-25).
+- **The work for 0.9.15** (2026-11-25 to 2026-11-26): the filter list of Findings (issue 1317)
+  and the first slice of the slow reads at a past time (issue 1318).
+  - The facets count the image and the tag, now and at a past time (issue 1317, PR 1320).
+  - The filter list of Findings has an Image group and a Tag group, and Findings has a Tag column
+    (issue 1317, PR 1322).
+  - The Tag and Assignee lists leave out the empty value. A long answer of the MCP tool
+    `count_findings` keeps the first values of each list, and its `cut` field tells how many
+    (issue 1317, PR 1323).
+  - Each read at a past time writes one `past-time read` line at `info`, with the time of each
+    step. At a past time, a groups cursor with no key gets a 422 before the read starts (issue
+    1318, slice 1, PR 1324).
+  - These changes shipped in 0.9.15 (2026-11-26).
+- **The work after 0.9.15** (from 2026-11-26): slice 2 of issue 1318.
+  - A CI test compares a reference reader and a candidate reader at a past time, on seven built
+    edge cases of the scan history. A rig compares the past-time reads of `main` and of a branch
+    on one store, through HTTP (PR 1336). The slices that change the reader must pass both.
+  - These changes wait for the next release.
 
 ## 6. Releases
 
@@ -210,6 +227,7 @@ Each release in `CHANGELOG.md`, with what it brought. `CHANGELOG.md` has the ful
 
 | Release | Date | What it brought |
 |---|---|---|
+| 0.9.15 | 2026-11-26 | Findings has an Image group and a Tag group in its filter list, and a Tag column (issue 1317). The Tag and Assignee lists leave out the empty value. Each read at a past time logs the time of each of its steps (issue 1318). The database schema stays 23 |
 | 0.9.14 | 2026-11-25 | Findings takes a Tag filter and a No tag flag, and an image name with a tag and a digest keeps its tag (issue 1294). A New findings strip sits under Scan ingest (issue 1292). Scan ingest follows the scan filters of its screen (issue 1293). A range of 2 days or less that ends now starts at its exact time (issues 1291 and 1313). The database schema stays 23 |
 | 0.9.13 | 2026-11-23 | The frontend image, CI and the dev setup run Node.js 26, and the frontend tests run on Vitest 5 (issue 1283). The web app uses Vue 3.5.46. The database schema stays 23 |
 | 0.9.12 | 2026-11-21 | The JAVV images have 88 findings, against 1,517 on 0.9.11: Python 3.14 on Alpine and no package managers (issue 1263). Ingest refuses JSON nested deeper than 64 levels. The chart tooltips show their dots under the policy (issue 1272). The backend log shows the policy violations of the browser, and the frontend server logs `backend slow` in place of false 502 warnings (issue 1275). The database schema stays 23 |

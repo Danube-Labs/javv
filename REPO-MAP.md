@@ -16,8 +16,9 @@ issue per feature. The 0.9 releases added the MCP server for AI agents (0.9.6, #
 Nomad cluster and a Docker Compose host (0.9.9, #1155), the files where a scanner found a finding
 (0.9.10, #1077), the app text in strict STE (0.9.11, #1247), Python 3.14 images with 88 findings
 (0.9.12, #1263), Node.js 26 in the frontend image (0.9.13, #1283), and the Tag filter, the New
-findings strip and exact short ranges (0.9.14, #1291 to #1294 and #1313). The newest release is
-**0.9.14** (2026-11-25), and `development/memory-bank/timeline.md` has each release. **Now:** the 1.0.0 hardening
+findings strip and exact short ranges (0.9.14, #1291 to #1294 and #1313). 0.9.15 added the Image
+and Tag groups of the filter list, and the step times of the past-time reads (#1317 and #1318).
+The newest release is **0.9.15** (2026-11-26), and `development/memory-bank/timeline.md` has each release. **Now:** the 1.0.0 hardening
 milestone. #555 has the roadmap and its burn order, and the open work is in
 `development/memory-bank/active-context.md`.
 
