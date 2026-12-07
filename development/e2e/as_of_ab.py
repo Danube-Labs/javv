@@ -13,7 +13,8 @@ copy of that side, then compares the bytes of the two files.
 
 The two backends must use the same store and settings, with JAVV_SCHEDULER_ENABLED=false: a
 backend with its schedules on runs the report drain itself, so it could build the export of the
-other side. Each backend writes its log to its file. The rig reads the `past-time read` line of
+other side. No other process with its schedules on may use the store either. Before the drain of
+a side runs, the rig checks that the report still waits for it. Each backend writes its log to its file. The rig reads the `past-time read` line of
 each request there, by the `X-Request-ID` that it sends.
 
 Settings: JAVV_AB_PASSWORD (the admin password, as for image-ab.sh). The shell that starts the
@@ -35,7 +36,15 @@ The run folder (development/e2e/logs/as-of-ab/<time>/) holds:
   store.json     the document counts of the store at the start and at the end
 
 The rig writes a row as soon as a case ends, so `--resume <run folder>` continues after a stop.
-It exits 1 when a case is not equal, a request fails (no answer, or 5xx), or the store changed.
+A case fails on no answer, or on a status other than 200, 201 and 422: a 401 or a 429 on the
+two sides would look equal. A page is compared without the bytes of its cursor.
+An export case measures the drain process: its time (with the start of `uv` and Python), its CPU
+and peak memory (wait4), and its `past-time read` lines (drains/<n>-<side>.log). The drain runs
+with JAVV_REPORT_DRAIN_SLEEP_MS=0, so its time is the work.
+The rig writes rows to the store as it runs: sessions, reports, their chunks and notifications,
+and the audit rows of these. The store guard counts the history that a past-time read replays,
+the revoked decisions and the SLA policy.
+It exits 1 when a case is not equal, a case fails, a row is cut off, or the store changed.
 """
 
 import argparse
@@ -108,12 +117,15 @@ EXPORTS = (
     ("cyclonedx", "trivy"),
     ("cyclonedx", "grype"),
 )
+# 422 is the refusal of an input that the history does not keep; each other status fails
+OK_STATUSES = (200, 201, 422)
 # the history that a past-time read replays: a change of these counts fails the run
 STORE_COUNTS = {
     "scan records": ("javv-scan-events-*", None),
     "history rows": ("javv-finding-occurrences-*", None),
     "image records": ("javv-images-*", None),
     "decisions": ("system-decisions", None),
+    "revoked decisions": ("system-decisions", {"exists": {"field": "revoked_at"}}),
     "finding rows of the audit log": (
         "system-audit-log-*",
         {"term": {"entity_type": "finding"}},
@@ -233,16 +245,58 @@ class Side:
                 lines.append(line)
         return lines
 
-    def drain(self) -> int:
-        """Runs the report drain of this side's code, as the scheduler would."""
-        done = subprocess.run(
-            ["uv", "run", "python", "-m", "backend.jobs.report_drain"],
-            cwd=self.root / "backend",
-            capture_output=True,
-            timeout=3600,
-            check=False,
-        )
-        return done.returncode
+    def drain(self, log: Path) -> dict[str, Any]:
+        """Runs the report drain of this side's code, as the scheduler would, and measures that
+        process: the export work runs there, not in the backend. The pause between pages of an
+        export (JAVV_REPORT_DRAIN_SLEEP_MS) is 0, so the time is the work."""
+        env = dict(os.environ, JAVV_REPORT_DRAIN_SLEEP_MS="0")
+        started = time.monotonic()
+        with log.open("wb") as out:
+            child = subprocess.Popen(
+                ["uv", "run", "python", "-m", "backend.jobs.report_drain"],
+                cwd=self.root / "backend",
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                env=env,
+            )
+            timer = threading.Timer(3600, child.kill)
+            timer.start()
+            # wait4 gives the CPU and the peak memory of the drain and of its children
+            _, status, usage = os.wait4(child.pid, 0)
+            timer.cancel()
+            child.returncode = os.waitstatus_to_exitcode(status)
+        lines = [
+            _key_values(raw)
+            for raw in log.read_text(errors="replace").splitlines()
+            if "past-time read" in raw
+        ]
+        return {
+            "code": child.returncode,
+            "ms": (time.monotonic() - started) * 1000,
+            "cpu_ms": (usage.ru_utime + usage.ru_stime) * 1000,
+            "peak_rss_mib": usage.ru_maxrss / 1024,  # KiB on Linux
+            "lines": lines,
+        }
+
+
+def _key_values(raw: str) -> dict[str, Any]:
+    """The fields of a log line. A job started from its command line logs `key=value` text,
+    and a backend under uvicorn logs JSON."""
+    try:
+        line = json.loads(raw)
+        if isinstance(line, dict):
+            return line
+    except ValueError:
+        pass
+    out: dict[str, Any] = {}
+    for word in raw.split():
+        key, sep, value = word.partition("=")
+        if sep:
+            try:
+                out[key] = float(value)
+            except ValueError:
+                out[key] = value
+    return out
 
 
 class Peak:
@@ -290,8 +344,10 @@ def search_stats(store: str) -> tuple[int, int]:
     return sum(x["query_total"] for x in s), sum(x["query_time_in_millis"] for x in s)
 
 
-def store_counts(store: str) -> dict[str, int]:
-    out = {}
+def store_counts(store: str) -> dict[str, Any]:
+    """The document counts of the history, and the SLA policy, which judges `overdue` at T.
+    A revoke changes a decision in place, so its count is apart from the count of decisions."""
+    out: dict[str, Any] = {}
     for name, (index, query) in STORE_COUNTS.items():
         body = {"query": query} if query else None
         path = f"/{index}/_count?ignore_unavailable=true"
@@ -300,6 +356,13 @@ def store_counts(store: str) -> dict[str, int]:
             if body
             else store_get(store, path)["count"]
         )
+    try:
+        policy = store_get(store, "/system-config/_doc/sla").get("_source")
+    except urllib.error.HTTPError:
+        policy = None  # no policy stored: the defaults apply
+    out["SLA policy"] = hashlib.sha256(
+        json.dumps(policy, sort_keys=True).encode()
+    ).hexdigest()
     return out
 
 
@@ -443,7 +506,7 @@ def filter_sets(
         params = [(k, fill.get(v, v)) for k, v in filters]
         if all(v is not None for _, v in params):
             out.append((f"set {i}", params))
-    for view in views:
+    for i, view in enumerate(views, 1):
         params = []
         for k, v in (view.get("preset") or {}).items():
             for one in v if isinstance(v, list) else [v]:
@@ -451,7 +514,7 @@ def filter_sets(
                     params.append(
                         (k, str(one).lower() if isinstance(one, bool) else str(one))
                     )
-        out.append((f"view {view.get('name')}", params))
+        out.append((f"view {i} {view.get('name')}", params))
     return out
 
 
@@ -540,6 +603,10 @@ def canonical(status: int, raw: bytes) -> bytes:
     if isinstance(body, dict):
         # an error answer echoes the X-Request-ID, and the rig sends each side its own
         body.pop("request_id", None)
+        if "next_cursor" in body:
+            # the cursor is opaque, so a new reader can encode it in another way: the compare
+            # takes the rows, the total and whether a next page exists (review of PR 1336)
+            body["next_cursor"] = body["next_cursor"] is not None
     return json.dumps([status, body], sort_keys=True, separators=(",", ":")).encode()
 
 
@@ -560,9 +627,11 @@ def run_side(side: Side, case: Case, n: int) -> dict[str, Any]:
     q0, qms0 = search_stats(STORE)
     cpu0, started = side.cpu_ms(), time.monotonic()
     answers, statuses, requests = [], [], 0
+    drained: dict[str, Any] | None = None
     with Peak(side) as peak:
         if case.export:
-            status, payload = export(side, case, rid)
+            log = OUT / "drains" / f"{n}-{side.name}.log"
+            status, payload, drained = export(side, case, rid, log)
             statuses.append(status)
             answers.append(payload)
             requests += 1
@@ -585,16 +654,24 @@ def run_side(side: Side, case: Case, n: int) -> dict[str, Any]:
     cpu = side.cpu_ms() - cpu0
     q1, qms1 = search_stats(STORE)
     lines = side.reader_lines(rid)
+    peak_mib = peak.peak
+    if drained is not None:
+        # the export work runs in the drain process: its CPU, memory and reader lines count
+        cpu += drained["cpu_ms"]
+        # the peak of the drain itself: the backend keeps its memory from earlier cases
+        peak_mib = drained["peak_rss_mib"]
+        lines += drained["lines"]
     joined = b"\n".join(answers)
     return {
         "status": max(statuses),
-        "fail": any(s == 0 or s >= 500 for s in statuses),
+        # 401, 403 or 429 on both sides would look equal: only these answers count as a read
+        "fail": any(s not in OK_STATUSES for s in statuses),
         "hash": hashlib.sha256(joined).hexdigest(),
         "answer": joined,
         "requests": requests,
         "ms": round(ms, 1),
         "cpu_ms": round(cpu, 1),
-        "peak_rss_mib": round(peak.peak, 1),
+        "peak_rss_mib": round(peak_mib, 1),
         "os_queries": q1 - q0,
         "os_query_ms": qms1 - qms0,
         "reader_ms": round(sum(x.get("total_ms", 0) for x in lines), 1),
@@ -602,8 +679,11 @@ def run_side(side: Side, case: Case, n: int) -> dict[str, Any]:
     }
 
 
-def export(side: Side, case: Case, rid: str) -> tuple[int, bytes]:
-    """A report at T on this side: enqueue, run this side's drain, read the status, download."""
+def export(
+    side: Side, case: Case, rid: str, log: Path
+) -> tuple[int, bytes, dict[str, Any] | None]:
+    """A report at T on this side: enqueue, run this side's drain, read the status, download.
+    Gives the status, the file and the measures of the drain."""
     assert case.export is not None
     fmt, scanner = case.export
     params: dict[str, Any] = {"format": fmt} | ({"scanner": scanner} if scanner else {})
@@ -616,14 +696,20 @@ def export(side: Side, case: Case, rid: str) -> tuple[int, bytes]:
     }
     status, raw = side.call("POST", "/api/v1/reports", [], f"{rid}enqueue", body)
     if status != 201:
-        return status, canonical(status, raw)
+        return status, canonical(status, raw), None
     report_id = json.loads(raw)["report_id"]
-    if side.drain() != 0:
-        return 0, b"drain failed"
+    # the report must still wait for the drain of this side: a drain of other code that took it
+    # first would build both files, and the two would be equal for the wrong reason
+    status, raw = side.call("GET", f"/api/v1/reports/{report_id}", [], f"{rid}queued")
+    if status != 200 or json.loads(raw).get("status") != "pending":
+        return 0, b"the report did not wait for the drain of this side: " + raw, None
+    drained = side.drain(log)
+    if drained["code"] != 0:
+        return 0, f"drain exit code {drained['code']}, log {log}".encode(), drained
     status, raw = side.call("GET", f"/api/v1/reports/{report_id}", [], f"{rid}status")
     doc = json.loads(raw) if status == 200 else {}
     if doc.get("status") != "done":
-        return status if status != 200 else 0, canonical(status, raw)
+        return status if status != 200 else 0, canonical(status, raw), drained
     token = doc["download_token"]
     status, raw = side.call(
         "GET",
@@ -631,12 +717,14 @@ def export(side: Side, case: Case, rid: str) -> tuple[int, bytes]:
         [("token", token)],
         f"{rid}download",
     )
-    return status, stable_export(raw) if status == 200 else canonical(status, raw)
+    payload = stable_export(raw) if status == 200 else canonical(status, raw)
+    return status, payload, drained
 
 
 # --- the run ---------------------------------------------------------------------------------
 
 STORE = "http://127.0.0.1:9200"
+OUT = Path(".")  # the run folder, set by main()
 
 
 def times_of(
@@ -659,7 +747,7 @@ def times_of(
 
 
 def main() -> int:
-    global STORE
+    global STORE, OUT
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
@@ -699,6 +787,8 @@ def main() -> int:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out = args.resume or Path(__file__).parent / "logs" / "as-of-ab" / stamp
     (out / "diffs").mkdir(parents=True, exist_ok=True)
+    (out / "drains").mkdir(exist_ok=True)
+    OUT = out
     csv_path = out / "cases.csv"
     done: set[str] = set()
     if csv_path.exists():
@@ -706,6 +796,7 @@ def main() -> int:
             done = {
                 f"{r['cluster']}|{r['as_of']}|{r['read']}|{r['params']}"
                 for r in csv.DictReader(f)
+                if r.get("history_ms_b") not in (None, "")  # a cut-off row runs again
             }
     store_file = out / "store.json"
     counts = json.loads(store_file.read_text()) if store_file.exists() else {}
@@ -787,6 +878,11 @@ def main() -> int:
                         row[f"{k}_a"], row[f"{k}_b"] = ra[k], rb[k]
                     writer.writerow(row)
                     f.flush()
+                    sys.stdout.write(
+                        f"{n} {'equal' if equal else 'NOT EQUAL'} {case.cluster[:8]} "
+                        f"{case.as_of.isoformat()} {case.read}\n"
+                    )
+                    sys.stdout.flush()
 
     counts["end"] = store_counts(STORE)
     store_file.write_text(json.dumps(counts, indent=2))
@@ -799,7 +895,11 @@ def _median(rows: list[dict[str, str]], column: str) -> int:
 
 def report(out: Path, counts: dict[str, Any]) -> int:
     with (out / "cases.csv").open() as f:
-        rows = list(csv.DictReader(f))
+        read = list(csv.DictReader(f))
+    rows = [r for r in read if r.get("history_ms_b") not in (None, "")]
+    cut = len(read) - len(
+        rows
+    )  # a row that a crash cut off; --resume does that case again
     unequal = [r for r in rows if r["equal"] != "True"]
     failed = [
         r
@@ -811,7 +911,8 @@ def report(out: Path, counts: dict[str, Any]) -> int:
         "# The A/B test of the past-time reads",
         "",
         f"- Cases: {len(rows)}. Equal: {len(rows) - len(unequal)}. Not equal: {len(unequal)}.",
-        f"- Failed requests (no answer or 5xx): {len(failed)}.",
+        f"- Failed cases (no answer, or a status other than 200, 201 and 422): {len(failed)}.",
+        f"- Rows that a stop cut off (left out; --resume runs them again): {cut}.",
         f"- The store {'CHANGED' if changed else 'did not change'} during the run:",
         f"  start {counts['start']}, end {counts['end']}.",
         "",
@@ -837,7 +938,7 @@ def report(out: Path, counts: dict[str, Any]) -> int:
         ]
     (out / "report.md").write_text("\n".join(lines) + "\n")
     sys.stdout.write(f"{out / 'report.md'}\n")
-    return 1 if unequal or failed or changed else 0
+    return 1 if unequal or failed or changed or cut else 0
 
 
 if __name__ == "__main__":

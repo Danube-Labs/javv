@@ -379,3 +379,8 @@ about 12,000 history rows at a scan time.
   inventory run of that cycle had no commit yet at that time.
 - A facets read with a filter that the history does not keep (for example `kev=true`) took about
   0.7 s before its 422: it rebuilds first. This gap is older than the rig.
+- After the review of PR 1336, the rig measures the drain of an export (`wait4`, its log, the pause
+  between pages at 0), fails a status other than 200, 201 and 422, and compares a page without the
+  bytes of its cursor. A against A at the oldest scan time of the same cluster: 172 cases, 172
+  equal, 0 failed, and the store did not change. A CSV export at T then took 1.7 s, with a drain
+  peak of 153 MiB and a reader line of 808 ms.

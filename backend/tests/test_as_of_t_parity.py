@@ -14,6 +14,7 @@ each time; the full set (all sorts and orders, each facet, each group, each filt
 
 import asyncio
 import dataclasses
+import difflib
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
@@ -49,13 +50,12 @@ GOLDEN = json.loads((Path(__file__).parent / "fixtures/envelope-trivy-golden.jso
 CLUSTER = GOLDEN["cluster_id"]
 DIGEST = GOLDEN["image_digest"]
 ORDER = GOLDEN["scan_order"]
+# the second image of the two-scanner seed: another digest, scanned in another cycle
+DIGEST_2 = "sha256:" + "bb22" * 16
 # the read windows of the trends: wide enough for each seed, which writes its scans now
 DAYS = 30
 # small pages, so that each walk has several pages on a seed of 29 findings
 PAGE = 7
-
-pytestmark = requires_opensearch
-
 
 # --- the seeds ----------------------------------------------------------------------------
 
@@ -179,7 +179,7 @@ async def _seed_rollover_retry(client: AsyncOpenSearch, prefix: str) -> list[Fac
     await _ingest(client, prefix, _scan(20, 2))
     rescanned = await _mark()
     await _refresh(client, prefix)
-    for series in ("javv-scan-events", "javv-finding-occurrences"):
+    for series in ("javv-scan-events", "javv-finding-occurrences", "javv-images"):
         resp = await client.search(
             index=f"{prefix}{series}-{CLUSTER}-*",
             body={
@@ -298,6 +298,41 @@ async def _seed_retention_drop(client: AsyncOpenSearch, prefix: str) -> list[Fac
     return [Fact(dropped, 0), Fact(kept, 22), Fact(await _mark(), 29)]
 
 
+def _grype(env: IngestEnvelope) -> IngestEnvelope:
+    """The same scan as Grype sends it: its scanner name, its tuning and its severity words."""
+    raw = env.model_dump()
+    findings = [dict(f, severity=f["severity"].capitalize()) for f in raw["findings"]]
+    tuning = {"only_fixed": False, "scope": None, "scan_timeout": 300}
+    config = dict(raw["effective_config"], tuning=tuning)
+    return IngestEnvelope.model_validate(
+        raw | {"scanner": "grype", "findings": findings, "effective_config": config}
+    )
+
+
+async def _seed_two_scanners(client: AsyncOpenSearch, prefix: str) -> list[Fact]:
+    """Two scanners on one image, and a second image that a later cycle scans first. A reader
+    that merges the two scanners, or that takes the latest run of the cluster in place of the
+    latest run of each image and scanner, gives other rows."""
+    trivy = await _ingest(client, prefix, _scan(None, 1))
+    grype = await _ingest(client, prefix, _grype(_scan(20, 2)))
+    both = await _mark()
+    second = _scan(None, 3, image_digest=DIGEST_2, image_ref="app:2.0")
+    other = await _ingest(client, prefix, second)
+    two_images = await _mark()
+    await _ingest(client, prefix, _scan(25, 4))
+    rescanned = await _mark()
+    return [
+        Fact(both, 49),  # 29 of Trivy and 20 of Grype: each scanner keeps its own rows
+        Fact(both, "grype", grype[0], "scanner"),
+        Fact(both, "trivy", trivy[0], "scanner"),
+        Fact(two_images, 78),
+        Fact(two_images, "app", other[0], "image_repo"),
+        Fact(two_images, "2.0", other[0], "tag"),
+        Fact(rescanned, 74),  # the rescan of the first image by Trivy: 25, Grype 20, image 2 29
+        Fact(rescanned, "trivy", trivy[0], "scanner"),
+    ]
+
+
 SEEDS: dict[str, Callable[[AsyncOpenSearch, str], Awaitable[list[Fact]]]] = {
     "i11": _seed_i11,
     "rollover_retry": _seed_rollover_retry,
@@ -305,6 +340,7 @@ SEEDS: dict[str, Callable[[AsyncOpenSearch, str], Awaitable[list[Fact]]]] = {
     "before_kev": _seed_before_kev,
     "humans_over_time": _seed_humans_over_time,
     "retention_drop": _seed_retention_drop,
+    "two_scanners": _seed_two_scanners,
 }
 
 
@@ -376,9 +412,14 @@ async def _answer(case: Case, client: AsyncOpenSearch, reader: AsOfTQuery, prefi
         return {"refused": str(e)}
 
 
-def _hash(answer: Any) -> str:
-    canonical = json.dumps(answer, sort_keys=True, separators=(",", ":"), default=str)
+def _hash(canonical: str) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _opaque(page: dict[str, Any]) -> dict[str, Any]:
+    """A page without the bytes of its cursor: the rows, the total and whether a next page
+    exists. The cursor is opaque, so a new reader can encode it in another way."""
+    return dict(page, next_cursor=page.get("next_cursor") is not None)
 
 
 def _walk(sort: str, order: str, filters: SearchFilters) -> Read:
@@ -396,7 +437,7 @@ def _walk(sort: str, order: str, filters: SearchFilters) -> Read:
                 cursor=cursor,
                 prefix=prefix,
             )
-            pages.append(page)
+            pages.append(_opaque(page))
             cursor = page["next_cursor"]
             if cursor is None:
                 return pages
@@ -406,16 +447,18 @@ def _walk(sort: str, order: str, filters: SearchFilters) -> Read:
 
 def _page(filters: SearchFilters) -> Read:
     async def run(client: AsyncOpenSearch, reader: AsOfTQuery, t: datetime, prefix: str) -> Any:
-        return await reader.findings_page(
-            client,
-            cluster_id=CLUSTER,
-            t=t,
-            filters=filters,
-            sort="severity_rank",
-            order="desc",
-            size=500,
-            cursor=None,
-            prefix=prefix,
+        return _opaque(
+            await reader.findings_page(
+                client,
+                cluster_id=CLUSTER,
+                t=t,
+                filters=filters,
+                sort="severity_rank",
+                order="desc",
+                size=500,
+                cursor=None,
+                prefix=prefix,
+            )
         )
 
     return run
@@ -472,7 +515,7 @@ def _groups(by: str, filters: SearchFilters) -> Read:
                 cursor=cursor,
                 prefix=prefix,
             )
-            pages.append(page)
+            pages.append(_opaque(page))
             cursor = page["next_cursor"]
             if cursor is None:
                 return pages
@@ -483,7 +526,12 @@ def _groups(by: str, filters: SearchFilters) -> Read:
 def _top_images(filters: SearchFilters) -> Read:
     async def run(client: AsyncOpenSearch, reader: AsOfTQuery, t: datetime, prefix: str) -> Any:
         return await reader.findings_top_images(
-            client, cluster_id=CLUSTER, t=t, filters=filters, digests=[DIGEST], prefix=prefix
+            client,
+            cluster_id=CLUSTER,
+            t=t,
+            filters=filters,
+            digests=[DIGEST, DIGEST_2],
+            prefix=prefix,
         )
 
     return run
@@ -552,6 +600,18 @@ FILTERS: dict[str, str] = {
     "exclude_cve_id": "list",
     "exclude_package_name": "list",
     "exclude_tag": "list",
+}
+# the filters with no value in the rows of a seed, so with no case there (each seed lists its own)
+NO_VALUE: dict[str, set[str]] = {
+    seed: {"assignee", "exclude_assignee"}  # only humans_over_time gives a finding an owner
+    for seed in (
+        "i11",
+        "rollover_retry",
+        "clean_and_back",
+        "before_kev",
+        "retention_drop",
+        "two_scanners",
+    )
 }
 # the row field that gives the value of a filter, where the names differ
 _ROW_FIELD = {"severity": "severity_canonical", "namespace": "namespaces"}
@@ -648,8 +708,12 @@ async def full_cases(
 class Difference:
     t: datetime
     read: str
-    reference: str
+    reference: str  # the canonical JSON of each answer
     candidate: str
+
+
+def _canonical(answer: Any) -> str:
+    return json.dumps(answer, sort_keys=True, indent=1, default=str)
 
 
 async def compare(
@@ -661,9 +725,9 @@ async def compare(
 ) -> list[Difference]:
     out = []
     for case in cases:
-        want = _hash(await _answer(case, client, reference, prefix))
-        got = _hash(await _answer(case, client, candidate, prefix))
-        if want != got:
+        want = _canonical(await _answer(case, client, reference, prefix))
+        got = _canonical(await _answer(case, client, candidate, prefix))
+        if _hash(want) != _hash(got):
             out.append(Difference(case.t, case.read, want, got))
     return out
 
@@ -680,9 +744,18 @@ async def _all_cases(
 
 
 def _report(diffs: list[Difference]) -> str:
-    return "\n".join(
-        f"{d.t.isoformat()} {d.read}: {d.reference[:12]} != {d.candidate[:12]}" for d in diffs
-    )
+    """Each case that differs, and the diff of the first three, 40 lines each at most."""
+    out = [f"{d.t.isoformat()} {d.read}" for d in diffs]
+    for d in diffs[:3]:
+        lines = difflib.unified_diff(
+            d.reference.splitlines(),
+            d.candidate.splitlines(),
+            "reference",
+            "candidate",
+            lineterm="",
+        )
+        out += [f"--- {d.t.isoformat()} {d.read}", *list(lines)[:40]]
+    return "\n".join(out)
 
 
 # --- the tests ----------------------------------------------------------------------------
@@ -693,6 +766,7 @@ def test_the_filter_list_names_each_search_filter() -> None:
     assert set(FILTERS) == {f.name for f in dataclasses.fields(SearchFilters)}
 
 
+@requires_opensearch
 @pytest.mark.parametrize("seed", list(SEEDS))
 async def test_the_rebuild_answers_the_edge_case_of_each_seed(
     real_os: tuple[AsyncOpenSearch, str], seed: str
@@ -703,22 +777,23 @@ async def test_the_rebuild_answers_the_edge_case_of_each_seed(
     await _refresh(client, prefix)
     reference = AsOfTQuery()
     for fact in facts:
-        rows = {
-            r["finding_key"]: r
-            for r in await reference.findings_snapshot(
-                client,
-                cluster_id=CLUSTER,
-                t=fact.t,
-                filters=SearchFilters(),
-                sort="severity_rank",
-                order="desc",
-                prefix=prefix,
-            )
-        }
-        got = len(rows) if fact.finding_key is None else rows[fact.finding_key][fact.field or ""]
+        listed = await reference.findings_snapshot(
+            client,
+            cluster_id=CLUSTER,
+            t=fact.t,
+            filters=SearchFilters(),
+            sort="severity_rank",
+            order="desc",
+            prefix=prefix,
+        )
+        rows = {r["finding_key"]: r for r in listed}
+        # a reader that gives a finding twice (a retry across a rollover) fails here
+        assert len(rows) == len(listed), f"{seed} at {fact.t.isoformat()}: a finding twice"
+        got = len(listed) if fact.finding_key is None else rows[fact.finding_key][fact.field or ""]
         assert got == fact.want, f"{seed} at {fact.t.isoformat()}: {fact}, got {got!r}"
 
 
+@requires_opensearch
 @pytest.mark.parametrize("seed", list(SEEDS))
 async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
     real_os: tuple[AsyncOpenSearch, str], seed: str
@@ -728,6 +803,11 @@ async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
     await _refresh(client, prefix)
     reference, candidate = AsOfTQuery(), AsOfTQuery()
     cases, _ = await _all_cases(client, prefix, reference)
+    # a filter gets a case only when the rows at T hold a value for it: name the ones that do not
+    with_case = {
+        c.read.removeprefix("page ").split("=")[0] for c in cases if c.read.startswith("page ")
+    }
+    assert set(FILTERS) - with_case == NO_VALUE.get(seed, set()), seed
 
     diffs = await compare(reference, candidate, client, prefix, cases)
 
@@ -754,6 +834,7 @@ class _NoExcludeTag(AsOfTQuery):
         return AsOfTQuery._apply_filters(rows, dataclasses.replace(f, exclude_tag=None))
 
 
+@requires_opensearch
 async def test_the_compare_finds_a_planted_error_at_a_scan_time_only(
     real_os: tuple[AsyncOpenSearch, str],
 ) -> None:
@@ -771,6 +852,7 @@ async def test_the_compare_finds_a_planted_error_at_a_scan_time_only(
     assert {d.t.isoformat() for d in diffs} == scans  # and at each scan time
 
 
+@requires_opensearch
 async def test_the_compare_finds_a_planted_error_in_one_filter_only(
     real_os: tuple[AsyncOpenSearch, str],
 ) -> None:
