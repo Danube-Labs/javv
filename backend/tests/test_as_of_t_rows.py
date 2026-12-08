@@ -1,0 +1,221 @@
+"""The present rows of a past T from the rows of the latest runs (issue 1318, slice 3).
+
+`query/as_of_rows.py` reads the present rows through a `terms` filter on the commit keys of the
+latest runs, and the first seen time of each CVE in each image from the committed runs. The
+facets of present rows use them. Each test compares the facets with the rebuild
+(`RebuildReader` of the parity test) on an edge case of the history, and checks one fact of it.
+"""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from opensearchpy import AsyncOpenSearch
+
+from backend.query import as_of_rows
+from backend.query.as_of_rows import first_seen_by_cve_image, present_raws
+from backend.query.as_of_t import AsOfTQuery, _Steps
+from backend.query.pit import latest_committed_runs
+from backend.query.search import SearchFilters
+from os_env import requires_opensearch
+from test_as_of_t_parity import (
+    CLUSTER,
+    DIGEST,
+    GOLDEN,
+    RebuildReader,
+    _event_times,
+    _grid,
+    _ingest,
+    _mark,
+    _refresh,
+    _scan,
+    _seed_humans_over_time,
+    _seed_rollover_retry,
+    _seed_two_scanners,
+)
+
+pytestmark = requires_opensearch
+
+_LC = {"type": "custom", "filter": ["lowercase"]}
+
+
+async def _facets(
+    reader: AsOfTQuery, client: AsyncOpenSearch, prefix: str, t: datetime, **kw: Any
+) -> dict[str, Any]:
+    return await reader.findings_facets(
+        client,
+        cluster_id=CLUSTER,
+        t=t,
+        filters=kw.pop("filters", SearchFilters()),
+        fields=kw.pop("fields", None),
+        prefix=prefix,
+    )
+
+
+async def _same_as_the_rebuild(
+    client: AsyncOpenSearch, prefix: str, t: datetime, **kw: Any
+) -> dict[str, Any]:
+    """The facets of the new rows at T, after a check that the rebuild gives the same."""
+    got = await _facets(AsOfTQuery(), client, prefix, t, **dict(kw))
+    assert got == await _facets(RebuildReader(), client, prefix, t, **dict(kw)), t.isoformat()
+    return got
+
+
+async def _present(client: AsyncOpenSearch, prefix: str, t: datetime) -> list[dict[str, Any]]:
+    runs = await latest_committed_runs(client, CLUSTER, t, prefix=prefix)
+    return await present_raws(client, CLUSTER, runs, prefix=prefix)
+
+
+def _count(facets: dict[str, Any], field: str, key: Any) -> int:
+    return next((b["count"] for b in facets["facets"][field] if b["key"] == key), 0)
+
+
+async def test_the_reads_split_the_commit_keys_into_batches(
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `terms` filter takes a limited number of terms. With one commit key in each batch, the
+    two reads walk one batch for each run and give the same answer."""
+    client, prefix = real_os
+    await _seed_two_scanners(client, prefix)
+    await _refresh(client, prefix)
+    events, _ = await _event_times(client, prefix)
+    t = _grid(events)[-1]
+    whole = await _facets(AsOfTQuery(), client, prefix, t)
+    assert len(await latest_committed_runs(client, CLUSTER, t, prefix=prefix)) == 3
+    monkeypatch.setattr(as_of_rows, "_TERMS_CHUNK", 1)
+    monkeypatch.setattr(as_of_rows, "_FIRST_SEEN_TERMS", 1)
+
+    assert len(await _present(client, prefix, t)) == 74  # Trivy 25 and Grype 20 on image 1, 29
+    assert await _same_as_the_rebuild(client, prefix, t) == whole
+
+
+async def test_a_row_in_two_backing_indices_counts_once(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    """A retry after a rollover writes each row of a scan into a second backing index, with the
+    same `_id`. The present rows hold each finding once."""
+    client, prefix = real_os
+    await _seed_rollover_retry(client, prefix)  # it checks that each row is in two indices
+    await _refresh(client, prefix)
+    events, scans = await _event_times(client, prefix)
+    retried = min(datetime.fromisoformat(s) for s in scans) + timedelta(milliseconds=1)
+    raws = await _present(client, prefix, retried)
+
+    assert len(raws) == 29
+    assert len({r["occurrence"]["finding_key"] for r in raws}) == 29
+    for t in _grid(events):
+        await _same_as_the_rebuild(client, prefix, t)
+
+
+async def test_a_gone_row_sets_the_clock_of_its_cve_in_the_image(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    """The SLA clock of a CVE in an image is its earliest row at T, gone rows too. Scan 1, 5
+    days old, holds one package with the CVE. Scan 2 holds another package with the same CVE,
+    and not the first one. The present row is overdue (critical: 2 days) only by the clock of
+    the gone row."""
+    client, prefix = real_os
+    gone, kept = GOLDEN["findings"][6], GOLDEN["findings"][7]
+    assert gone["vuln_id"] == kept["vuln_id"] and gone["package_name"] != kept["package_name"]
+    old = datetime.now(UTC) - timedelta(days=5)
+    await _ingest(client, prefix, _scan(None, 1, findings=[gone], last_seen_at=old.isoformat()))
+    fks = await _ingest(client, prefix, _scan(None, 2, findings=[kept]))
+    t = await _mark()
+    await _refresh(client, prefix)
+
+    clock = await first_seen_by_cve_image(client, CLUSTER, t, prefix=prefix)
+    assert clock == {(kept["vuln_id"], DIGEST): clock[(kept["vuln_id"], DIGEST)]}
+    assert abs(datetime.fromisoformat(clock[(kept["vuln_id"], DIGEST)]) - old) < timedelta(
+        seconds=1
+    )
+    rows = await AsOfTQuery()._present(
+        client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix
+    )
+    assert [(r["finding_key"], r["overdue"]) for r in rows] == [(fks[0], True)]
+    facets = await _same_as_the_rebuild(client, prefix, t)
+    assert _count(facets, "overdue", "true") == 1
+
+
+async def test_a_grype_row_in_an_index_without_the_kev_field_keeps_its_kev(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    """A backing index made before mapping v20 does not index `kev`, but a newer row keeps the
+    value in its source (issue 1344). The SLA verdict reads the source: a Low finding with KEV,
+    3 days old, is overdue (KEV: 1 day; Low: 90 days)."""
+    client, prefix = real_os
+    findings = [dict(f, kev=(i == 0)) for i, f in enumerate(GOLDEN["findings"])]
+    old = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+    fks = await _ingest(client, prefix, _scan(None, 1, findings=findings, last_seen_at=old))
+    t = await _mark()
+    await _refresh(client, prefix)
+    # move the rows into an index with the mapping of before v20: no `kev` field
+    first = f"{prefix}javv-finding-occurrences-{CLUSTER}-000001"
+    legacy = f"{prefix}javv-finding-occurrences-{CLUSTER}-000099"
+    mapping = (await client.indices.get_mapping(index=first))[first]["mappings"]
+    del mapping["properties"]["kev"]
+    await client.indices.put_index_template(
+        name=f"{prefix}legacy-occurrences",
+        body={
+            "index_patterns": [legacy],
+            "priority": 1000,
+            "template": {
+                "settings": {"analysis": {"normalizer": {"lc": _LC}}},  # severity uses it
+                "mappings": mapping,
+            },
+        },
+    )
+    await client.indices.create(index=legacy)
+    await client.reindex(
+        body={"source": {"index": first}, "dest": {"index": legacy}}, params={"refresh": "true"}
+    )
+    await client.delete_by_query(
+        index=first, body={"query": {"match_all": {}}}, params={"refresh": "true"}
+    )
+    kev = {"query": {"term": {"kev": True}}}
+    assert (await client.count(index=legacy, body=kev))["count"] == 0  # not indexed
+    stored = await client.search(index=legacy, body={"query": {"term": {"finding_key": fks[0]}}})
+    assert stored["hits"]["hits"][0]["_source"]["kev"] is True  # but in the source
+
+    await _same_as_the_rebuild(client, prefix, t)
+    rows = await AsOfTQuery()._present(
+        client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix
+    )
+    low = {r["finding_key"]: r for r in rows}[fks[0]]
+    assert (low["severity_canonical"], low["overdue"]) == ("low", True)  # by its KEV value
+
+
+async def test_triage_and_decisions_move_the_rows_at_each_time(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    """A triage, a bulk triage and decisions, before and after T, one decision revoked: the
+    state and the owner of each present row at each time of the history."""
+    client, prefix = real_os
+    await _seed_humans_over_time(client, prefix)
+    await _refresh(client, prefix)
+    events, _ = await _event_times(client, prefix)
+    states: set[str] = set()
+    for t in _grid(events):
+        facets = await _same_as_the_rebuild(client, prefix, t)
+        states |= {b["key"] for b in facets["facets"]["state"]}
+        for name in ("state", "unassigned"):
+            await _same_as_the_rebuild(client, prefix, t, fields=[name])
+    assert states > {"open"}  # the seed moves rows out of open: the test sees each move
+
+
+async def test_the_image_name_and_tag_come_from_the_latest_run(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    """A rescan of the same image under a new tag: the present rows take the names of the
+    latest run of the image (issue 1294)."""
+    client, prefix = real_os
+    repo = GOLDEN["image_ref"].rsplit(":", 1)[0]
+    await _ingest(client, prefix, _scan(None, 1))
+    before = await _mark()
+    await _ingest(client, prefix, _scan(None, 2, image_ref=f"{repo}:2.0"))
+    after = await _mark()
+    await _refresh(client, prefix)
+
+    tags = (await _same_as_the_rebuild(client, prefix, after, fields=["tag"]))["facets"]["tag"]
+    assert [(b["key"], b["count"]) for b in tags] == [("2.0", 29)]
+    old = (await _same_as_the_rebuild(client, prefix, before, fields=["tag"]))["facets"]["tag"]
+    assert [b["key"] for b in old] != ["2.0"]

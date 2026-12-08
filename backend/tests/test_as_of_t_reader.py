@@ -100,6 +100,13 @@ async def _now(client: AsyncOpenSearch, prefix: str) -> datetime:
 READER = AsOfTQuery()
 
 
+def _rows_from(monkeypatch: pytest.MonkeyPatch, rows: Any) -> None:
+    """Give each read at a past T the rows of `rows`: the rebuild, and the present rows that the
+    facets read from the latest runs (issue 1318, slice 3)."""
+    monkeypatch.setattr(AsOfTQuery, "_reconstruct", rows)
+    monkeypatch.setattr(AsOfTQuery, "_present", rows)
+
+
 async def _seed(client: AsyncOpenSearch, prefix: str) -> dict[str, Any]:
     """Real history: full scan → triage (direct + bulk) + a decision → rescan resolving 5."""
     run1 = IngestEnvelope.model_validate(GOLDEN)
@@ -881,7 +888,7 @@ async def test_past_t_package_type_facet_leaves_out_its_own_filter(monkeypatch) 
     async def _fake(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
     out = await AsOfTQuery().findings_facets(
         cast(Any, None),
         cluster_id="c",
@@ -923,7 +930,7 @@ async def test_past_t_all_filters_counts_the_package_type_under_its_own_filter(
     async def _fake(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
     out = await AsOfTQuery().findings_facets(
         cast(Any, None),
         cluster_id="c",
@@ -964,7 +971,7 @@ async def test_past_t_unassigned_count_leaves_out_assignee_is(monkeypatch) -> No
     async def _fake(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
     out = await AsOfTQuery().findings_facets(
         cast(Any, None),
         cluster_id="c",
@@ -989,7 +996,7 @@ async def test_past_t_untagged_count_leaves_out_tag_is(monkeypatch) -> None:
     async def _fake(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
     out = await AsOfTQuery().findings_facets(
         cast(Any, None),
         cluster_id="c",
@@ -1013,7 +1020,7 @@ async def test_past_t_groups_by_image(monkeypatch) -> None:
     async def _fake(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
     out = await AsOfTQuery().findings_groups(
         cast(Any, None),
         cluster_id="c",
@@ -1050,7 +1057,7 @@ async def test_past_t_facets_filter_again_only_for_a_field_with_its_own_filter(
         passes.append(f)
         return real(rows, f)
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
     monkeypatch.setattr(AsOfTQuery, "_apply_filters", staticmethod(_counting))
     for filters, expected in (
         (SearchFilters(severity=["high"]), 1),
@@ -1097,7 +1104,7 @@ async def test_past_t_value_search_matches_the_live_rule(monkeypatch) -> None:
     async def _fake(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
 
     async def search(text: str, fields: list[str] | None = None) -> dict[str, Any]:
         return await AsOfTQuery().findings_facets(
@@ -1147,7 +1154,7 @@ async def _top_images_at_t(
     async def _fake(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
     out = await AsOfTQuery().findings_top_images(
         cast(Any, None),
         cluster_id="c",
@@ -1200,7 +1207,7 @@ async def test_past_t_top_images_refuse_an_unrecorded_filter_before_any_work(mon
     async def _never(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         raise AssertionError("reconstructed before the filter check")
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _never)
+    _rows_from(monkeypatch, _never)
     base: dict[str, Any] = {"cluster_id": "c", "t": datetime(2026, 1, 1, tzinfo=UTC)}
     for digests in ([], ["sha256:a"]):
         with pytest.raises(ValueError, match="kev"):
@@ -1362,7 +1369,7 @@ async def _past_facets(monkeypatch, rows: list[dict[str, Any]], **kw: Any) -> di
     async def _fake(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
     return await AsOfTQuery().findings_facets(
         cast(Any, None), cluster_id="c", t=datetime(2026, 1, 1, tzinfo=UTC), **kw
     )
@@ -1427,6 +1434,9 @@ _REBUILD_STEPS = {
     "filter_ms",
 }
 _HISTORY_STEPS = {"runs_ms", "history_ms", "filter_ms"}
+# the facets of present rows read the rows of the latest runs, and the first seen time of each
+# CVE in each image (issue 1318, slice 3)
+_PRESENT_STEPS = _REBUILD_STEPS | {"first_seen_ms"}
 _LINE_FIELDS = {
     "event",
     "log_level",
@@ -1494,7 +1504,9 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         assert started["log_level"] == "info"
         assert (started["read"], started["cluster_id"]) == (read, CLUSTER)
         assert started["as_of"] == t.isoformat()
-        steps = _HISTORY_STEPS if read == "trends_findings" else _REBUILD_STEPS
+        steps = {"trends_findings": _HISTORY_STEPS, "findings_facets": _PRESENT_STEPS}.get(
+            read, _REBUILD_STEPS
+        )
         assert set(line) == _LINE_FIELDS | {"wait_ms"} | steps, read
         assert line["shared"] is False
         assert line["wait_ms"] >= 0
@@ -1504,8 +1516,10 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         assert line["read"] == read
         assert line["cluster_id"] == CLUSTER
         assert line["as_of"] == t.isoformat()
-        # the rescan dropped some findings: the rows are the present ones and the tombstones
-        assert line["rows"] == len(set(seeded["fks"]))
+        # the rescan dropped some findings: the rows of the rebuild are the present ones and the
+        # tombstones, and the facets read only the present ones (the 24 rows of the rescan)
+        want = 24 if read == "findings_facets" else len(set(seeded["fks"]))
+        assert line["rows"] == want, read
         assert line["pairs"] == 1  # one scanner and one image
         assert all(line[s] >= 0 for s in steps)
         assert sum(line[s] for s in steps) <= line["total_ms"] + 0.1 * len(steps), read
@@ -1518,7 +1532,7 @@ async def test_a_refused_past_read_logs_no_line(monkeypatch: pytest.MonkeyPatch)
     async def _never(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         raise AssertionError("rebuilt before the input check")
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _never)
+    _rows_from(monkeypatch, _never)
     base: dict[str, Any] = {"cluster_id": "c", "t": datetime(2026, 1, 1, tzinfo=UTC)}
     with pytest.raises(ValueError, match="sort"):
         await AsOfTQuery().findings_page(
@@ -1643,7 +1657,7 @@ async def test_past_t_groups_refuse_a_bad_cursor_before_any_work(monkeypatch) ->
     async def _never(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         raise AssertionError("rebuilt before the cursor check")
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _never)
+    _rows_from(monkeypatch, _never)
     base: dict[str, Any] = {"cluster_id": "c", "t": datetime(2026, 1, 1, tzinfo=UTC)}
     for cursor in ("not-a-cursor!", _encode({}), _encode({"a": 1}), _encode({"a": None})):
         with pytest.raises(ValueError, match="invalid cursor"):
@@ -1664,7 +1678,7 @@ async def test_past_t_groups_page_on_after_a_good_cursor(monkeypatch) -> None:
     async def _fake(self: Any, *_a: Any, **_kw: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _fake)
+    _rows_from(monkeypatch, _fake)
     out = await AsOfTQuery().findings_groups(
         cast(Any, None),
         cluster_id="c",
@@ -1705,7 +1719,8 @@ def _guard_rows() -> list[dict[str, Any]]:
 
 
 class _SlowRebuild:
-    """A rebuild that takes some time. It counts the rebuilds, and the most that ran at once."""
+    """A rebuild that takes some time. It counts the rebuilds, and the most that ran at once.
+    The read of the present rows of the facets (issue 1318, slice 3) counts as one too."""
 
     def __init__(self, delay: float = 0.05, error: Exception | None = None) -> None:
         self.rows = _guard_rows()
@@ -1732,6 +1747,7 @@ class _SlowRebuild:
                 rebuild.now -= 1
 
         monkeypatch.setattr(AsOfTQuery, "_rebuild", _fake)
+        monkeypatch.setattr(AsOfTQuery, "_read_present", _fake)
 
 
 @pytest.fixture
@@ -1772,24 +1788,30 @@ def _screen(t: datetime) -> list[Any]:
 async def test_the_reads_of_one_screen_share_one_rebuild(
     monkeypatch: pytest.MonkeyPatch, guard: Any
 ) -> None:
-    """Issue 1341: the three reads of the Findings screen at one T make one rebuild. Their
-    answers are the same as the answers of three reads one after the other. One end line tells
-    that its read ran the rebuild; the two other lines tell that their reads shared it."""
+    """Issue 1341: the page and the new findings of the Findings screen at one T share one
+    rebuild. The facets read its own present rows (issue 1318, slice 3). The answers are the same
+    as the answers of three reads one after the other. Two end lines tell that their reads ran
+    the work; the third line tells that its read shared the rebuild."""
     guard()
     rebuild = _SlowRebuild()
     rebuild.install(monkeypatch)
     capture = _capture(monkeypatch)
     t = datetime(2026, 1, 1, tzinfo=UTC)
     together = await asyncio.gather(*(read() for read in _screen(t)))
-    assert rebuild.calls == 1
+    assert rebuild.calls == 2
     ends = [e for e in capture.entries if e["event"] == "past-time read"]
     starts = [e for e in capture.entries if e["event"] == "past-time read started"]
     assert len(starts) == 3 and len(ends) == 3
-    assert sorted(e["shared"] for e in ends) == [False, True, True]
+    # the page starts first, so it runs the rebuild
+    assert {e["read"]: e["shared"] for e in ends} == {
+        "findings_page": False,
+        "findings_facets": False,
+        "trends_new_findings": True,
+    }
     assert all(("wait_ms" in e) is (not e["shared"]) for e in ends)
     assert all((e["rows"], e["pairs"]) == (3, 1) for e in ends)
     alone = [await read() for read in _screen(t)]
-    assert rebuild.calls == 4
+    assert rebuild.calls == 5
     assert together == alone
 
 
@@ -1802,7 +1824,7 @@ async def test_reads_at_two_times_make_two_rebuilds(
     rebuild.install(monkeypatch)
     t = datetime(2026, 1, 1, tzinfo=UTC)
     await asyncio.gather(*(read() for at in (t, t + timedelta(seconds=1)) for read in _screen(at)))
-    assert rebuild.calls == 2
+    assert rebuild.calls == 4  # at each time: one rebuild and one read of the present rows
 
 
 @pytest.mark.parametrize("limit", [1, 3])
@@ -1850,7 +1872,7 @@ async def test_the_reads_do_not_change_the_shared_rows(
             cast(Any, None), filters=f, by="cve_id", size=2, cursor=None, **base
         ),
     )
-    assert rebuild.calls == 1
+    assert rebuild.calls == 2  # the rebuild, and the present rows of the facets
     assert rebuild.rows == before
 
 
@@ -1861,15 +1883,16 @@ async def test_a_read_whose_client_goes_away_does_not_stop_the_shared_rebuild(
     guard()
     rebuild = _SlowRebuild()
     rebuild.install(monkeypatch)
-    page, facets, _ = _screen(datetime(2026, 1, 1, tzinfo=UTC))
+    t = datetime(2026, 1, 1, tzinfo=UTC)
+    page, _, new = _screen(t)
     first = asyncio.ensure_future(page())
     await asyncio.sleep(0.01)  # the first read starts the rebuild
-    second = asyncio.ensure_future(facets())
+    second = asyncio.ensure_future(new())
     await asyncio.sleep(0.01)
     first.cancel()
     out = await second
-    assert [(b["key"], b["count"]) for b in out["facets"]["severity"]] == [("high", 3)]
     assert rebuild.calls == 1
+    assert out == await _screen(t)[2]()
     with pytest.raises(asyncio.CancelledError):
         await first
 
@@ -1885,7 +1908,7 @@ async def test_a_failed_rebuild_fails_each_read_that_shares_it_and_leaves_no_ent
     t = datetime(2026, 1, 1, tzinfo=UTC)
     out = await asyncio.gather(*(read() for read in _screen(t)), return_exceptions=True)
     assert [type(o) for o in out] == [RuntimeError] * 3
-    assert rebuild.calls == 1
+    assert rebuild.calls == 2  # the rebuild, and the present rows of the facets
     rebuild.error = None
     await asyncio.gather(*(read() for read in _screen(t)))
-    assert rebuild.calls == 2
+    assert rebuild.calls == 4

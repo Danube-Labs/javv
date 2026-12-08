@@ -1,9 +1,10 @@
 """The parity test of the past-time reader (issue 1318, slice 2).
 
 A reference reader and a candidate reader answer the same cases, and the SHA-256 of the
-canonical JSON of each answer must be equal. The reference is the rebuild (`AsOfTQuery`). Until
-a new reader exists, the candidate is the rebuild too, so the test compares the rebuild with
-itself; the two planted-error tests prove that the compare finds a difference.
+canonical JSON of each answer must be equal. The reference is the rebuild for each read
+(`RebuildReader`). The candidate is `AsOfTQuery`: from slice 3 on, its facets of present rows come
+from the rows of the latest runs. The planted-error tests prove that the compare finds a
+difference.
 
 Each seed is an edge case of the scan history, written by the real writers into a store of its
 own. The time grid comes from that store: each scan, triage and decision time, 1 ms before and
@@ -56,6 +57,17 @@ DIGEST_2 = "sha256:" + "bb22" * 16
 DAYS = 30
 # small pages, so that each walk has several pages on a seed of 29 findings
 PAGE = 7
+
+
+class RebuildReader(AsOfTQuery):
+    """The reference: each read on the rebuild of the history, as before slice 3. The facets of
+    present rows take the rows of the rebuild, and the facets filter out the gone ones."""
+
+    async def _present(
+        self, client: AsyncOpenSearch, cluster_id: str, t: datetime, *, steps: Any, prefix: str = ""
+    ) -> list[dict[str, Any]]:
+        return await self._reconstruct(client, cluster_id, t, steps=steps, prefix=prefix)
+
 
 # --- the seeds ----------------------------------------------------------------------------
 
@@ -801,7 +813,7 @@ async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
     client, prefix = real_os
     await SEEDS[seed](client, prefix)
     await _refresh(client, prefix)
-    reference, candidate = AsOfTQuery(), AsOfTQuery()
+    reference, candidate = RebuildReader(), AsOfTQuery()
     cases, _ = await _all_cases(client, prefix, reference)
     # a filter gets a case only when the rows at T hold a value for it: name the ones that do not
     with_case = {
@@ -826,6 +838,16 @@ class _CutBeforeT(AsOfTQuery):
         return await super()._raws(client, cluster_id, t - timedelta(milliseconds=1), **kw)
 
 
+class _PresentCutBeforeT(AsOfTQuery):
+    """A planted error in the new path only: the present rows of the facets come from the runs
+    1 ms before T. The rebuild of the other reads is right, so only the facets differ."""
+
+    async def _read_present(
+        self, client: AsyncOpenSearch, cluster_id: str, t: datetime, **kw: Any
+    ) -> list[dict[str, Any]]:
+        return await super()._read_present(client, cluster_id, t - timedelta(milliseconds=1), **kw)
+
+
 class _NoExcludeTag(AsOfTQuery):
     """A planted error: the reader forgets the "is not" filter of the tag."""
 
@@ -844,7 +866,7 @@ async def test_the_compare_finds_a_planted_error_at_a_scan_time_only(
     events, scans = await _event_times(client, prefix)
     cases = [c for t in _grid(events) for c in core_cases(t)]
 
-    diffs = await compare(AsOfTQuery(), _CutBeforeT(), client, prefix, cases)
+    diffs = await compare(RebuildReader(), _CutBeforeT(), client, prefix, cases)
 
     assert diffs, "the compare found no difference for a planted error"
     # the error shows only at a time equal to a scan time: 1 ms before or after reads the same
@@ -863,7 +885,24 @@ async def test_the_compare_finds_a_planted_error_in_one_filter_only(
     t = _grid(events)[-1]
     cases = await full_cases(t, client, AsOfTQuery(), prefix)
 
-    diffs = await compare(AsOfTQuery(), _NoExcludeTag(), client, prefix, cases)
+    diffs = await compare(RebuildReader(), _NoExcludeTag(), client, prefix, cases)
 
     assert diffs, "the compare found no difference for a planted error"
     assert all("exclude_tag" in d.read for d in diffs), _report(diffs)
+
+
+@requires_opensearch
+async def test_the_compare_finds_a_planted_error_in_the_present_rows(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    client, prefix = real_os
+    await _seed_clean_and_back(client, prefix)
+    await _refresh(client, prefix)
+    events, scans = await _event_times(client, prefix)
+    cases = [c for t in _grid(events) for c in core_cases(t)]
+
+    diffs = await compare(RebuildReader(), _PresentCutBeforeT(), client, prefix, cases)
+
+    assert diffs, "the compare found no difference for a planted error"
+    assert {d.read for d in diffs} == {"facets"}, _report(diffs)
+    assert {d.t.isoformat() for d in diffs} == scans

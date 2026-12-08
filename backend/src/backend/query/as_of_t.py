@@ -27,6 +27,8 @@ Scale note: reconstruction is per-call and cluster-wide (bounded by per-digest r
 the MVP read path; measure before optimizing (#134 bench). One rebuild holds the rows of a whole
 cluster in memory, and one screen sends several reads at one T. So reads with the same inputs
 share one running rebuild, and a limit caps the rebuilds that run at one time (issue 1341).
+The facets of present rows do not rebuild: they read the rows of the latest runs
+(`query/as_of_rows.py`, issue 1318), and the code below turns them into rows at T.
 """
 
 import asyncio
@@ -56,6 +58,7 @@ from backend.query.aggs import (
     severity_buckets,
     top_images_rank,
 )
+from backend.query.as_of_rows import first_seen_by_cve_image, present_raws
 from backend.query.human_at import decisions_active_at, finding_states_at
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters
@@ -501,6 +504,63 @@ class AsOfTQuery:
             locations=locations,
             image_digest=image_digest,
         )
+        return await self._finish(client, cluster_id, t, raws, steps=steps, prefix=prefix)
+
+    async def _present(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        *,
+        steps: _Steps,
+        prefix: str = "",
+    ) -> list[dict[str, Any]]:
+        """The present rows of the cluster at T, from the rows of the latest runs and not from
+        the history (issue 1318, ruling Q14 B): the same rows as the present rows of
+        `_reconstruct`, with no `locations` and no first seen time. Reads with the same inputs
+        share one read, under the limit of the rebuilds (issue 1341)."""
+        key = ("present", id(client), cluster_id, t, prefix)
+        return await _guarded(
+            key,
+            lambda: self._read_present(client, cluster_id, t, steps=steps, prefix=prefix),
+            steps,
+        )
+
+    async def _read_present(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        *,
+        steps: _Steps,
+        prefix: str,
+    ) -> list[dict[str, Any]]:
+        with steps.step("runs"):
+            runs = await latest_committed_runs(client, cluster_id, t, prefix=prefix)
+        steps.pairs = len(runs)
+        with steps.step("history"):
+            raws = await present_raws(client, cluster_id, runs, prefix=prefix)
+        steps.rows = len(raws)
+        with steps.step("first_seen"):
+            clock = await first_seen_by_cve_image(client, cluster_id, t, prefix=prefix)
+        return await self._finish(
+            client, cluster_id, t, raws, steps=steps, prefix=prefix, clock=clock
+        )
+
+    async def _finish(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        raws: list[dict[str, Any]],
+        *,
+        steps: _Steps,
+        prefix: str,
+        clock: dict[tuple[str, str], str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """The rows at T from the scanner rows: the human fields of the replay, the winning
+        decision and the SLA verdict. `clock` gives the first seen time of each CVE in each
+        image when the rows do not hold all rows of the image (the present rows only)."""
         keys = [r["occurrence"]["finding_key"] for r in raws]
         with steps.step("replay"):
             humans = await finding_states_at(
@@ -531,7 +591,7 @@ class AsOfTQuery:
         # before mapping v20 has no value, so that finding gets the deadline of its severity
         with steps.step("sla"):
             kev = {r["occurrence"]["finding_key"]: bool(r["occurrence"].get("kev")) for r in raws}
-            await self._decorate_overdue(client, rows, t, kev=kev, prefix=prefix)
+            await self._decorate_overdue(client, rows, t, kev=kev, prefix=prefix, clock=clock)
         return rows
 
     async def _committed_asc(
@@ -581,12 +641,23 @@ class AsOfTQuery:
         *,
         kev: dict[str, bool],
         prefix: str,
+        clock: dict[tuple[str, str], str] | None = None,
     ) -> None:
         if not rows:
             return
         # the D21 group clock across the WHOLE reconstruction (siblings included), judged at T
-        # with the recorded KEV value; the row itself keeps `kev: null` (issue 1000, D2)
-        judged = [dict(r, kev=kev[r["finding_key"]]) for r in rows]
+        # with the recorded KEV value; the row itself keeps `kev: null` (issue 1000, D2). The
+        # present rows alone do not hold the gone siblings, so their clock comes from `clock`
+        judged = [
+            dict(r, kev=kev[r["finding_key"]])
+            if clock is None
+            else dict(
+                r,
+                kev=kev[r["finding_key"]],
+                first_seen_at=clock[(r["cve_id"], r["image_digest"])],
+            )
+            for r in rows
+        ]
         verdicts = compute_overdue(
             judged, policy=await read_sla_policy(client, prefix=prefix), now=t
         )
@@ -806,7 +877,13 @@ class AsOfTQuery:
         if contains is not None and (len(chosen) != 1 or chosen[0] not in SEARCHABLE_FACETS):
             raise ValueError(f"contains needs exactly one field of {SEARCHABLE_FACETS}")
         steps = _Steps("findings_facets", cluster_id, t)
-        reconstructed = await self._reconstruct(client, cluster_id, t, steps=steps, prefix=prefix)
+        # the gone rows stay on the rebuild (issue 1318, ruling Q5): the counts of present
+        # rows come from the rows of the latest runs
+        reconstructed = (
+            await self._present(client, cluster_id, t, steps=steps, prefix=prefix)
+            if filters.present
+            else await self._reconstruct(client, cluster_id, t, steps=steps, prefix=prefix)
+        )
         with steps.step("filter"):
             out = self._count_facets(reconstructed, filters, chosen, all_filters, contains)
         steps.done()

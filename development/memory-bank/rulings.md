@@ -217,6 +217,11 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-11-26 | Each read at a past time writes one `past-time read` line at `info`, with the time of each step (Q3). | 1318 |
 | 2026-12-08 | A guard step comes before slice 3 of issue 1318. Reads with the same inputs share one rebuild, and a limit caps the rebuilds at one time. The log gets a start line and the memory of the process. | 1341 |
 | 2026-12-08 | The default of `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` is 3 (Q10). A read over the limit waits, with no time limit of its own (Q11). The line `past-time read started` is at `info` (Q12). | 1341 |
+| 2026-12-07 | The new reader of the past-time reads follows the design of comment 7184018192 on issue 1318 (Q6). The present rows come from the latest committed run of each image, through a `terms` filter on their commit keys. Ruling Q14 changes how the reader counts. | 1318 |
+| 2026-12-07 | The gone findings (`present=false`) stay on the rebuild of the history. They keep their own cases in the parity test and in the A/B rig (Q5). | 1318 |
+| 2026-12-08 | The new reader uses the code of the rebuild on the present rows: the replay, the decisions, the SLA verdict, the filters and the counts. OpenSearch does not count the facets (Q14 B). Thus there is one engine, and the answers are equal by design. | 1318 |
+| 2026-12-08 | The first seen time of each CVE in each image comes in slice 3, because the facets count `overdue` (Q15). | 1318 |
+| 2026-12-08 | The history indices that a bootstrap made before mapping v20 do not index `kev`. Issue 1344 holds this gap (Q16). | 1344 |
 
 ## AI vulnerability research (alpha)
 
