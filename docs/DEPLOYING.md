@@ -361,7 +361,7 @@ The answers are for the default values of the three charts.
 | Ports and sign-in | 8080: the frontend Service. Each API call needs a session or a scanner token, except the sign-in, the sign-out and `/readyz`. 8000: the backend, `ClusterIP` only ([Open routes on port 8000](#open-routes-on-port-8000)). 9200: OpenSearch, `ClusterIP` only, with a password or a client certificate. |
 | Certificates | By default, OpenSearch uses its demo certificates. With them, the demo admin certificate of the public image has full access to OpenSearch. With your own certificates (step 2 of the [Helm steps](#install-on-kubernetes-with-helm)), it has no access. Use your own certificates for each installation that is not a trial. |
 | Storage | OpenSearch: one 8Gi `ReadWriteOnce` volume, the default of the official chart. `javv-scanner`: one 10Gi `ReadWriteOnce` volume for each scanner. Both use the default StorageClass. |
-| CPU and memory requests | Only OpenSearch has requests: 1 CPU and 100Mi, from the official chart. Its heap is 1 GB (`opensearch.opensearchJavaOpts`), more than the request. Thus Kubernetes can put OpenSearch on a node without the memory for it. Step 2 of the [Helm steps](#install-on-kubernetes-with-helm) sets `opensearch.resources.requests.memory` to 2Gi. The OpenSearch docs recommend a heap of half the memory or less. |
+| CPU and memory requests | Only OpenSearch has requests: 1 CPU and 100Mi, from the official chart. Its heap is 1 GB (`opensearch.opensearchJavaOpts`), more than the request. Thus Kubernetes can put OpenSearch on a node without the memory for it. Step 2 of the [Helm steps](#install-on-kubernetes-with-helm) sets `opensearch.resources.requests.memory` to 2Gi. The OpenSearch docs recommend a heap of half the memory or less. The backend has no request and no limit ([The memory of the backend](#the-memory-of-the-backend)). |
 | NetworkPolicy | The charts make none. To limit the connections, allow port 8000 only from the frontend pods, and port 9200 only from the backend pods. |
 | Tested on | The CI installs the charts in kind. On 2026-10-20, this was kind v0.33.0 with Kubernetes v1.37.0. |
 | Uninstall | `helm uninstall` keeps the volume of OpenSearch, because a StatefulSet makes it. To delete the data, also delete that PersistentVolumeClaim. |
@@ -417,6 +417,24 @@ to the backend.
   repository (`frontend/openapi.json`). An API call from `/docs` needs the same sign-in or token as
   any other API call.
 - `/healthz` and `/readyz`: the health probes.
+
+#### The memory of the backend
+
+The chart sets no memory request and no memory limit for the backend. If you set a limit, give room for the reads at a past time.
+
+- A read of the findings at a past time rebuilds all the rows of its cluster at that time. The rebuild holds these rows in memory until it ends.
+- Reads of the same cluster at the same time share one rebuild. Thus one Findings screen makes one rebuild.
+- `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` (default 3) is the most rebuilds at one time ([Settings](CONFIGURATION.md#triage-search-and-exports)). More rebuilds at one time use more memory.
+
+The table gives measured values. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time:
+
+| Cluster | Before this change | With the shared rebuild |
+|---|---|---|
+| 45,972 rows, test store | 676 to 734 MiB, 6.7 to 6.9 s | 336 to 337 MiB, 3.2 to 3.4 s |
+| 42,533 rows and 1,285,742 history rows, test store | 579 to 636 MiB, 7.0 to 7.2 s | 302 MiB, 3.9 s |
+| 113,607 rows, a deployment | 904Mi or more, 18 to 27 s, and an OOM kill at a limit of 1Gi | Not measured |
+
+The memory grows with the rows of a cluster. To find the value for your clusters, read the `past-time read` lines of the backend log. They give `rows`, and the memory of the process in `rss_start_mib` and `rss_end_mib` ([The lines of a read at a past time](CONFIGURATION.md#the-lines-of-a-read-at-a-past-time)).
 
 ### Steps
 

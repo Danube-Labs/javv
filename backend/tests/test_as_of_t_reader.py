@@ -1427,7 +1427,20 @@ _REBUILD_STEPS = {
     "filter_ms",
 }
 _HISTORY_STEPS = {"runs_ms", "history_ms", "filter_ms"}
-_LINE_FIELDS = {"event", "log_level", "read", "cluster_id", "as_of", "rows", "pairs", "total_ms"}
+_LINE_FIELDS = {
+    "event",
+    "log_level",
+    "read",
+    "cluster_id",
+    "as_of",
+    "rows",
+    "pairs",
+    "total_ms",
+    "shared",
+    "rss_start_mib",
+    "rss_end_mib",
+}
+_START_FIELDS = {"event", "log_level", "read", "cluster_id", "as_of"}
 
 
 def _capture(monkeypatch: pytest.MonkeyPatch) -> structlog.testing.LogCapture:
@@ -1439,12 +1452,13 @@ def _capture(monkeypatch: pytest.MonkeyPatch) -> structlog.testing.LogCapture:
 
 
 @requires_opensearch
-async def test_each_past_read_logs_one_line_with_the_time_of_each_step(
+async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
     real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Issue 1318: each read at a past T writes one `past-time read` line at info. The line
     names the read, and gives the rows, the pairs and the time of each step that ran. The
-    steps fit in the total."""
+    steps fit in the total. Issue 1341: a `past-time read started` line comes first, and the
+    end line tells that the read ran its own rebuild, its wait for a place and the memory."""
     client, prefix = real_os
     seeded = await _seed(client, prefix)
     t = seeded["t2"]
@@ -1473,10 +1487,18 @@ async def test_each_past_read_logs_one_line_with_the_time_of_each_step(
     for read, call in reads.items():
         capture.entries.clear()
         await call()
-        assert len(capture.entries) == 1, read
-        (line,) = capture.entries
+        assert len(capture.entries) == 2, read
+        started, line = capture.entries
+        assert set(started) == _START_FIELDS, read
+        assert started["event"] == "past-time read started"
+        assert started["log_level"] == "info"
+        assert (started["read"], started["cluster_id"]) == (read, CLUSTER)
+        assert started["as_of"] == t.isoformat()
         steps = _HISTORY_STEPS if read == "trends_findings" else _REBUILD_STEPS
-        assert set(line) == _LINE_FIELDS | steps, read
+        assert set(line) == _LINE_FIELDS | {"wait_ms"} | steps, read
+        assert line["shared"] is False
+        assert line["wait_ms"] >= 0
+        assert line["rss_start_mib"] > 0 and line["rss_end_mib"] > 0  # Linux: /proc exists
         assert line["event"] == "past-time read"
         assert line["log_level"] == "info"
         assert line["read"] == read
@@ -1579,7 +1601,8 @@ async def test_each_step_time_holds_the_work_of_its_step(
         prefix=prefix,
     )
     assert page["next_cursor"] is not None  # the paging step ran its encode
-    (line,) = capture.entries
+    line = capture.entries[-1]
+    assert line["event"] == "past-time read"
     floor = delay * 1000 * 0.9  # a sleep can wake a little early on a coarse clock
     for step in ("runs_ms", "history_ms", "replay_ms", "decisions_ms", "build_ms", "sla_ms"):
         assert line[step] >= floor, step
@@ -1607,8 +1630,8 @@ async def test_a_past_read_of_a_cluster_with_no_scan_has_no_history_step(
         cursor=None,
         prefix=prefix,
     )
-    (line,) = capture.entries
-    assert set(line) == _LINE_FIELDS | (_REBUILD_STEPS - {"history_ms"})
+    _, line = capture.entries
+    assert set(line) == _LINE_FIELDS | {"wait_ms"} | (_REBUILD_STEPS - {"history_ms"})
     assert (line["rows"], line["pairs"]) == (0, 0)
 
 
@@ -1652,3 +1675,217 @@ async def test_past_t_groups_page_on_after_a_good_cursor(monkeypatch) -> None:
         cursor=_encode({"a": "CVE-1"}),
     )
     assert [b["key"] for b in out["data"]] == ["CVE-2", "CVE-3"]
+
+
+# --- issue 1341: one rebuild for the same inputs, and a limit for the rebuilds at one time ---
+
+
+def _guard_rows() -> list[dict[str, Any]]:
+    return [
+        {
+            "finding_key": f"fk-{i}",
+            "present": True,
+            "severity": "High",
+            "severity_canonical": "high",
+            "severity_rank": 4,
+            "state": "open",
+            "scanner": "trivy",
+            "assignee": None,
+            "fixable": False,
+            "cve_id": f"CVE-{i}",
+            "image_digest": "sha256:y",
+            "ptype": "deb",
+            "package_name": "p",
+            "namespaces": ["default"],
+            "overdue": False,
+            "first_seen_at": "2025-12-30T00:00:00+00:00",
+        }
+        for i in range(3)
+    ]
+
+
+class _SlowRebuild:
+    """A rebuild that takes some time. It counts the rebuilds, and the most that ran at once."""
+
+    def __init__(self, delay: float = 0.05, error: Exception | None = None) -> None:
+        self.rows = _guard_rows()
+        self.delay = delay
+        self.error = error
+        self.calls = 0
+        self.now = 0
+        self.most = 0
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        rebuild = self
+
+        async def _fake(self: Any, *_a: Any, steps: Any, **_kw: Any) -> list[dict[str, Any]]:
+            rebuild.calls += 1
+            rebuild.now += 1
+            rebuild.most = max(rebuild.most, rebuild.now)
+            try:
+                await asyncio.sleep(rebuild.delay)
+                if rebuild.error is not None:
+                    raise rebuild.error
+                steps.rows, steps.pairs = len(rebuild.rows), 1
+                return rebuild.rows
+            finally:
+                rebuild.now -= 1
+
+        monkeypatch.setattr(AsOfTQuery, "_rebuild", _fake)
+
+
+@pytest.fixture
+def guard(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Starts the guard again with a limit from the environment, for one test."""
+    import backend.query.as_of_t as as_of_t
+    from backend.core.settings import get_settings
+
+    def _start(limit: int | None = None) -> None:
+        if limit is not None:
+            monkeypatch.setenv("JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS", str(limit))
+        get_settings.cache_clear()
+        monkeypatch.setattr(as_of_t, "_guard_state", None)
+
+    yield _start
+    get_settings.cache_clear()
+
+
+def _screen(t: datetime) -> list[Any]:
+    """The three reads that the Findings screen sends at one T, each as a call to make."""
+    base: dict[str, Any] = {"cluster_id": "c", "t": t}
+    f = SearchFilters()
+    return [
+        lambda: READER.findings_page(
+            cast(Any, None),
+            filters=f,
+            sort="severity_rank",
+            order="desc",
+            size=2,
+            cursor=None,
+            **base,
+        ),
+        lambda: READER.findings_facets(cast(Any, None), filters=f, fields=["severity"], **base),
+        lambda: READER.trends_new_findings(cast(Any, None), days=30, filters=f, **base),
+    ]
+
+
+async def test_the_reads_of_one_screen_share_one_rebuild(
+    monkeypatch: pytest.MonkeyPatch, guard: Any
+) -> None:
+    """Issue 1341: the three reads of the Findings screen at one T make one rebuild. Their
+    answers are the same as the answers of three reads one after the other. One end line tells
+    that its read ran the rebuild; the two other lines tell that their reads shared it."""
+    guard()
+    rebuild = _SlowRebuild()
+    rebuild.install(monkeypatch)
+    capture = _capture(monkeypatch)
+    t = datetime(2026, 1, 1, tzinfo=UTC)
+    together = await asyncio.gather(*(read() for read in _screen(t)))
+    assert rebuild.calls == 1
+    ends = [e for e in capture.entries if e["event"] == "past-time read"]
+    starts = [e for e in capture.entries if e["event"] == "past-time read started"]
+    assert len(starts) == 3 and len(ends) == 3
+    assert sorted(e["shared"] for e in ends) == [False, True, True]
+    assert all(("wait_ms" in e) is (not e["shared"]) for e in ends)
+    assert all((e["rows"], e["pairs"]) == (3, 1) for e in ends)
+    alone = [await read() for read in _screen(t)]
+    assert rebuild.calls == 4
+    assert together == alone
+
+
+async def test_reads_at_two_times_make_two_rebuilds(
+    monkeypatch: pytest.MonkeyPatch, guard: Any
+) -> None:
+    """Issue 1341: a rebuild is shared only by reads with the same inputs."""
+    guard()
+    rebuild = _SlowRebuild()
+    rebuild.install(monkeypatch)
+    t = datetime(2026, 1, 1, tzinfo=UTC)
+    await asyncio.gather(*(read() for at in (t, t + timedelta(seconds=1)) for read in _screen(at)))
+    assert rebuild.calls == 2
+
+
+@pytest.mark.parametrize("limit", [1, 3])
+async def test_no_more_rebuilds_than_the_limit_run_at_one_time(
+    monkeypatch: pytest.MonkeyPatch, guard: Any, limit: int
+) -> None:
+    """Issue 1341: `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` caps the rebuilds that run at one
+    time. A read over the limit waits for a free place, and its line gives the wait."""
+    guard(limit)
+    rebuild = _SlowRebuild()
+    rebuild.install(monkeypatch)
+    capture = _capture(monkeypatch)
+    t = datetime(2026, 1, 1, tzinfo=UTC)
+    times = [t + timedelta(seconds=i) for i in range(4)]
+    await asyncio.gather(*(_screen(at)[1]() for at in times))
+    assert rebuild.calls == 4
+    assert rebuild.most == limit
+    waits = sorted(e["wait_ms"] for e in capture.entries if e["event"] == "past-time read")
+    floor = rebuild.delay * 1000 * 0.9  # a sleep can wake a little early on a coarse clock
+    if limit == 1:
+        assert waits[-1] >= 3 * floor  # the fourth read waited for the three before it
+    else:
+        assert waits[-1] >= floor  # the fourth read waited for one place
+        assert waits[0] < floor
+
+
+async def test_the_reads_do_not_change_the_shared_rows(
+    monkeypatch: pytest.MonkeyPatch, guard: Any
+) -> None:
+    """Issue 1341: reads with the same inputs use one list of rows, so no read may change it."""
+    import copy
+
+    guard()
+    rebuild = _SlowRebuild()
+    rebuild.install(monkeypatch)
+    before = copy.deepcopy(rebuild.rows)
+    base: dict[str, Any] = {"cluster_id": "c", "t": datetime(2026, 1, 1, tzinfo=UTC)}
+    f = SearchFilters()
+    await asyncio.gather(
+        *(read() for read in _screen(base["t"])),
+        READER.findings_snapshot(
+            cast(Any, None), filters=f, sort="severity_rank", order="asc", **base
+        ),
+        READER.findings_groups(
+            cast(Any, None), filters=f, by="cve_id", size=2, cursor=None, **base
+        ),
+    )
+    assert rebuild.calls == 1
+    assert rebuild.rows == before
+
+
+async def test_a_read_whose_client_goes_away_does_not_stop_the_shared_rebuild(
+    monkeypatch: pytest.MonkeyPatch, guard: Any
+) -> None:
+    """Issue 1341: the rebuild runs as a task of its own, so the other reads still get it."""
+    guard()
+    rebuild = _SlowRebuild()
+    rebuild.install(monkeypatch)
+    page, facets, _ = _screen(datetime(2026, 1, 1, tzinfo=UTC))
+    first = asyncio.ensure_future(page())
+    await asyncio.sleep(0.01)  # the first read starts the rebuild
+    second = asyncio.ensure_future(facets())
+    await asyncio.sleep(0.01)
+    first.cancel()
+    out = await second
+    assert [(b["key"], b["count"]) for b in out["facets"]["severity"]] == [("high", 3)]
+    assert rebuild.calls == 1
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+
+async def test_a_failed_rebuild_fails_each_read_that_shares_it_and_leaves_no_entry(
+    monkeypatch: pytest.MonkeyPatch, guard: Any
+) -> None:
+    """Issue 1341: each read that shares a failed rebuild gets its error. The next read starts a
+    new rebuild, so a failure does not stay."""
+    guard()
+    rebuild = _SlowRebuild(error=RuntimeError("store down"))
+    rebuild.install(monkeypatch)
+    t = datetime(2026, 1, 1, tzinfo=UTC)
+    out = await asyncio.gather(*(read() for read in _screen(t)), return_exceptions=True)
+    assert [type(o) for o in out] == [RuntimeError] * 3
+    assert rebuild.calls == 1
+    rebuild.error = None
+    await asyncio.gather(*(read() for read in _screen(t)))
+    assert rebuild.calls == 2

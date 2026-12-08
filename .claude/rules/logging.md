@@ -55,7 +55,7 @@ so a client disconnect still records what left the building.
 - The line gives the time of each step and the size of the work, for example the rows. It can give a time, such as `as_of`. It never gives a filter value.
 - The request line gives only the total time. Without the step times, the log of a deployment cannot show the slow step.
 - The rule also covers the exports and the reads of a dashboard.
-- The past-time reads write `past-time read` (`query/as_of_t.py`).
+- The past-time reads write `past-time read` (`query/as_of_t.py`). They also write `past-time read started` when their work starts. A read that an OOM kill stops then still shows in the log (issue 1341).
 
 **One exception: a rejection an unauthenticated sender can repeat with no budget is metric-only**,
 because a line per request would let the sender choose our log volume. Today that is ingest's 401,

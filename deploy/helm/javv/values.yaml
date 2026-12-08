@@ -77,6 +77,8 @@ backend:
     JAVV_EXPORT_MAX_ROWS: "50000"
     # open search cursors and exports per user at one time
     JAVV_MAX_CONCURRENT_PITS_PER_PRINCIPAL: "10"
+    # full rebuilds of the scan history at one time, for the reads at a past time
+    JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS: "3"
     # batches of browser warnings and errors that one user can send in one minute
     # (a batch holds 20 at most)
     JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE: "60"

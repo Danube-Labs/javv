@@ -24,21 +24,27 @@ Input re-validation (the protocol's contract): the routes forward `filters`/`sor
 route's 422, never an unchecked aggregation (a 500).
 
 Scale note: reconstruction is per-call and cluster-wide (bounded by per-digest row caps) —
-the MVP read path; measure before optimizing (#134 bench).
+the MVP read path; measure before optimizing (#134 bench). One rebuild holds the rows of a whole
+cluster in memory, and one screen sends several reads at one T. So reads with the same inputs
+share one running rebuild, and a limit caps the rebuilds that run at one time (issue 1341).
 """
 
+import asyncio
 import base64
 import json
+import os
 import string
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
 import structlog
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
+from backend.core.settings import get_settings
 from backend.decisions.projection import project
 from backend.models.envelope import SEVERITY_RANK, canonical_severity
 from backend.query.aggs import (
@@ -112,10 +118,24 @@ def _day_axis(
     }
 
 
+def _rss_mib() -> float | None:
+    """The resident memory of the whole backend process, in MiB. The reads share the process, so
+    this is not the memory of one read. None where `/proc` does not exist."""
+    try:
+        with open("/proc/self/statm") as f:  # a kernel file in memory: the read does not block
+            pages = int(f.read().split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+    return round(pages * os.sysconf("SC_PAGE_SIZE") / 2**20, 1)
+
+
 class _Steps:
     """The step times of one read at a past T, for its `past-time read` line (issue 1318). The
     request line has only the total, and a deployment's log must name the slow step. A time is
-    wall time, so it also holds the wait for the event loop while other reads of the screen run."""
+    wall time, so it also holds the wait for the event loop while other reads of the screen run.
+
+    A read writes `past-time read started` when its work starts, and not before its input check.
+    A read that an OOM kill stops then still shows in the log (issue 1341)."""
 
     def __init__(self, read: str, cluster_id: str, t: datetime) -> None:
         self.read = read
@@ -127,9 +147,26 @@ class _Steps:
         ] = {}  # only the steps that ran, so a missing field means "not run"
         self.pairs = 0
         self.rows = 0
+        self.shared = False  # the rows came from the rebuild of another read
+        self.wait_ms: float | None = None  # only a read that ran the rebuild waited for a place
+        self.rss_start: float | None = None
+        self.announced = False
+
+    def announce(self) -> None:
+        if self.announced:
+            return
+        self.announced = True
+        self.rss_start = _rss_mib()
+        log.info(
+            "past-time read started",
+            read=self.read,
+            cluster_id=self.cluster_id,
+            as_of=self.t.isoformat(),
+        )
 
     @contextmanager
     def step(self, name: str) -> Iterator[None]:
+        self.announce()
         started = time.perf_counter()
         try:
             yield
@@ -145,8 +182,72 @@ class _Steps:
             rows=self.rows,
             pairs=self.pairs,
             total_ms=round((time.perf_counter() - self.started) * 1000, 1),
+            shared=self.shared,
+            rss_start_mib=self.rss_start,
+            rss_end_mib=_rss_mib(),
+            **({} if self.wait_ms is None else {"wait_ms": round(self.wait_ms, 1)}),
             **{f"{name}_ms": round(ms, 1) for name, ms in self.ms.items()},
         )
+
+
+@dataclass
+class _Running:
+    task: "asyncio.Task[Any]"
+    steps: _Steps  # the read that runs the rebuild: its rows and pairs go to the other reads
+
+
+class _Guard:
+    """The rebuilds that run now in one event loop, and the free places for a new one."""
+
+    def __init__(self, places: int) -> None:
+        self.running: dict[tuple[Any, ...], _Running] = {}
+        self.places = asyncio.Semaphore(places)
+
+
+_guard_state: tuple[asyncio.AbstractEventLoop, _Guard] | None = None
+
+
+def _guard() -> _Guard:
+    # a semaphore belongs to one event loop: the backend has one, a test run has one per test
+    global _guard_state
+    loop = asyncio.get_running_loop()
+    if _guard_state is None or _guard_state[0] is not loop:
+        _guard_state = (loop, _Guard(get_settings().max_concurrent_past_time_rebuilds))
+    return _guard_state[1]
+
+
+async def _guarded[T](key: tuple[Any, ...], work: Callable[[], Awaitable[T]], steps: _Steps) -> T:
+    """One rebuild for reads with the same inputs, and at most the configured number of rebuilds
+    at one time (issue 1341). The rebuild runs as a task of its own, so a read whose client goes
+    away does not stop it for the other reads. No copy stays after the rebuild ends."""
+    guard = _guard()
+    steps.announce()
+    running = guard.running.get(key)
+    if running is None:
+
+        async def _lead() -> T:
+            waited = time.perf_counter()
+            async with guard.places:
+                steps.wait_ms = (time.perf_counter() - waited) * 1000
+                return await work()
+
+        task = asyncio.get_running_loop().create_task(_lead())
+        running = guard.running[key] = _Running(task, steps)
+
+        def _forget(done: "asyncio.Task[Any]") -> None:
+            if guard.running.get(key) is running:
+                del guard.running[key]
+            if not done.cancelled():
+                done.exception()  # read it, so a rebuild that no read waits for logs no warning
+
+        task.add_done_callback(_forget)
+    else:
+        steps.shared = True
+    try:
+        return await asyncio.shield(running.task)
+    finally:
+        if running.steps is not steps:
+            steps.rows, steps.pairs = running.steps.rows, running.steps.pairs
 
 
 def _unrecorded(name: str) -> ValueError:
@@ -363,7 +464,34 @@ class AsOfTQuery:
         image_digest: str | None = None,
     ) -> list[dict[str, Any]]:
         """Every finding row of the cluster as it stood at T (present AND tombstones) —
-        filters/facets/groups are applied over this one reconstruction."""
+        filters/facets/groups are applied over this one reconstruction. Reads with the same
+        inputs share one rebuild, so a reader must not change the rows."""
+        key = ("rows", id(client), cluster_id, t, prefix, locations, image_digest)
+        return await _guarded(
+            key,
+            lambda: self._rebuild(
+                client,
+                cluster_id,
+                t,
+                steps=steps,
+                prefix=prefix,
+                locations=locations,
+                image_digest=image_digest,
+            ),
+            steps,
+        )
+
+    async def _rebuild(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        *,
+        steps: _Steps,
+        prefix: str = "",
+        locations: bool = False,
+        image_digest: str | None = None,
+    ) -> list[dict[str, Any]]:
         raws = await self._raws(
             client,
             cluster_id,
@@ -872,7 +1000,11 @@ class AsOfTQuery:
         if not 1 <= days <= 365:
             raise ValueError("days must be 1..365")
         steps = _Steps("trends_findings", cluster_id, t)
-        raws = await self._raws(client, cluster_id, t, steps=steps, prefix=prefix)
+        raws = await _guarded(
+            ("raws", id(client), cluster_id, t, prefix),
+            lambda: self._raws(client, cluster_id, t, steps=steps, prefix=prefix),
+            steps,
+        )
         start = t.date() - timedelta(days=days)
         end = t.date()
 
