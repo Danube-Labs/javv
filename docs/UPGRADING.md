@@ -98,8 +98,8 @@ This is safe, because each schema change until now only added fields:
 JAVV is not available for some seconds, while the new backend starts and upgrades the indices. The
 frontend waits until the backend reports healthy (`depends_on`).
 
-**To go back to the previous release,** put the `compose.yaml` of that release back
-(`compose.yaml.old`), and run the two commands of step 3. Before you do this, read
+**To go back to the previous release,** put back the `compose.yaml` of that release
+(`compose.yaml.old`). Then run the two commands of step 3. Before you do this, read
 [Go back to a previous release](#go-back-to-a-previous-release):
 
 - If the newer release changed the OpenSearch version, keep the newer OpenSearch image.
@@ -320,7 +320,7 @@ list all indices as `unchanged`.
       kubectl patch secret <your-secret> --type merge -p \
         "{\"data\":{\"token-pepper\":\"$(kubectl get secret <your-secret> -o jsonpath='{.data.secret-key}')\"}}"
       ```
-- **CI tests a rollback from each change to the last release.** On a new docker compose store,
+- **CI does a rollback test from each change to the last release.** On a new docker compose store,
   CI starts the last release and writes data with it. Then CI starts the change, the last release
   again, and the change again. After each start, CI signs in and reads the same findings and the
   same SLA policy. When the change has a newer OpenSearch, the last release runs on that newer
@@ -406,7 +406,7 @@ OpenSearch 3.9.0.
 
 - docker compose: `docker compose up -d` starts OpenSearch 3.10.1 on the same data.
 - Helm: do the `store` upgrade.
-- An OpenSearch of your own: CI tests JAVV with OpenSearch 3.10.1.
+- An OpenSearch of your own: the CI tests of JAVV use OpenSearch 3.10.1.
 
 After OpenSearch 3.10.1 starts on your store, OpenSearch 3.9.0 cannot start on it. To go back to
 an earlier release, keep OpenSearch 3.10.1

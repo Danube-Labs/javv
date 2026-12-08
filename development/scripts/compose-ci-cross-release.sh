@@ -6,10 +6,10 @@
 #      written with it: the admin's sign-in, two clusters' scans and inventory runs
 #      (seed-smoke.sh), and a saved SLA policy;
 #   2. the build of this change on that store;
-#   3. the last release again, on the OpenSearch of this change: a rollback of the apps. OpenSearch
-#      cannot start an older version on a store that a newer version wrote
-#      (IndexFormatTooNewException), so a rollback keeps the newer OpenSearch, as
-#      docs/UPGRADING.md tells the operator;
+#   3. the last release again, on the OpenSearch of this change: a rollback of the apps. An older
+#      OpenSearch cannot start on a store that a newer OpenSearch wrote
+#      (IndexFormatTooNewException). Thus the rollback keeps the newer OpenSearch.
+#      docs/UPGRADING.md gives the operator the same rule;
 #   4. the build of this change again.
 # After each start: the expected images run, `GET /api/v1/meta` gives that code's
 # mapping_version, and the findings of the golden cluster and the SLA policy read back the same.
