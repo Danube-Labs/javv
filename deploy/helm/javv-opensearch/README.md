@@ -1,6 +1,6 @@
 # javv-opensearch
 
-![Version: 0.9.15](https://img.shields.io/badge/Version-0.9.15-informational?style=flat-square) ![AppVersion: 3.9.0](https://img.shields.io/badge/AppVersion-3.9.0-informational?style=flat-square)
+![Version: 0.9.15](https://img.shields.io/badge/Version-0.9.15-informational?style=flat-square) ![AppVersion: 3.10.1](https://img.shields.io/badge/AppVersion-3.10.1-informational?style=flat-square)
 
 This chart installs OpenSearch for JAVV: one node, with its security plugin on and two users with
 a password.
@@ -10,7 +10,7 @@ a password.
 
 The chart wraps the official
 [`opensearch` chart](https://github.com/opensearch-project/helm-charts/tree/main/charts/opensearch)
-3.9.0. It sets the same values as the JAVV
+3.11.0. It sets the same values as the JAVV
 [compose file](../../compose/compose.yaml).
 
 The Service is `javv-opensearch`, https on port 9200. JAVV signs in to it as `javv`, with these
@@ -145,7 +145,7 @@ started without these files, or for a release that changes the role.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| opensearch.image.tag | string | `"3.9.0"` | `datastore.opensearch` in versions.yaml. `check-versions.sh` keeps it equal. The chart sets it, because the version of the official chart and its OpenSearch version can be different. |
+| opensearch.image.tag | string | `"3.10.1"` | `datastore.opensearch` in versions.yaml. `check-versions.sh` keeps it equal. The chart sets it, because the version of the official chart and its OpenSearch version can be different. |
 | opensearch.javv.auth.existingSecret | string | `""` | A Secret with the admin password under the key `password`. Set this value or `password`. |
 | opensearch.javv.auth.password | string | `""` | The admin password. The chart puts it in a Secret. The rules of OpenSearch: 8 characters or more, with upper case, lower case, a digit and a special character, and not a common password. |
 | opensearch.javv.backend.existingSecret | string | `""` | A Secret with the password of `javv`, under the key `password`. `javv` is the user that the JAVV backend signs in as. Set this value or `password`. The javv chart reads it (`opensearch.passwordSecret`). |

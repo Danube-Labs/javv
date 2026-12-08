@@ -20,7 +20,7 @@ name: javv
 
 services:
   opensearch:
-    image: opensearchproject/opensearch:3.9.0
+    image: opensearchproject/opensearch:3.10.1
     restart: unless-stopped
     # The demo security setup of the image also adds six users whose password is their own name
     # (readall can read every index), and no setting turns them off. So, before the start script of

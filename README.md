@@ -219,7 +219,7 @@ the Dockerfiles and the dev compose file equal to it. To change the support, cha
 |---|---|---|
 | Trivy | 0.76.2 | 0.70.0 |
 | Grype | 0.121.3 | 0.122.1, 0.114.0 |
-| OpenSearch | 3.9.0 | n/a |
+| OpenSearch | 3.10.1 | n/a |
 <!-- --8<-- [end:supported-versions] -->
 
 Each supported scanner version has its own image:

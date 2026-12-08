@@ -47,7 +47,7 @@ opensearch:
   image:
     # -- `datastore.opensearch` in versions.yaml. `check-versions.sh` keeps it equal. The chart sets
     # it, because the version of the official chart and its OpenSearch version can be different.
-    tag: "3.9.0"
+    tag: "3.10.1"
 
   # -- The OpenSearch heap, as in compose.
   opensearchJavaOpts: "-Xms1g -Xmx1g"
