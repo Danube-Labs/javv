@@ -960,6 +960,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Deployment">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-lines-of-a-read-at-a-past-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The lines of a read at a past time
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1970,6 +1987,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Deployment">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-lines-of-a-read-at-a-past-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The lines of a read at a past time
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2590,7 +2624,7 @@ description.</p>
 <tr>
 <td><code>JAVV_LOG_LEVEL</code></td>
 <td><code>info</code></td>
-<td>The log level: <code>debug</code>, <code>info</code>, <code>warning</code> or <code>error</code>. A different value stops the start. At <code>debug</code>, the log also shows one line for each OpenSearch request, with its method, path, status and time. The log never shows the body of a request or a reply. At <code>info</code>, a read at a past time that reads the scan history of the findings also writes one <code>past-time read</code> line. The scans trend and the contributors board at a past time do not write it. The line gives <code>read</code>, <code>cluster_id</code>, <code>as_of</code>, <code>rows</code>, <code>pairs</code> and <code>total_ms</code>. It also gives the time of each step that ran, in milliseconds. The steps are <code>runs_ms</code> (the scan records), <code>history_ms</code> (the scan history) and <code>replay_ms</code> (the triage changes). They are also <code>decisions_ms</code> (the decisions), <code>build_ms</code> (the rows), <code>sla_ms</code> (the SLA deadlines) and <code>filter_ms</code> (the filters, the counts and the page). All lines go to one JSON stream, with the same redaction.</td>
+<td>The log level: <code>debug</code>, <code>info</code>, <code>warning</code> or <code>error</code>. A different value stops the start. At <code>debug</code>, the log also shows one line for each OpenSearch request, with its method, path, status and time. The log never shows the body of a request or a reply. At <code>info</code>, a read at a past time writes two lines (<a href="#the-lines-of-a-read-at-a-past-time">The lines of a read at a past time</a>). All lines go to one JSON stream, with the same redaction.</td>
 </tr>
 <tr>
 <td><code>JAVV_SECRET_KEY</code></td>
@@ -2606,6 +2640,63 @@ description.</p>
 <td><code>JAVV_BOOTSTRAP_ADMIN_PASSWORD</code></td>
 <td>empty: no first admin</td>
 <td><strong>Secret.</strong> The password of the first admin. The backend uses it only when that admin does not exist. A later change of this value has no effect: change the password in the web app. The first admin must change the password at the first sign-in. At most 256 characters: a longer value stops the backend at start. The backend accepts fewer than 12 characters, because the first sign-in changes the password.</td>
+</tr>
+</tbody>
+</table>
+<h4 id="the-lines-of-a-read-at-a-past-time">The lines of a read at a past time<a class="headerlink" href="#the-lines-of-a-read-at-a-past-time" title="Permanent link">&para;</a></h4>
+<p>A read at a past time that reads the scan history of the findings writes two lines at <code>info</code>. The scans trend and the contributors board at a past time do not write them.</p>
+<ul>
+<li><code>past-time read started</code> comes when the read starts its work. It gives <code>read</code>, <code>cluster_id</code> and <code>as_of</code>. Thus a read that does not end still shows in the log.</li>
+<li><code>past-time read</code> comes when the read ends. It gives <code>read</code>, <code>cluster_id</code>, <code>as_of</code>, <code>rows</code>, <code>pairs</code>, <code>total_ms</code> and the fields of the table below.</li>
+</ul>
+<p>Each field that ends in <code>_ms</code> is the time of one step, in milliseconds. A step that did not run has no field.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it gives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>runs_ms</code></td>
+<td>The step of the scan records</td>
+</tr>
+<tr>
+<td><code>history_ms</code></td>
+<td>The step of the scan history</td>
+</tr>
+<tr>
+<td><code>replay_ms</code></td>
+<td>The step of the triage changes</td>
+</tr>
+<tr>
+<td><code>decisions_ms</code></td>
+<td>The step of the decisions</td>
+</tr>
+<tr>
+<td><code>build_ms</code></td>
+<td>The step of the rows</td>
+</tr>
+<tr>
+<td><code>sla_ms</code></td>
+<td>The step of the SLA deadlines</td>
+</tr>
+<tr>
+<td><code>filter_ms</code></td>
+<td>The step of the filters, the counts and the page</td>
+</tr>
+<tr>
+<td><code>shared</code></td>
+<td><code>true</code> when the read used the rebuild of another read</td>
+</tr>
+<tr>
+<td><code>wait_ms</code></td>
+<td>Only for a read that ran the rebuild: the time that the read waited for a free place (<code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code>)</td>
+</tr>
+<tr>
+<td><code>rss_start_mib</code>, <code>rss_end_mib</code></td>
+<td>The memory of the whole backend process at the start and at the end of the read, in MiB. Other reads use the same process, so these values are not the memory of one read.</td>
 </tr>
 </tbody>
 </table>
@@ -2759,6 +2850,11 @@ description.</p>
 <td><code>JAVV_MAX_CONCURRENT_PITS_PER_PRINCIPAL</code></td>
 <td><code>10</code></td>
 <td>The most searches and exports that one user or token can keep open at one time. Above this number, the backend replies 429 with <code>Retry-After</code>. The backend keeps the count in its memory. The web app closes each search that it stops using (<code>POST /api/v1/cursors/close</code>). A search that the client does not close frees its slot 30 seconds after its keep-alive ends.</td>
+</tr>
+<tr>
+<td><code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code></td>
+<td><code>3</code></td>
+<td>The most full rebuilds of the scan history that run at one time in one backend. Each read of the findings at a past time holds all the rows of its cluster in memory while it runs. Reads of the same cluster and time share one rebuild, so one Findings screen makes one rebuild. Above this number, a read waits for a free place. A scheduled export at a past time also takes a place. A lower number uses less memory, but a read can wait longer.</td>
 </tr>
 <tr>
 <td><code>JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE</code></td>
