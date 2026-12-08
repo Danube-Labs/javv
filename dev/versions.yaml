@@ -25,7 +25,7 @@ scanners:
   grype:
     # renovate: datasource=docker depName=anchore/grype extractVersion=^v(?<version>.+)$
     current: "0.121.3"
-    also_supported: ["0.114.0"]
+    also_supported: ["0.122.1", "0.114.0"]
     vuln_db:
       schema: 6  # Grype DB schema v6 (used since grype 0.88.0, Mar 2025).
       # Grype < 0.88.0 speaks schema v5, which upstream EOL'd 2026-03-06 → frozen (no more DB updates),
@@ -42,7 +42,7 @@ datastore:
 # dev-deps (what CI runs via `uv run`) and drift-checked here.
 toolchain:
   # renovate: datasource=github-releases depName=astral-sh/uv
-  uv: "0.13.9"
+  uv: "0.13.13"
   # renovate: datasource=pypi depName=ruff
   ruff: "0.17.6"
   # renovate: datasource=npm depName=pyright
@@ -73,4 +73,4 @@ supply_chain:
   # renovate: datasource=docker depName=anchore/grype
   grype: "v0.121.3@sha256:13113eeceab017260370cf540e1d25442c59665fd07d1b09b66d63bb0c282887"
   # renovate: datasource=github-releases depName=sigstore/cosign extractVersion=^v(?<version>.+)$
-  cosign: "3.1.5"
+  cosign: "3.1.6"
