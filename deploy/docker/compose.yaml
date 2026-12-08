@@ -34,7 +34,7 @@ services:
 
   grype:
     <<: *scan
-    image: ghcr.io/danube-labs/javv-scanner-grype:0.121.3
+    image: ghcr.io/danube-labs/javv-scanner-grype:0.122.1
     environment:
       <<: *javv
       JAVV_SCANNER: grype
