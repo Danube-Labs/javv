@@ -429,11 +429,11 @@ The chart sets no memory request and no memory limit for the backend. If you set
 
 The table gives measured values. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time:
 
-| Cluster | Before this change | With the shared rebuild |
-|---|---|---|
-| 45,972 rows, test store | 676 to 734 MiB, 6.7 to 6.9 s | 336 to 337 MiB, 3.2 to 3.4 s |
-| 42,533 rows and 1,285,742 history rows, test store | 579 to 636 MiB, 7.0 to 7.2 s | 302 MiB, 3.9 s |
-| 113,607 rows, a deployment | 904Mi or more, 18 to 27 s, and an OOM kill at a limit of 1Gi | Not measured |
+| Cluster | Before the shared rebuild | With the shared rebuild | With the reads of present rows |
+|---|---|---|---|
+| 45,972 rows, test store | 676 to 734 MiB, 6.7 to 6.9 s | 336 to 337 MiB, 3.2 to 3.4 s | 354 MiB, 2.4 to 2.7 s |
+| 42,533 rows and 1,285,742 history rows, test store | 579 to 636 MiB, 7.0 to 7.2 s | 302 MiB, 3.9 s | 314 to 315 MiB, 2.7 to 2.9 s |
+| 113,607 rows, a deployment | 904Mi or more, 18 to 27 s, and an OOM kill at a limit of 1Gi | Not measured | Not measured |
 
 The memory grows with the rows of a cluster. To find the value for your clusters, read the `past-time read` lines of the backend log. They give `rows`, and the memory of the process in `rss_start_mib` and `rss_end_mib` ([The lines of a read at a past time](CONFIGURATION.md#the-lines-of-a-read-at-a-past-time)).
 
