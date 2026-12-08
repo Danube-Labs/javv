@@ -215,6 +215,8 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-11-25 | The facets read can fail while a list with no fixed values has no values. Add filter then shows a typed box for that list, as for a typed field. This applies to Namespace, Image, Tag, Assignee and Package type (Q8 B, on built pictures). | 1317 |
 | 2026-11-25 | Issue 1317 adds no other filter and no Digest column. First seen, Last scan, EPSS, Current, Paths and Affected images stay with no filter (Q2, as recommended). | 1317 |
 | 2026-11-26 | Each read at a past time writes one `past-time read` line at `info`, with the time of each step (Q3). | 1318 |
+| 2026-12-08 | A guard step comes before slice 3 of issue 1318. Reads with the same inputs share one rebuild, and a limit caps the rebuilds at one time. The log gets a start line and the memory of the process. | 1341 |
+| 2026-12-08 | The default of `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` is 3 (Q10). A read over the limit waits, with no time limit of its own (Q11). The line `past-time read started` is at `info` (Q12). | 1341 |
 
 ## AI vulnerability research (alpha)
 
@@ -257,4 +259,5 @@ The plan of the agent skill is in issue 1193. The issue body has the current sta
 | 2026-11-26 | The A/B rig of the past-time reads (`development/e2e/as_of_ab.py`) sends the core reads at each scan time of each cluster. It also sends them 1 s before and after each scan time. At the oldest, a middle and the latest scan time, it sends all reads, all filters, the full page walks and the exports. The estimate for one run on the dev store is 12 to 15 hours. A run of all reads at each time would take about 4 weeks (Q7, numbers corrected in comment 7479909952). The rig continues after a stop, and a change of the store during a run fails the run. | 1318 |
 | 2026-11-26 | The built edge cases of the history run in the CI test `backend/tests/test_as_of_t_parity.py` only (Q8). They are a retry across a rollover, a clean rescan, a row from before mapping v20, triage and decisions over time, and a retention drop. | 1318 |
 | 2026-11-26 | The rig uses the saved views of the store and six filter sets of its own (Q9). | 1318 |
+| 2026-12-08 | The proof of the guard step has two parts. The A/B rig runs the core reads at each scan time. A probe sends the three reads of the Findings screen at one time (Q13). | 1341 |
 | 2026-12-07 | The CI parity test sends the core reads at each time of a seed. It sends all reads at two times of each seed. The rig walks each sort at three times of each real cluster. Two readers give equal answers when their rows, totals and next-page flags are equal. The bytes of a cursor do not count (rulings B and C of the review of PR 1336). | 1318 |

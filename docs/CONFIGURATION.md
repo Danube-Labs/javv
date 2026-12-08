@@ -75,10 +75,32 @@ The backend reads these environment variables.
 | Setting | Default | What it does |
 |---|---|---|
 | `JAVV_ENV` | `dev` | The deployment profile. `prod` or `production` changes dev conveniences into start failures. At this time, the start stops when `JAVV_SECRET_KEY` has its dev value. Set `prod` on each real deployment. |
-| `JAVV_LOG_LEVEL` | `info` | The log level: `debug`, `info`, `warning` or `error`. A different value stops the start. At `debug`, the log also shows one line for each OpenSearch request, with its method, path, status and time. The log never shows the body of a request or a reply. At `info`, a read at a past time that reads the scan history of the findings also writes one `past-time read` line. The scans trend and the contributors board at a past time do not write it. The line gives `read`, `cluster_id`, `as_of`, `rows`, `pairs` and `total_ms`. It also gives the time of each step that ran, in milliseconds. The steps are `runs_ms` (the scan records), `history_ms` (the scan history) and `replay_ms` (the triage changes). They are also `decisions_ms` (the decisions), `build_ms` (the rows), `sla_ms` (the SLA deadlines) and `filter_ms` (the filters, the counts and the page). All lines go to one JSON stream, with the same redaction. |
+| `JAVV_LOG_LEVEL` | `info` | The log level: `debug`, `info`, `warning` or `error`. A different value stops the start. At `debug`, the log also shows one line for each OpenSearch request, with its method, path, status and time. The log never shows the body of a request or a reply. At `info`, a read at a past time writes two lines ([The lines of a read at a past time](#the-lines-of-a-read-at-a-past-time)). All lines go to one JSON stream, with the same redaction. |
 | `JAVV_SECRET_KEY` | `dev-only-secret-key` | **Secret.** The secret key of the backend. The backend hashes each ingest token and session id with it before it stores them. It also signs the download links of reports with it. **Set it to a long random string on each deployment, and keep it**. If you change it, each scanner gets 401, each user must sign in again, and each open download link stops working. The stored data cannot restore them: each scanner needs a new token. With `JAVV_ENV=production`, the dev default **stops the start**. Before 0.7.0, the name was `JAVV_TOKEN_PEPPER`. A backend that finds that name stops at start ([Upgrading](UPGRADING.md#version-notes)). |
 | `JAVV_BOOTSTRAP_ADMIN_USERNAME` | `admin` | The username of the first admin. It has the same rule as each other username: 3 to 64 lower-case letters, digits, dots, underscores or hyphens, and not `system` or `fleet`. A different value stops the backend at start ([Upgrading](UPGRADING.md#version-notes)). |
 | `JAVV_BOOTSTRAP_ADMIN_PASSWORD` | empty: no first admin | **Secret.** The password of the first admin. The backend uses it only when that admin does not exist. A later change of this value has no effect: change the password in the web app. The first admin must change the password at the first sign-in. At most 256 characters: a longer value stops the backend at start. The backend accepts fewer than 12 characters, because the first sign-in changes the password. |
+
+#### The lines of a read at a past time
+
+A read at a past time that reads the scan history of the findings writes two lines at `info`. The scans trend and the contributors board at a past time do not write them.
+
+- `past-time read started` comes when the read starts its work. It gives `read`, `cluster_id` and `as_of`. Thus a read that does not end still shows in the log.
+- `past-time read` comes when the read ends. It gives `read`, `cluster_id`, `as_of`, `rows`, `pairs`, `total_ms` and the fields of the table below.
+
+Each field that ends in `_ms` is the time of one step, in milliseconds. A step that did not run has no field.
+
+| Field | What it gives |
+|---|---|
+| `runs_ms` | The step of the scan records |
+| `history_ms` | The step of the scan history |
+| `replay_ms` | The step of the triage changes |
+| `decisions_ms` | The step of the decisions |
+| `build_ms` | The step of the rows |
+| `sla_ms` | The step of the SLA deadlines |
+| `filter_ms` | The step of the filters, the counts and the page |
+| `shared` | `true` when the read used the rebuild of another read |
+| `wait_ms` | Only for a read that ran the rebuild: the time that the read waited for a free place (`JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`) |
+| `rss_start_mib`, `rss_end_mib` | The memory of the whole backend process at the start and at the end of the read, in MiB. Other reads use the same process, so these values are not the memory of one read. |
 
 ### Connection to OpenSearch
 
@@ -120,6 +142,7 @@ The backend reads these environment variables.
 | `JAVV_SEARCH_PIT_KEEP_ALIVE` | `2m` | How long a findings search (a point in time, PIT) stays open between two pages. Each page starts this time again. A search that the client stops using closes itself after this time. A longer time lets a client wait longer between pages. A shorter time keeps fewer searches open. |
 | `JAVV_EXPORT_MAX_ROWS` | `50000` | The most rows of an immediate ("run now") export: findings CSV and VEX, audit CSV, contributors CSV and approvals CSV. Before it reads the rows, the backend counts them. Above the limit, it replies 413. Then make the filters smaller, or use a scheduled export. The contributors CSV counts its rows only after the query. Its list holds 100 people at most, so it does not get to this limit. Scheduled exports do not use this limit. |
 | `JAVV_MAX_CONCURRENT_PITS_PER_PRINCIPAL` | `10` | The most searches and exports that one user or token can keep open at one time. Above this number, the backend replies 429 with `Retry-After`. The backend keeps the count in its memory. The web app closes each search that it stops using (`POST /api/v1/cursors/close`). A search that the client does not close frees its slot 30 seconds after its keep-alive ends. |
+| `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` | `3` | The most full rebuilds of the scan history that run at one time in one backend. Each read of the findings at a past time holds all the rows of its cluster in memory while it runs. Reads of the same cluster and time share one rebuild, so one Findings screen makes one rebuild. Above this number, a read waits for a free place. A scheduled export at a past time also takes a place. A lower number uses less memory, but a read can wait longer. |
 | `JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE` | `60` | Batches of browser warnings and errors that one user can send in one minute. A batch holds 20 events at most. The browser never sends a batch again, so a 429 here loses those events without a sign. Thus the default is well above the rate of a normal session. This limit controls only the volume of the log. The shape limits of a batch are part of the API ([Fixed values](#fixed-values)). |
 
 ### Scheduled exports

@@ -34,6 +34,7 @@ def _clear_settings_cache():
         ("JAVV_BULK_MAX_TARGETS", "0"),
         ("JAVV_EXPORT_MAX_ROWS", "0"),
         ("JAVV_MAX_CONCURRENT_PITS_PER_PRINCIPAL", "0"),
+        ("JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS", "0"),
         ("JAVV_SEARCH_PIT_KEEP_ALIVE", "banana"),
         ("JAVV_SEARCH_PIT_KEEP_ALIVE", "2"),  # bare number — unit required
         ("JAVV_SEARCH_PIT_KEEP_ALIVE", "2 m"),

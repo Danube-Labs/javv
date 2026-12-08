@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     # pod like the ingest/login limiters (N replicas ⇒ N× budget).
     export_max_rows: int = Field(default=50000, ge=1)
     max_concurrent_pits_per_principal: int = Field(default=10, ge=1)
+    # past-time reads (issue 1341): the most full rebuilds of the history that run at one time
+    # in one backend. A rebuild holds the rows of a whole cluster in memory, and a read over the
+    # limit waits for a free place. Reads with the same inputs share one rebuild.
+    max_concurrent_past_time_rebuilds: int = Field(default=3, ge=1)
     # client-events beacon (issue 453): per-principal cap on browser warn/error BATCHES per
     # minute, the same sliding-window shape as the ingest limiter and in-memory per pod (N
     # replicas ⇒ N× budget). It bounds log VOLUME, not correctness. Sized well above a normal
