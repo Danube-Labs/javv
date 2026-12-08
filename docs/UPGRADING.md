@@ -290,14 +290,12 @@ list all indices as `unchanged`.
   them.
 - **OpenSearch does not go back to an older version.** A newer OpenSearch can write the store in
   a format that an older OpenSearch cannot read. Then the older OpenSearch stops at start with
-  `IndexFormatTooNewException`. If the newer release changed the OpenSearch version, keep the
-  newer OpenSearch when you go back:
+  `IndexFormatTooNewException`. An older OpenSearch can start only on a new store, with no data.
+- **To keep your data, keep the newer OpenSearch.** The older backend works with it. If the newer
+  release changed the OpenSearch version, do these steps when you go back:
     - docker compose: in the `compose.yaml` of the older release, set the `image` of the
       `opensearch` service to the image in the newer file. Then run `docker compose up -d`.
     - Helm: go back with `helm rollback javv` only. Do not roll back the `store` release.
-
-    An older OpenSearch can start only on a new store, with no data. Thus, to keep your data, keep
-    the newer OpenSearch. The older backend works with it.
 - **The older release can read the settings that the newer release saved.** The newer release can
   add a field to a setting. If you saved that setting, the older release ignores the new field. The
   backend logs `stored setting has unknown keys` one time for each setting. It counts each of these
