@@ -384,3 +384,35 @@ about 12,000 history rows at a scan time.
   bytes of its cursor. A against A at the oldest scan time of the same cluster: 172 cases, 172
   equal, 0 failed, and the store did not change. A CSV export at T then took 1.7 s, with a drain
   peak of 153 MiB and a reader line of 808 ms.
+
+## The guard of the past-time reads (issue 1341, 2026-12-08)
+
+Setup: the dev store (OpenSearch on `:9200`). Backend A on `:8011` runs `main` (`e6ba0dcb`, the
+same reader code as `main` at `e54e5368`). Backend B on `:8012` runs this branch. The two have
+`JAVV_SCHEDULER_ENABLED=false`. B uses the default limit of 3 rebuilds.
+
+The probe sent the three reads of the Findings screen at one time, 3 rounds for each cluster:
+
+| Cluster | Backend A | Backend B |
+|---|---|---|
+| 45,972 rows | 6.7 to 6.9 s, peak 676 to 734 MiB | 3.2 to 3.4 s, peak 336 to 337 MiB |
+| 42,533 rows, 1,285,742 history rows | 7.0 to 7.2 s, peak 579 to 636 MiB | 3.9 s, peak 302 MiB |
+
+- The answers of A and B were equal, and each status was 200.
+- The log of A has 18 rebuilds. The log of B has 6 rebuilds and 12 shared reads. Each `wait_ms`
+  is 0.
+- The backend replaced the request IDs of the probe, because they had `_`. The counts come from
+  the log lines.
+
+The A/B run of the rig at the core level (run `20261208T100044Z`):
+
+| Run | Cases | Result |
+|---|---|---|
+| A against B, 4 clusters, 432 times, 6 reads at each time | 2,592 | 2,592 equal, 0 failed, 0 cut off, the store did not change |
+
+- The run started at 10:00 UTC and stopped at 12:27 UTC.
+- The rig sends one read at a time. Thus each read ran its own rebuild, and the median times of A
+  and B are almost the same (1,968 ms and 1,958 ms).
+- The peak memory of a read was 361 to 497 MiB on A, and 235 to 341 MiB on B. Backend A started
+  on 2026-12-07 and ran run 2 and the probe before this run. Backend B started on 2026-12-08. The
+  run does not show the cause of this gap.
