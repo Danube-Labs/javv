@@ -509,10 +509,12 @@ def test_the_compose_job_ends_with_the_last_release_and_this_change_in_turns() -
         "it is the last check of the job"
     )
     script = CROSS_RELEASE.read_text()
-    assert re.findall(r"^start (\w+)$", script, re.M) == [
-        "previous",
-        "change",
-        "previous",
-        "change",
+    # the rollback keeps the OpenSearch of the change: an older OpenSearch cannot start on a
+    # store that a newer one wrote (docs/UPGRADING.md, "Go back to a previous release")
+    assert re.findall(r"^start (\w+)( keep-store)?$", script, re.M) == [
+        ("previous", ""),
+        ("change", ""),
+        ("previous", " keep-store"),
+        ("change", ""),
     ]
     assert script.count("\ncheck ") == 4, "the data is read back after each start"
