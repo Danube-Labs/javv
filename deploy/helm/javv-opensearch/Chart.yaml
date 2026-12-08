@@ -14,5 +14,5 @@ sources:
   - https://github.com/opensearch-project/helm-charts
 dependencies:
   - name: opensearch
-    version: 3.9.0
+    version: 3.11.0
     repository: https://opensearch-project.github.io/helm-charts
