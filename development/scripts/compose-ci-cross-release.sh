@@ -6,7 +6,10 @@
 #      written with it: the admin's sign-in, two clusters' scans and inventory runs
 #      (seed-smoke.sh), and a saved SLA policy;
 #   2. the build of this change on that store;
-#   3. the last release again: a rollback;
+#   3. the last release again, on the OpenSearch of this change: a rollback of the apps. An older
+#      OpenSearch cannot start on a store that a newer OpenSearch wrote
+#      (IndexFormatTooNewException). Thus the rollback keeps the newer OpenSearch.
+#      docs/UPGRADING.md gives the operator the same rule;
 #   4. the build of this change again.
 # After each start: the expected images run, `GET /api/v1/meta` gives that code's
 # mapping_version, and the findings of the golden cluster and the SLA policy read back the same.
@@ -44,12 +47,19 @@ for app in backend frontend; do
   docker tag "$published" "javv-ci/$app:previous"
 done
 
-# $1 change | previous: start that release's apps, from its compose file, on the store as it is
+# $1 change | previous: start that release's apps, from its compose file, on the store as it is.
+# $2 keep-store: keep the OpenSearch image of this change.
 start() {
   local file=$current
   [ "$1" = previous ] && file=$previous
   printf 'services:\n  backend:\n    image: javv-ci/backend:%s\n  frontend:\n    image: javv-ci/frontend:%s\n' \
     "$1" "$1" > "$override"
+  local store
+  store=$(yq -r .services.opensearch.image "$file")
+  if [ "${2:-}" = keep-store ]; then
+    store=$(yq -r .services.opensearch.image "$current")
+    printf '  opensearch:\n    image: %s\n' "$store" >> "$override"
+  fi
   echo "== $1 ($([ "$1" = previous ] && echo "$tag" || echo "this change"))"
   docker compose -f "$file" -f "$override" up -d --pull missing --wait --wait-timeout 300
   for app in backend frontend; do
@@ -57,6 +67,8 @@ start() {
       "$(docker image inspect -f '{{.Id}}' "javv-ci/$app:$1")" ] || {
       echo "FAIL: javv-$app-1 does not run javv-ci/$app:$1"; exit 1; }
   done
+  [ "$(docker inspect -f '{{.Config.Image}}' javv-opensearch-1)" = "$store" ] ||
+    { echo "FAIL: javv-opensearch-1 does not run $store"; exit 1; }
 }
 
 # $1 the mapping_version that must run; reads the data back, and sets $findings the first time
@@ -88,7 +100,7 @@ check "$previous_mapping"
 
 start change
 check "$change_mapping"
-start previous
+start previous keep-store
 check "$previous_mapping"
 start change
 check "$change_mapping"

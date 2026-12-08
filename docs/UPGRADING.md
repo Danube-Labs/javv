@@ -98,10 +98,12 @@ This is safe, because each schema change until now only added fields:
 JAVV is not available for some seconds, while the new backend starts and upgrades the indices. The
 frontend waits until the backend reports healthy (`depends_on`).
 
-**To go back to the previous release,** put the `compose.yaml` of that release back
-(`compose.yaml.old`), and run the two commands of step 3. To go back to a release before 0.7.0,
-first put back the old name of the secret key
-([Go back to a previous release](#go-back-to-a-previous-release)).
+**To go back to the previous release,** put back the `compose.yaml` of that release
+(`compose.yaml.old`). Then run the two commands of step 3. Before you do this, read
+[Go back to a previous release](#go-back-to-a-previous-release):
+
+- If the newer release changed the OpenSearch version, keep the newer OpenSearch image.
+- To go back to a release before 0.7.0, first put back the old name of the secret key.
 
 #### Upgrade from 0.5.1 to 0.6.1 or later
 
@@ -252,6 +254,9 @@ helm rollback javv 3        # or to a specific revision
 - The indices stay as the newer release left them, and an older backend can read them
   ([Go back to a previous release](#go-back-to-a-previous-release)).
 - CI does an upgrade and a rollback for each change to the charts.
+- Do not roll back the `store` release to an older OpenSearch version. An older OpenSearch cannot
+  start on the store of a newer OpenSearch
+  ([Go back to a previous release](#go-back-to-a-previous-release)).
 - For the scanners, run `helm rollback scanner` in each scanned cluster. Do this before you go back
   to the previous JAVV release.
 
@@ -283,6 +288,14 @@ list all indices as `unchanged`.
   only to a newer schema. An older release finds the indices at a newer schema version, and it does
   not change them. The fields that the newer release added stay, and the older release does not use
   them.
+- **OpenSearch does not go back to an older version.** A newer OpenSearch can write the store in
+  a format that an older OpenSearch cannot read. Then the older OpenSearch stops at start with
+  `IndexFormatTooNewException`. An older OpenSearch can start only on a new store, with no data.
+- **To keep your data, keep the newer OpenSearch.** The older backend works with it. If the newer
+  release changed the OpenSearch version, do these steps when you go back:
+    - docker compose: in the `compose.yaml` of the older release, set the `image` of the
+      `opensearch` service to the image in the newer file. Then run `docker compose up -d`.
+    - Helm: go back with `helm rollback javv` only. Do not roll back the `store` release.
 - **The older release can read the settings that the newer release saved.** The newer release can
   add a field to a setting. If you saved that setting, the older release ignores the new field. The
   backend logs `stored setting has unknown keys` one time for each setting. It counts each of these
@@ -305,10 +318,11 @@ list all indices as `unchanged`.
       kubectl patch secret <your-secret> --type merge -p \
         "{\"data\":{\"token-pepper\":\"$(kubectl get secret <your-secret> -o jsonpath='{.data.secret-key}')\"}}"
       ```
-- **CI tests a rollback from each change to the last release.** On a new docker compose store,
+- **CI does a rollback test from each change to the last release.** On a new docker compose store,
   CI starts the last release and writes data with it. Then CI starts the change, the last release
   again, and the change again. After each start, CI signs in and reads the same findings and the
-  same SLA policy.
+  same SLA policy. When the change has a newer OpenSearch, the last release runs on that newer
+  OpenSearch in the rollback step.
 - **A snapshot does not give a rollback in one step.** A restore makes `restored-*` copies next to
   the live indices. It never writes over them
   (`POST /api/v1/admin/snapshots/{snapshot_name}/restore`). To use a copy, you must move it into
@@ -356,6 +370,7 @@ applied it automatically on the first start.
 
 | Release | Database schema | Report formats accepted | What to do |
 |---|---|---|---|
+| 0.9.16 | 23 | 3, 4 and 5 | The note **OpenSearch 3.10.1** below |
 | 0.9.14 | 23 | 3, 4 and 5 | The note **Image names with a tag and a digest** below |
 | 0.9.12 | 23 | 3, 4 and 5 | The note **A stricter check of TLS certificates** below |
 | 0.9.10 | 23 | 3, 4 and 5 | Nothing. The backend adds two fields to the store on the first start: the files of a finding. Upgrade the backend before the scanner images, because a backend of an earlier release refuses the reports of format 5. |
@@ -381,6 +396,23 @@ chart, but not OpenSearch:
 - 0.9.2 changed the links to the repository in `Chart.yaml`.
 - 0.8.7 changed the test pod of the chart (`helm test store`). The pod can now run in a namespace
   with the `restricted` level of the pod security standards.
+
+### 0.9.16: OpenSearch 3.10.1
+
+The compose file and the `javv-opensearch` chart run OpenSearch 3.10.1. The earlier releases ran
+OpenSearch 3.9.0.
+
+- docker compose: `docker compose up -d` starts OpenSearch 3.10.1 on the same data.
+- Helm: do the `store` upgrade.
+- An OpenSearch of your own: the CI tests of JAVV use OpenSearch 3.10.1.
+
+After OpenSearch 3.10.1 starts on your store, OpenSearch 3.9.0 cannot start on it. To go back to
+an earlier release, keep OpenSearch 3.10.1
+([Go back to a previous release](#go-back-to-a-previous-release)).
+
+**Tested on:** the compose files of 0.9.15, with data, in CI. OpenSearch 3.10.1 started on the
+store of OpenSearch 3.9.0. The backend of 0.9.15 then ran on OpenSearch 3.10.1 and read the same
+data.
 
 ### 0.9.14: image names with a tag and a digest
 

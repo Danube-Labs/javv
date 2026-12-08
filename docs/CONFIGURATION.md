@@ -544,7 +544,7 @@ These settings belong to OpenSearch.
 
 | Setting | Compose value | What it does | With your own OpenSearch |
 |---|---|---|---|
-| image | `opensearchproject/opensearch:3.9.0` | The OpenSearch version, from `versions.yaml`. | Use the same version. CI tests JAVV with it. |
+| image | `opensearchproject/opensearch:3.10.1` | The OpenSearch version, from `versions.yaml`. | Use the same version. CI tests JAVV with it. |
 | `discovery.type` | `single-node` | One node. | Your choice. CI tests JAVV with one node. |
 | Security plugin | on, with the demo certificates of OpenSearch | Sign-in and TLS for OpenSearch. | On, with your own certificates. Set `JAVV_OPENSEARCH_USERNAME`, `JAVV_OPENSEARCH_PASSWORD` and `JAVV_OPENSEARCH_CA_BUNDLE` ([Connection to OpenSearch](#connection-to-opensearch)). |
 | `plugins.security.audit.type` | `noop` | The audit log of OpenSearch. With the demo security setup, it writes a new `security-auditlog-<date>` index each day. JAVV turns off index state management, so nothing deletes these indices. JAVV keeps its own audit log in `system-audit-log`. | Your choice. JAVV does not read it. |

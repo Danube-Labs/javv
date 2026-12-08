@@ -7,12 +7,12 @@ type: application
 # the JAVV release this chart ships with (issue 725 ruling 4); release-please moves it
 version: 0.9.15  # x-release-please-version
 # the OpenSearch inside: versions.yaml datastore.opensearch, held by check-versions.sh
-appVersion: "3.9.0"
+appVersion: "3.10.1"
 home: https://github.com/Danube-Labs/javv
 sources:
   - https://github.com/Danube-Labs/javv/tree/main/deploy/helm/javv-opensearch
   - https://github.com/opensearch-project/helm-charts
 dependencies:
   - name: opensearch
-    version: 3.9.0
+    version: 3.11.0
     repository: https://opensearch-project.github.io/helm-charts
