@@ -2,8 +2,8 @@
 
 A reference reader and a candidate reader answer the same cases, and the SHA-256 of the
 canonical JSON of each answer must be equal. The reference is the rebuild for each read
-(`RebuildReader`). The candidate is `AsOfTQuery`: from slice 3 on, its facets of present rows come
-from the rows of the latest runs. The planted-error tests prove that the compare finds a
+(`RebuildReader`). The candidate is `AsOfTQuery`: from slice 3 on, its reads of present rows
+come from the rows of the latest runs. The planted-error tests prove that the compare finds a
 difference.
 
 Each seed is an edge case of the scan history, written by the real writers into a store of its
@@ -60,13 +60,29 @@ PAGE = 7
 
 
 class RebuildReader(AsOfTQuery):
-    """The reference: each read on the rebuild of the history, as before slice 3. The facets of
-    present rows take the rows of the rebuild, and the facets filter out the gone ones."""
+    """The reference: each read on the rebuild of the history, as before slice 3. A read of
+    present rows takes the rows of the rebuild, and its filters leave out the gone ones."""
 
     async def _present(
-        self, client: AsyncOpenSearch, cluster_id: str, t: datetime, *, steps: Any, prefix: str = ""
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        *,
+        steps: Any,
+        prefix: str = "",
+        locations: bool = False,
+        image_digest: str | None = None,
     ) -> list[dict[str, Any]]:
-        return await self._reconstruct(client, cluster_id, t, steps=steps, prefix=prefix)
+        return await self._reconstruct(
+            client,
+            cluster_id,
+            t,
+            steps=steps,
+            prefix=prefix,
+            locations=locations,
+            image_digest=image_digest,
+        )
 
 
 # --- the seeds ----------------------------------------------------------------------------
@@ -839,8 +855,8 @@ class _CutBeforeT(AsOfTQuery):
 
 
 class _PresentCutBeforeT(AsOfTQuery):
-    """A planted error in the new path only: the present rows of the facets come from the runs
-    1 ms before T. The rebuild of the other reads is right, so only the facets differ."""
+    """A planted error in the new path only: the present rows come from the runs 1 ms before T.
+    The reads of the gone rows keep the rebuild, so only the reads of present rows differ."""
 
     async def _read_present(
         self, client: AsyncOpenSearch, cluster_id: str, t: datetime, **kw: Any
@@ -904,5 +920,8 @@ async def test_the_compare_finds_a_planted_error_in_the_present_rows(
     diffs = await compare(RebuildReader(), _PresentCutBeforeT(), client, prefix, cases)
 
     assert diffs, "the compare found no difference for a planted error"
-    assert {d.read for d in diffs} == {"facets"}, _report(diffs)
+    reads = {d.read for d in diffs}
+    # the reads of the gone rows keep the rebuild, so they show no error
+    assert not reads & {"page walk gone", "findings trend"}, _report(diffs)
+    assert {"facets", "page walk severity_rank desc"} <= reads, _report(diffs)
     assert {d.t.isoformat() for d in diffs} == scans

@@ -284,23 +284,46 @@ async def test_the_past_read_asks_the_store_for_the_paths_only_on_request(
         assert found  # the reconstruction ran its history query
         return found
 
-    plain = await _past_rows(client, prefix, t)
-    assert all(h.get("_source") == {"excludes": ["locations"]} for h in last_rows())
-    assert all(d["locations_total"] == 1 and "locations" not in d for d in plain.values())
+    def present_rows() -> list[dict[str, Any]]:
+        # the read of the present rows of the latest runs (issue 1318, slice 4)
+        found = [b for b in bodies if "commit_key" in b.get("query", {}).get("terms", {})]
+        found = [b for b in found if b.get("size")]  # the rows, not the first seen counts
+        bodies.clear()
+        assert found
+        return found
 
-    page = await READER.findings_page(
-        client,
-        cluster_id=CLUSTER,
-        t=t,
-        filters=SearchFilters(present=True),
-        sort="severity_rank",
-        order="desc",
-        size=500,
-        cursor=None,
-        prefix=prefix,
-        locations=True,
-    )
+    # the rebuild: the snapshot of the exports (slice 6 moves it)
+    snapshot: dict[str, Any] = {
+        "cluster_id": CLUSTER,
+        "t": t,
+        "filters": SearchFilters(present=True),
+        "sort": "severity_rank",
+        "order": "desc",
+        "prefix": prefix,
+    }
+    plain = await READER.findings_snapshot(client, **snapshot)
+    assert all(h.get("_source") == {"excludes": ["locations"]} for h in last_rows())
+    assert all(d["locations_total"] == 1 and d["locations"] is None for d in plain)
+    full = await READER.findings_snapshot(client, locations=True, **snapshot)
     assert all("_source" not in h for h in last_rows())
+    assert all(d["locations"] == ["usr/bin/a"] for d in full)
+
+    # the page reads the present rows of the latest runs (issue 1318, slice 4)
+    page_kw: dict[str, Any] = {
+        "cluster_id": CLUSTER,
+        "t": t,
+        "filters": SearchFilters(present=True),
+        "sort": "severity_rank",
+        "order": "desc",
+        "size": 500,
+        "cursor": None,
+        "prefix": prefix,
+    }
+    no_paths = await READER.findings_page(client, **page_kw)
+    assert all(b.get("_source") == {"excludes": ["locations"]} for b in present_rows())
+    assert all(d["locations_total"] == 1 and "locations" not in d for d in no_paths["data"])
+    page = await READER.findings_page(client, locations=True, **page_kw)
+    assert all("_source" not in b for b in present_rows())
     assert all(d["locations"] == ["usr/bin/a"] for d in page["data"])
 
 
@@ -1504,9 +1527,11 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         assert started["log_level"] == "info"
         assert (started["read"], started["cluster_id"]) == (read, CLUSTER)
         assert started["as_of"] == t.isoformat()
-        steps = {"trends_findings": _HISTORY_STEPS, "findings_facets": _PRESENT_STEPS}.get(
-            read, _REBUILD_STEPS
-        )
+        steps = {
+            "trends_findings": _HISTORY_STEPS,
+            "findings_facets": _PRESENT_STEPS,
+            "findings_page": _PRESENT_STEPS,
+        }.get(read, _REBUILD_STEPS)
         assert set(line) == _LINE_FIELDS | {"wait_ms"} | steps, read
         assert line["shared"] is False
         assert line["wait_ms"] >= 0
@@ -1518,7 +1543,7 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         assert line["as_of"] == t.isoformat()
         # the rescan dropped some findings: the rows of the rebuild are the present ones and the
         # tombstones, and the facets read only the present ones (the 24 rows of the rescan)
-        want = 24 if read == "findings_facets" else len(set(seeded["fks"]))
+        want = 24 if read in ("findings_facets", "findings_page") else len(set(seeded["fks"]))
         assert line["rows"] == want, read
         assert line["pairs"] == 1  # one scanner and one image
         assert all(line[s] >= 0 for s in steps)
@@ -1552,13 +1577,15 @@ async def test_a_refused_past_read_logs_no_line(monkeypatch: pytest.MonkeyPatch)
 
 
 @requires_opensearch
+@pytest.mark.parametrize("present", [True, False])
 async def test_each_step_time_holds_the_work_of_its_step(
-    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch, present: bool
 ) -> None:
     """Issue 1318: a delay in the work of each step shows in the field of that step, so a timer
     around the wrong code fails. The steps still fit in the total, so a timer that is too wide
     fails too. The page read times its own paging as well as the filters of the snapshot, so its
-    `filter_ms` holds two delays."""
+    `filter_ms` holds two delays. A page of present rows reads the rows of the latest runs; a
+    page of gone rows reads the rebuild (slice 4)."""
     import time
 
     import backend.query.as_of_t as as_of_t
@@ -1596,6 +1623,9 @@ async def test_each_step_time_holds_the_work_of_its_step(
 
     monkeypatch.setattr(AsOfTQuery, "_committed_asc", _slow(AsOfTQuery._committed_asc))
     monkeypatch.setattr(as_of_t, "_last_rows_per_key", _slow(as_of_t._last_rows_per_key))
+    monkeypatch.setattr(as_of_t, "latest_committed_runs", _slow(as_of_t.latest_committed_runs))
+    monkeypatch.setattr(as_of_t, "present_raws", _slow(as_of_t.present_raws))
+    monkeypatch.setattr(as_of_t, "first_seen_by_finding", _slow(as_of_t.first_seen_by_finding))
     monkeypatch.setattr(as_of_t, "finding_states_at", _slow(as_of_t.finding_states_at))
     monkeypatch.setattr(as_of_t, "decisions_active_at", _slow(as_of_t.decisions_active_at))
     monkeypatch.setattr(AsOfTQuery, "_decorate_overdue", _slow(AsOfTQuery._decorate_overdue))
@@ -1607,10 +1637,10 @@ async def test_each_step_time_holds_the_work_of_its_step(
         client,
         cluster_id=CLUSTER,
         t=seeded["t2"],
-        filters=SearchFilters(),
+        filters=SearchFilters(present=present),
         sort="severity_rank",
         order="desc",
-        size=5,
+        size=2,  # the rescan left 5 gone rows: two pages at least on each path
         cursor=None,
         prefix=prefix,
     )
@@ -1618,11 +1648,13 @@ async def test_each_step_time_holds_the_work_of_its_step(
     line = capture.entries[-1]
     assert line["event"] == "past-time read"
     floor = delay * 1000 * 0.9  # a sleep can wake a little early on a coarse clock
-    for step in ("runs_ms", "history_ms", "replay_ms", "decisions_ms", "build_ms", "sla_ms"):
+    names = _PRESENT_STEPS if present else _REBUILD_STEPS
+    assert set(line) == _LINE_FIELDS | {"wait_ms"} | names
+    for step in names - {"filter_ms"}:
         assert line[step] >= floor, step
     assert line["filter_ms"] >= 2 * floor
-    steps = sum(line[s] for s in _REBUILD_STEPS)
-    assert steps <= line["total_ms"] + 0.1 * len(_REBUILD_STEPS)
+    steps = sum(line[s] for s in names)
+    assert steps <= line["total_ms"] + 0.1 * len(names)
 
 
 @requires_opensearch
@@ -1645,7 +1677,10 @@ async def test_a_past_read_of_a_cluster_with_no_scan_has_no_history_step(
         prefix=prefix,
     )
     _, line = capture.entries
-    assert set(line) == _LINE_FIELDS | {"wait_ms"} | (_REBUILD_STEPS - {"history_ms"})
+    # the page reads the present rows (slice 4): with no run, the first seen step does not run
+    assert set(line) == _LINE_FIELDS | {"wait_ms"} | (
+        _PRESENT_STEPS - {"history_ms", "first_seen_ms"}
+    )
     assert (line["rows"], line["pairs"]) == (0, 0)
 
 
@@ -1802,11 +1837,11 @@ async def test_the_reads_of_one_screen_share_one_rebuild(
     ends = [e for e in capture.entries if e["event"] == "past-time read"]
     starts = [e for e in capture.entries if e["event"] == "past-time read started"]
     assert len(starts) == 3 and len(ends) == 3
-    # the page starts first, so it runs the rebuild
+    # the page starts first, so it reads the present rows, and the facets share them
     assert {e["read"]: e["shared"] for e in ends} == {
         "findings_page": False,
-        "findings_facets": False,
-        "trends_new_findings": True,
+        "findings_facets": True,
+        "trends_new_findings": False,
     }
     assert all(("wait_ms" in e) is (not e["shared"]) for e in ends)
     assert all((e["rows"], e["pairs"]) == (3, 1) for e in ends)
@@ -1884,15 +1919,15 @@ async def test_a_read_whose_client_goes_away_does_not_stop_the_shared_rebuild(
     rebuild = _SlowRebuild()
     rebuild.install(monkeypatch)
     t = datetime(2026, 1, 1, tzinfo=UTC)
-    page, _, new = _screen(t)
+    page, facets, _ = _screen(t)
     first = asyncio.ensure_future(page())
-    await asyncio.sleep(0.01)  # the first read starts the rebuild
-    second = asyncio.ensure_future(new())
+    await asyncio.sleep(0.01)  # the first read starts the read of the present rows
+    second = asyncio.ensure_future(facets())
     await asyncio.sleep(0.01)
     first.cancel()
     out = await second
     assert rebuild.calls == 1
-    assert out == await _screen(t)[2]()
+    assert out == await _screen(t)[1]()
     with pytest.raises(asyncio.CancelledError):
         await first
 

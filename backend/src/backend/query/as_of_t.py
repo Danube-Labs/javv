@@ -58,7 +58,7 @@ from backend.query.aggs import (
     severity_buckets,
     top_images_rank,
 )
-from backend.query.as_of_rows import first_seen_by_cve_image, present_raws
+from backend.query.as_of_rows import first_seen_by_finding, group_clock, present_raws
 from backend.query.human_at import decisions_active_at, finding_states_at
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters
@@ -514,15 +514,25 @@ class AsOfTQuery:
         *,
         steps: _Steps,
         prefix: str = "",
+        locations: bool = False,
+        image_digest: str | None = None,
     ) -> list[dict[str, Any]]:
         """The present rows of the cluster at T, from the rows of the latest runs and not from
         the history (issue 1318, ruling Q14 B): the same rows as the present rows of
-        `_reconstruct`, with no `locations` and no first seen time. Reads with the same inputs
+        `_reconstruct`. An `image_digest` reads that image only. Reads with the same inputs
         share one read, under the limit of the rebuilds (issue 1341)."""
-        key = ("present", id(client), cluster_id, t, prefix)
+        key = ("present", id(client), cluster_id, t, prefix, locations, image_digest)
         return await _guarded(
             key,
-            lambda: self._read_present(client, cluster_id, t, steps=steps, prefix=prefix),
+            lambda: self._read_present(
+                client,
+                cluster_id,
+                t,
+                steps=steps,
+                prefix=prefix,
+                locations=locations,
+                image_digest=image_digest,
+            ),
             steps,
         )
 
@@ -534,17 +544,72 @@ class AsOfTQuery:
         *,
         steps: _Steps,
         prefix: str,
+        locations: bool = False,
+        image_digest: str | None = None,
     ) -> list[dict[str, Any]]:
         with steps.step("runs"):
-            runs = await latest_committed_runs(client, cluster_id, t, prefix=prefix)
+            runs = await latest_committed_runs(
+                client, cluster_id, t, image_digest=image_digest, prefix=prefix
+            )
         steps.pairs = len(runs)
-        with steps.step("history"):
-            raws = await present_raws(client, cluster_id, runs, prefix=prefix)
+        raws: list[dict[str, Any]] = []
+        clock: dict[tuple[str, str], str] = {}
+        if runs:  # no scan at T: no rows, so the two steps do not run, as in the rebuild
+            with steps.step("history"):
+                raws = await present_raws(
+                    client, cluster_id, runs, prefix=prefix, locations=locations
+                )
+            with steps.step("first_seen"):
+                first = await first_seen_by_finding(
+                    client, cluster_id, t, prefix=prefix, image_digest=image_digest
+                )
+                for raw in raws:
+                    raw["first_seen_at"] = first[raw["occurrence"]["finding_key"]][2]
+                clock = group_clock(first)
         steps.rows = len(raws)
-        with steps.step("first_seen"):
-            clock = await first_seen_by_cve_image(client, cluster_id, t, prefix=prefix)
         return await self._finish(
             client, cluster_id, t, raws, steps=steps, prefix=prefix, clock=clock
+        )
+
+    async def _reconstruct_all(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        filters: SearchFilters,
+        *,
+        steps: _Steps,
+        prefix: str,
+        locations: bool = False,
+    ) -> list[dict[str, Any]]:
+        """The rebuild of the history, present and gone rows, in the shape of `_rows`."""
+        return await self._reconstruct(
+            client, cluster_id, t, steps=steps, prefix=prefix, locations=locations
+        )
+
+    async def _rows(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        filters: SearchFilters,
+        *,
+        steps: _Steps,
+        prefix: str,
+        locations: bool = False,
+        image_digest: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """The rows that a read filters: the present rows of the latest runs, or the rebuild of
+        the history for the gone rows (issue 1318, ruling Q5)."""
+        read = self._present if filters.present else self._reconstruct
+        return await read(
+            client,
+            cluster_id,
+            t,
+            steps=steps,
+            prefix=prefix,
+            locations=locations,
+            image_digest=image_digest,
         )
 
     async def _finish(
@@ -775,7 +840,36 @@ class AsOfTQuery:
         """Every filtered row at T in walk order, from ONE reconstruction — the export
         path's source (audit F-09: paging findings_page re-reconstructed the whole cluster
         per page; a sweep holds the same list one page already materialized, once). Only the
-        page read passes `steps` (a private type): its own, so that one read writes one line."""
+        page read passes `steps` (a private type): its own, so that one read writes one line.
+        The exports read the rebuild until slice 6 of issue 1318; the page reads the present
+        rows of the latest runs (`present_rows`)."""
+        return await self._sorted(
+            client,
+            cluster_id=cluster_id,
+            t=t,
+            filters=filters,
+            sort=sort,
+            order=order,
+            prefix=prefix,
+            locations=locations,
+            steps=steps,
+            present_rows=False,
+        )
+
+    async def _sorted(
+        self,
+        client: AsyncOpenSearch,
+        *,
+        cluster_id: str,
+        t: datetime,
+        filters: SearchFilters,
+        sort: str,
+        order: str,
+        prefix: str,
+        locations: bool,
+        steps: _Steps | None,
+        present_rows: bool,
+    ) -> list[dict[str, Any]]:
         # re-validate EVERYTHING before reconstructing — a bad input must cost a 422, not a
         # cluster-wide reconstruction (and never reach an evaluation, per the seam contract)
         if sort not in _SORT_FIELDS:
@@ -786,8 +880,9 @@ class AsOfTQuery:
         own = steps is None
         if steps is None:
             steps = _Steps("findings_snapshot", cluster_id, t)
-        reconstructed = await self._reconstruct(
-            client, cluster_id, t, steps=steps, prefix=prefix, locations=locations
+        read = self._rows if present_rows else self._reconstruct_all
+        reconstructed = await read(
+            client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
         )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
@@ -820,7 +915,7 @@ class AsOfTQuery:
         if cursor is not None:
             _decode(cursor)  # shape check before any reconstruction work
         steps = _Steps("findings_page", cluster_id, t)
-        rows = await self.findings_snapshot(
+        rows = await self._sorted(
             client,
             cluster_id=cluster_id,
             t=t,
@@ -830,6 +925,7 @@ class AsOfTQuery:
             steps=steps,
             prefix=prefix,
             locations=locations,
+            present_rows=True,
         )
         with steps.step("filter"):
             if cursor is not None:
@@ -879,11 +975,7 @@ class AsOfTQuery:
         steps = _Steps("findings_facets", cluster_id, t)
         # the gone rows stay on the rebuild (issue 1318, ruling Q5): the counts of present
         # rows come from the rows of the latest runs
-        reconstructed = (
-            await self._present(client, cluster_id, t, steps=steps, prefix=prefix)
-            if filters.present
-            else await self._reconstruct(client, cluster_id, t, steps=steps, prefix=prefix)
-        )
+        reconstructed = await self._rows(client, cluster_id, t, filters, steps=steps, prefix=prefix)
         with steps.step("filter"):
             out = self._count_facets(reconstructed, filters, chosen, all_filters, contains)
         steps.done()

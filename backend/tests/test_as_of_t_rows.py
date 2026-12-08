@@ -13,7 +13,7 @@ import pytest
 from opensearchpy import AsyncOpenSearch
 
 from backend.query import as_of_rows
-from backend.query.as_of_rows import first_seen_by_cve_image, present_raws
+from backend.query.as_of_rows import first_seen_by_finding, group_clock, present_raws
 from backend.query.as_of_t import AsOfTQuery, _Steps
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters
@@ -123,7 +123,9 @@ async def test_a_gone_row_sets_the_clock_of_its_cve_in_the_image(
     t = await _mark()
     await _refresh(client, prefix)
 
-    clock = await first_seen_by_cve_image(client, CLUSTER, t, prefix=prefix)
+    first = await first_seen_by_finding(client, CLUSTER, t, prefix=prefix)
+    assert len(first) == 2  # the gone finding has its own first seen time
+    clock = group_clock(first)
     assert clock == {(kept["vuln_id"], DIGEST): clock[(kept["vuln_id"], DIGEST)]}
     assert abs(datetime.fromisoformat(clock[(kept["vuln_id"], DIGEST)]) - old) < timedelta(
         seconds=1
@@ -132,6 +134,8 @@ async def test_a_gone_row_sets_the_clock_of_its_cve_in_the_image(
         client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix
     )
     assert [(r["finding_key"], r["overdue"]) for r in rows] == [(fks[0], True)]
+    # the row keeps its own first seen time (scan 2): only the SLA clock is the gone row's
+    assert rows[0]["first_seen_at"] == first[fks[0]][2] != clock[(kept["vuln_id"], DIGEST)]
     facets = await _same_as_the_rebuild(client, prefix, t)
     assert _count(facets, "overdue", "true") == 1
 
@@ -219,3 +223,33 @@ async def test_the_image_name_and_tag_come_from_the_latest_run(
     assert [(b["key"], b["count"]) for b in tags] == [("2.0", 29)]
     old = (await _same_as_the_rebuild(client, prefix, before, fields=["tag"]))["facets"]["tag"]
     assert [b["key"] for b in old] != ["2.0"]
+
+
+async def test_the_page_of_present_rows_gives_the_paths_on_request(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    """The page reads `locations` only when it asks for them, as the rebuild does (issue 1077).
+    Each sort and order gives the same page as the rebuild, with and without the paths."""
+    client, prefix = real_os
+    await _ingest(client, prefix, _scan(None, 1))
+    await _ingest(client, prefix, _scan(24, 2))
+    t = await _mark()
+    await _refresh(client, prefix)
+    for sort in ("severity_rank", "first_seen_at", "last_scan_at", "cvss"):
+        for order in ("asc", "desc"):
+            for locations in (False, True):
+                kw: dict[str, Any] = {
+                    "cluster_id": CLUSTER,
+                    "t": t,
+                    "filters": SearchFilters(),
+                    "sort": sort,
+                    "order": order,
+                    "size": 10,
+                    "cursor": None,
+                    "prefix": prefix,
+                    "locations": locations,
+                }
+                got = await AsOfTQuery().findings_page(client, **kw)
+                assert got == await RebuildReader().findings_page(client, **kw), (sort, order)
+                assert got["total"]["value"] == 24
+                assert all(("locations" in r) is locations for r in got["data"])
