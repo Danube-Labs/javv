@@ -27,8 +27,10 @@ Scale note: reconstruction is per-call and cluster-wide (bounded by per-digest r
 the MVP read path; measure before optimizing (#134 bench). One rebuild holds the rows of a whole
 cluster in memory, and one screen sends several reads at one T. So reads with the same inputs
 share one running rebuild, and a limit caps the rebuilds that run at one time (issue 1341).
-The facets of present rows do not rebuild: they read the rows of the latest runs
-(`query/as_of_rows.py`, issue 1318), and the code below turns them into rows at T.
+The reads of present rows (the page, the facets, the groups, the top images and the new
+findings) do not rebuild: they read the rows of the latest runs (`query/as_of_rows.py`, issue
+1318), and the code below turns them into rows at T. The gone rows, the findings trend and the
+exports keep the rebuild.
 """
 
 import asyncio
@@ -1055,9 +1057,15 @@ class AsOfTQuery:
         if cursor is not None and not isinstance(after, str):
             raise ValueError("invalid cursor")
         steps = _Steps("findings_groups", cluster_id, t)
-        # one image (Image detail) rebuilds that image only, not the whole cluster
-        reconstructed = await self._reconstruct(
-            client, cluster_id, t, steps=steps, prefix=prefix, image_digest=filters.image_digest
+        # one image (Image detail) reads that image only, not the whole cluster
+        reconstructed = await self._rows(
+            client,
+            cluster_id,
+            t,
+            filters,
+            steps=steps,
+            prefix=prefix,
+            image_digest=filters.image_digest,
         )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
@@ -1096,9 +1104,15 @@ class AsOfTQuery:
         if not digests:
             return {"images": []}
         steps = _Steps("findings_top_images", cluster_id, t)
-        # one image (Image detail) rebuilds that image only, not the whole cluster
-        reconstructed = await self._reconstruct(
-            client, cluster_id, t, steps=steps, prefix=prefix, image_digest=filters.image_digest
+        # one image (Image detail) reads that image only, not the whole cluster
+        reconstructed = await self._rows(
+            client,
+            cluster_id,
+            t,
+            filters,
+            steps=steps,
+            prefix=prefix,
+            image_digest=filters.image_digest,
         )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
@@ -1221,9 +1235,15 @@ class AsOfTQuery:
             raise ValueError("days must be 1..365")
         self._apply_filters([], filters)  # filter re-validation, before any work
         steps = _Steps("trends_new_findings", cluster_id, t)
-        # one image (Image detail) rebuilds that image only, not the whole cluster
-        reconstructed = await self._reconstruct(
-            client, cluster_id, t, steps=steps, prefix=prefix, image_digest=filters.image_digest
+        # one image (Image detail) reads that image only, not the whole cluster
+        reconstructed = await self._rows(
+            client,
+            cluster_id,
+            t,
+            filters,
+            steps=steps,
+            prefix=prefix,
+            image_digest=filters.image_digest,
         )
         start = t.date() - timedelta(days=days)
         end = t.date()

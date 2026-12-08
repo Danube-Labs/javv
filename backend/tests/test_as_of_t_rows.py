@@ -21,6 +21,7 @@ from os_env import requires_opensearch
 from test_as_of_t_parity import (
     CLUSTER,
     DIGEST,
+    DIGEST_2,
     GOLDEN,
     RebuildReader,
     _event_times,
@@ -33,6 +34,7 @@ from test_as_of_t_parity import (
     _seed_rollover_retry,
     _seed_two_scanners,
 )
+from test_as_of_t_reader import _capture
 
 pytestmark = requires_opensearch
 
@@ -253,3 +255,43 @@ async def test_the_page_of_present_rows_gives_the_paths_on_request(
                 assert got == await RebuildReader().findings_page(client, **kw), (sort, order)
                 assert got["total"]["value"] == 24
                 assert all(("locations" in r) is locations for r in got["data"])
+
+
+async def test_the_reads_of_one_image_read_that_image_only(
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Image detail sends the groups, the top images and the new findings with one image. The
+    reads take the rows of that image only, with the clock of that image, and give the same
+    answers as the rebuild of that image."""
+    client, prefix = real_os
+    await _seed_two_scanners(client, prefix)
+    await _refresh(client, prefix)
+    events, _ = await _event_times(client, prefix)
+    t = _grid(events)[-1]
+    for digest, rows in ((DIGEST, 45), (DIGEST_2, 29)):  # image 1: Trivy 25 and Grype 20
+        steps = _Steps("test", CLUSTER, t)
+        got = await AsOfTQuery()._present(
+            client, CLUSTER, t, steps=steps, prefix=prefix, image_digest=digest
+        )
+        assert {r["image_digest"] for r in got} == {digest} and len(got) == rows
+        f = SearchFilters(image_digest=digest)
+        want = await _image_reads(RebuildReader(), client, prefix, t, f)
+        capture = _capture(monkeypatch)
+        got_reads = await _image_reads(AsOfTQuery(), client, prefix, t, f)
+        assert got_reads == want, digest
+        # the filters drop the rows of the other image in any case: the size of the work shows
+        # that the reads read this image only
+        ends = [e for e in capture.entries if e["event"] == "past-time read"]
+        assert [e["rows"] for e in ends] == [rows] * 3, digest
+
+
+async def _image_reads(
+    reader: AsOfTQuery, client: AsyncOpenSearch, prefix: str, t: datetime, f: SearchFilters
+) -> list[Any]:
+    """The three reads that Image detail sends with one image."""
+    base: dict[str, Any] = {"cluster_id": CLUSTER, "t": t, "filters": f, "prefix": prefix}
+    return [
+        await reader.findings_groups(client, by="cve_id", size=50, cursor=None, **base),
+        await reader.findings_top_images(client, digests=[f.image_digest or ""], **base),
+        await reader.trends_new_findings(client, days=30, **base),
+    ]

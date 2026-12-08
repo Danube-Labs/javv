@@ -923,5 +923,6 @@ async def test_the_compare_finds_a_planted_error_in_the_present_rows(
     reads = {d.read for d in diffs}
     # the reads of the gone rows keep the rebuild, so they show no error
     assert not reads & {"page walk gone", "findings trend"}, _report(diffs)
-    assert {"facets", "page walk severity_rank desc"} <= reads, _report(diffs)
+    present = {"facets", "page walk severity_rank desc", "groups image_repo", "top images"}
+    assert present | {"new findings"} <= reads, _report(diffs)
     assert {d.t.isoformat() for d in diffs} == scans

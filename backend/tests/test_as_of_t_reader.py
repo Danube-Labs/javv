@@ -1460,6 +1460,15 @@ _HISTORY_STEPS = {"runs_ms", "history_ms", "filter_ms"}
 # the facets of present rows read the rows of the latest runs, and the first seen time of each
 # CVE in each image (issue 1318, slice 3)
 _PRESENT_STEPS = _REBUILD_STEPS | {"first_seen_ms"}
+# the reads of present rows that read the rows of the latest runs (issue 1318, slices 3 to 5);
+# the snapshot of the exports keeps the rebuild until slice 6
+_PRESENT_READS = {
+    "findings_page",
+    "findings_facets",
+    "findings_groups",
+    "findings_top_images",
+    "trends_new_findings",
+}
 _LINE_FIELDS = {
     "event",
     "log_level",
@@ -1527,11 +1536,13 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         assert started["log_level"] == "info"
         assert (started["read"], started["cluster_id"]) == (read, CLUSTER)
         assert started["as_of"] == t.isoformat()
-        steps = {
-            "trends_findings": _HISTORY_STEPS,
-            "findings_facets": _PRESENT_STEPS,
-            "findings_page": _PRESENT_STEPS,
-        }.get(read, _REBUILD_STEPS)
+        steps = (
+            _PRESENT_STEPS
+            if read in _PRESENT_READS
+            else _HISTORY_STEPS
+            if read == "trends_findings"
+            else _REBUILD_STEPS
+        )
         assert set(line) == _LINE_FIELDS | {"wait_ms"} | steps, read
         assert line["shared"] is False
         assert line["wait_ms"] >= 0
@@ -1543,7 +1554,7 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         assert line["as_of"] == t.isoformat()
         # the rescan dropped some findings: the rows of the rebuild are the present ones and the
         # tombstones, and the facets read only the present ones (the 24 rows of the rescan)
-        want = 24 if read in ("findings_facets", "findings_page") else len(set(seeded["fks"]))
+        want = 24 if read in _PRESENT_READS else len(set(seeded["fks"]))
         assert line["rows"] == want, read
         assert line["pairs"] == 1  # one scanner and one image
         assert all(line[s] >= 0 for s in steps)
@@ -1823,30 +1834,30 @@ def _screen(t: datetime) -> list[Any]:
 async def test_the_reads_of_one_screen_share_one_rebuild(
     monkeypatch: pytest.MonkeyPatch, guard: Any
 ) -> None:
-    """Issue 1341: the page and the new findings of the Findings screen at one T share one
-    rebuild. The facets read its own present rows (issue 1318, slice 3). The answers are the same
-    as the answers of three reads one after the other. Two end lines tell that their reads ran
-    the work; the third line tells that its read shared the rebuild."""
+    """Issue 1341: the three reads of the Findings screen at one T share one read of the present
+    rows, and no read rebuilds the history (issue 1318, slices 3 to 5). The answers are the same
+    as the answers of three reads one after the other. One end line tells that its read ran the
+    work; the two other lines tell that their reads shared it."""
     guard()
     rebuild = _SlowRebuild()
     rebuild.install(monkeypatch)
     capture = _capture(monkeypatch)
     t = datetime(2026, 1, 1, tzinfo=UTC)
     together = await asyncio.gather(*(read() for read in _screen(t)))
-    assert rebuild.calls == 2
+    assert rebuild.calls == 1
     ends = [e for e in capture.entries if e["event"] == "past-time read"]
     starts = [e for e in capture.entries if e["event"] == "past-time read started"]
     assert len(starts) == 3 and len(ends) == 3
-    # the page starts first, so it reads the present rows, and the facets share them
+    # the page starts first, so it reads the present rows, and the two others share them
     assert {e["read"]: e["shared"] for e in ends} == {
         "findings_page": False,
         "findings_facets": True,
-        "trends_new_findings": False,
+        "trends_new_findings": True,
     }
     assert all(("wait_ms" in e) is (not e["shared"]) for e in ends)
     assert all((e["rows"], e["pairs"]) == (3, 1) for e in ends)
     alone = [await read() for read in _screen(t)]
-    assert rebuild.calls == 5
+    assert rebuild.calls == 4
     assert together == alone
 
 
@@ -1859,7 +1870,7 @@ async def test_reads_at_two_times_make_two_rebuilds(
     rebuild.install(monkeypatch)
     t = datetime(2026, 1, 1, tzinfo=UTC)
     await asyncio.gather(*(read() for at in (t, t + timedelta(seconds=1)) for read in _screen(at)))
-    assert rebuild.calls == 4  # at each time: one rebuild and one read of the present rows
+    assert rebuild.calls == 2  # one read of the present rows at each time
 
 
 @pytest.mark.parametrize("limit", [1, 3])
@@ -1943,7 +1954,7 @@ async def test_a_failed_rebuild_fails_each_read_that_shares_it_and_leaves_no_ent
     t = datetime(2026, 1, 1, tzinfo=UTC)
     out = await asyncio.gather(*(read() for read in _screen(t)), return_exceptions=True)
     assert [type(o) for o in out] == [RuntimeError] * 3
-    assert rebuild.calls == 2  # the rebuild, and the present rows of the facets
+    assert rebuild.calls == 1  # the one read of the present rows of the screen
     rebuild.error = None
     await asyncio.gather(*(read() for read in _screen(t)))
-    assert rebuild.calls == 4
+    assert rebuild.calls == 2
