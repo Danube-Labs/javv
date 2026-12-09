@@ -582,6 +582,25 @@ class AsOfTQuery:
         """The rows of one page with their paths (`page_paths`)."""
         return await page_paths(client, cluster_id, page, prefix=prefix)
 
+    async def _with_paths(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        rows: list[dict[str, Any]],
+        filters: SearchFilters,
+        *,
+        locations: bool,
+        steps: _Steps,
+        prefix: str,
+    ) -> list[dict[str, Any]]:
+        """The rows with their paths, when the read asks for them: a page that shows the Paths
+        column, or an export. The shared present rows hold no paths, so the read takes the paths
+        of its own rows in the step `paths`. The rebuild of the gone rows holds them already."""
+        if not (locations and filters.present):
+            return rows
+        with steps.step("paths"):
+            return await self._page_paths(client, cluster_id, rows, prefix=prefix)
+
     async def _rows(
         self,
         client: AsyncOpenSearch,
@@ -856,9 +875,9 @@ class AsOfTQuery:
             locations=locations,
             steps=steps,
         )
-        if locations and filters.present:  # the shared present rows hold no paths
-            with steps.step("paths"):
-                rows = await self._page_paths(client, cluster_id, rows, prefix=prefix)
+        rows = await self._with_paths(
+            client, cluster_id, rows, filters, locations=locations, steps=steps, prefix=prefix
+        )
         if own:
             steps.done()
         return rows
@@ -944,9 +963,9 @@ class AsOfTQuery:
                 if len(rows_after) > size
                 else None
             )
-        if locations and filters.present:  # the shared present rows hold no paths
-            with steps.step("paths"):
-                page = await self._page_paths(client, cluster_id, page, prefix=prefix)
+        page = await self._with_paths(
+            client, cluster_id, page, filters, locations=locations, steps=steps, prefix=prefix
+        )
         steps.done()
         return {
             "data": page,
