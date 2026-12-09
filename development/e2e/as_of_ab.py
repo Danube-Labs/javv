@@ -9,7 +9,8 @@ copy of that side, then compares the bytes of the two files.
   python3 development/e2e/as_of_ab.py --a http://127.0.0.1:8011 --a-pid <pid> --a-log <file> \\
       --a-root <working copy of A> --b http://127.0.0.1:8012 --b-pid <pid> --b-log <file> \\
       --b-root <working copy of B> [--store http://127.0.0.1:9200] [--cluster <id>]... \\
-      [--level core|full|all] [--max-times N] [--no-exports] [--resume <run folder>]
+      [--level core|full|all] [--max-times N] [--no-exports | --only-exports]
+      [--resume <run folder>]
 
 The two backends must use the same store and settings, with JAVV_SCHEDULER_ENABLED=false: a
 backend with its schedules on runs the report drain itself, so it could build the export of the
@@ -28,6 +29,9 @@ The cases (rulings Q7 and Q9 of issue 1318):
         sort and order, the gone findings, each facet, each group, each filter alone with "is"
         and "is not", the saved views of the store, six filter sets of the rig, and the exports
         in each format
+
+With --only-exports, the rig runs only the exports in each format, at each time of the level
+(issue 1318, slice 6, Q17). A full time is also a core time, so it runs once.
 
 The run folder (development/e2e/logs/as-of-ab/<time>/) holds:
   cases.csv      one row for each case: the inputs, the two hashes, equal or not, the measures
@@ -442,6 +446,20 @@ def core_cases(cluster: str, t: datetime) -> list[Case]:
     ]
 
 
+def export_cases(cluster: str, t: datetime, level: str) -> list[Case]:
+    return [
+        Case(
+            cluster,
+            t,
+            level,
+            f"export {f} {s or 'all'}",
+            "/api/v1/reports",
+            export=(f, s),
+        )
+        for f, s in EXPORTS
+    ]
+
+
 OWN_SETS = [
     # six filter sets of two to four filters (ruling Q9); "<x>" takes a value of the rows at T
     [("severity", "critical"), ("severity", "high"), ("fixable", "true")],
@@ -591,11 +609,7 @@ def full_cases(
             c(f"facets {name}", "/api/v1/findings/facets", params=params),
             c(f"new findings {name}", "/api/v1/trends/new-findings", params=params),
         ]
-    out += [
-        c(f"export {f} {s or 'all'}", "/api/v1/reports", export=(f, s))
-        for f, s in EXPORTS
-    ]
-    return out
+    return out + export_cases(cluster, t, "full")
 
 
 # --- one case on one side --------------------------------------------------------------------
@@ -772,7 +786,9 @@ def main() -> int:
     ap.add_argument(
         "--max-times", type=int, help="at most N times of each level and cluster"
     )
-    ap.add_argument("--no-exports", action="store_true")
+    only = ap.add_mutually_exclusive_group()
+    only.add_argument("--no-exports", action="store_true")
+    only.add_argument("--only-exports", action="store_true")
     ap.add_argument("--resume", type=Path)
     args = ap.parse_args()
     STORE = args.store
@@ -821,7 +837,9 @@ def main() -> int:
             for level, t in times_of(
                 scan_times(STORE, cluster), args.level, args.max_times
             ):
-                if level == "core":
+                if args.only_exports:
+                    cases = export_cases(cluster, t, level)
+                elif level == "core":
                     cases = core_cases(cluster, t)
                 else:
                     # the values of the filters come from A, the reference, at that time
