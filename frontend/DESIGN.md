@@ -220,7 +220,8 @@ every outside host unanswered. Neither face is on the vendored detector's overus
   superseding the earlier "not dashboards" clause). Settings is the narrow exception, and
   `route-width.spec.ts` fails any new screen that forgets the flag.
 - Radius: cards `var(--r)` (12px), controls `var(--r-sm)` (8px), chips `var(--r-chip)` (6px), pills/avatars full.
-- Shadow: `var(--shadow)` on cards — nothing heavier.
+- Shadow: `var(--shadow)` on cards — nothing heavier. Ruled on 2026-12-09 (§12, tip 7): layered
+  shadows at every level. The new values land in `tokens.css` with the build of issue 1347.
 - Tables: compact density default (~7px row padding); **one head register everywhere** —
   mono uppercase parchment on the solid slate band (`--table-head-bg`/`--table-head-fg`,
   operator B2 ruling 2026-07-16; supersedes both the `--panel` head and the short-lived
@@ -301,7 +302,9 @@ issue 1004 (`--control-lift`) LOST: a soft shadow under every outline control is
 shadcn/ui and Tailwind, and it read as a generic template. The kit owns the rule: `head` on
 `UiButton` and `UiSegControl`, off by default. A view does not restyle its head controls with
 `:deep`. `screen-head-controls.spec.ts` fails a screen head control without `head`. A card's action
-slot (for example the Users card on Users and roles) is not a screen head.
+slot (for example the Users card on Users and roles) is not a screen head. For the bordered buttons,
+the layered shadows of §12 (tip 7, ruled 2026-12-09) replace the no-blur clause. They land with
+the build of issue 1347.
 
 ### Motion (#319) — the one scale, applied through the kit
 
@@ -529,7 +532,8 @@ names it.
 - No raw `#hex` / `rgb()` / `hsl()` anywhere outside `styles/tokens.*` + `theme/preset.ts` (CI-enforced).
 - No `font-family`/`font-size` literals — type-scale tokens only (CI-enforced).
 - Never encode severity with brand colors, or brand chrome with severity colors.
-- No purple/indigo defaults, no gradients, no rounded-everything, no shadow stacking — this app has
+- No purple/indigo defaults, no gradients, no rounded-everything, no shadow stacking outside the
+  levels of §12 (tip 7) — this app has
   a specific look; PrimeVue chrome is themed through `theme/preset.ts`, don't fight it inline.
 - Don't hand-roll a severity/state/scanner chip — use (or create in M9b) the shared chip components.
 - Don't build the same panel/control twice: **anything that appears on two screens is built ONCE,
@@ -713,3 +717,63 @@ This file mirrors `tokens.css` — when a token is added/renamed, update both in
 tokens unit test pins `CHART_SEV` to the CSS; the M9a DoD spot-check is "every token family in the
 CSS has a table row here"). Values were promoted once from `handoff/v4/docs/DESIGN_SYSTEM.md`;
 don't re-promote — evolve the tokens.
+
+## 12. The design laws and the practical tips (operator ruling 2026-12-09, issue 1347)
+
+The operator gave two lists: 20 design laws and 20 practical design tips. Each UI change follows
+them, as it follows the sections above. A review compares a changed screen with the two tables.
+A gap on a screen that a change does not touch stays until a change touches that screen. Do not fix
+it in passing (§10 has the same rule for lenses).
+
+Where an item and an older ruling disagreed, the operator ruled on 2026-12-09 (issue 1347,
+comments 7558351793 and 7559700743). The rulings are in the tables.
+
+### The 20 design laws
+
+| # | Law | What it asks of JAVV |
+|---|---|---|
+| 1 | Aesthetic-usability effect | A screen that looks finished feels easier to use. Each control has all its states, and each edge sits on whole pixels. |
+| 2 | Law of proximity | Items that belong together sit close together. A larger gap separates two groups. A gap can do the work of a border. |
+| 3 | Von Restorff effect | The item that differs is the item that people remember. Give a view one accent. Severity colors are for data only (§2). |
+| 4 | Zeigarnik effect | People remember work that is not finished. Show open work where the user looks: the findings left to triage, an export that runs. |
+| 5 | Tesler's law | Some complexity cannot go away. JAVV carries it, not the user: the server counts, and the defaults choose. |
+| 6 | Law of Prägnanz | People see the simplest shape. Use few boxes, borders and lines. |
+| 7 | Serial position effect | People remember the first and the last items. Put the item that people use most first. Put the user and the account last. |
+| 8 | Progressive disclosure | Show what most users need. Put the rest behind a menu, a "more" control or a detail page. |
+| 9 | Law of common region | Items inside one frame read as one group. Give a group one container, not a box for each item. |
+| 10 | Goal-gradient effect | People go faster near a goal. Show the progress of long work: an export, a bulk triage, the steps of a setup. |
+| 11 | Law of similarity | Items that look alike read as one kind. One kind of control has one look (the kit, §5). Two kinds look different. |
+| 12 | Recognition over recall | Show the choices. Do not make people remember them. A menu lists its values with their counts. A filter shows that it is on. |
+| 13 | Pareto principle | A few actions get most of the use. Give them the first place and the shortest path. |
+| 14 | Occam's razor | Of two designs that do the job, choose the simpler one. Drop each element that adds no meaning. |
+| 15 | Parkinson's law | A task takes the time that it gets. Give a task the fewest steps, and fill in what JAVV already knows. |
+| 16 | Uniform connectedness | A shared line, fill or frame joins items more strongly than closeness alone. Use it for items that work together. |
+| 17 | Paradox of the active user | People start at once and do not read the manual. Each screen works without the Guide. A hint sits next to its control. |
+| 18 | Cognitive load | Each extra item costs attention. Keep the choices on one screen few. Group them, and hide the rare ones (law 8). |
+| 19 | Default effect | Most people keep the default. Choose safe and useful defaults, for example the Paths column on and the range "Last 30 days". |
+| 20 | Peak-end rule | People judge a task by its best moment and its end. A long action ends with a clear result: a toast, a finished state. |
+
+### The 20 practical tips
+
+| # | Tip | What it asks of JAVV |
+|---|---|---|
+| 1 | Left-align long text | Text of more than two lines aligns left. Only a short title or an empty state can be centered. |
+| 2 | Text fills half the button | The text of a button is about half the height of the button. A 30px head button takes 12 to 13px text. |
+| 3 | Keep body text regular | Body text is weight 400. Bold is for titles and for one word or number that must stand out. |
+| 4 | Tint your grays blue | **Ruled: text and lines only.** Each gray of text, lines and icons tints toward the slate blue. The warm paper surfaces (`--bg`, `--panel`) stay warm (§1, §9). |
+| 5 | Keep Delete far from Save | A destructive action never sits next to the main action. It asks for a confirmation. |
+| 6 | Tight headline line height | A heading takes a line height of 1.1 to 1.25. Body text takes about 1.5. |
+| 7 | Layer your shadows | **Ruled: layered shadows at every level.** The levels are cards and lenses, menus and popovers, windows and toasts, buttons, and the edges of scroll areas. Each level has a hairline contact layer. Its other layers double their offset and blur. They take the slate hue, and the light comes from above. This replaces "nothing heavier" (§4) and "no shadow stacking" (§6). For the bordered buttons, it also replaces the no-blur clause of issue 1039 (§5). The new values land in `tokens.css` with the build of issue 1347. Until then, `tokens.css` holds the values that §4 describes. |
+| 8 | Use sentence case | **Ruled: words only.** Titles, buttons, menu items, labels and messages use sentence case. The small uppercase mono labels stay, because they are a type style: table heads (ruling B2), filter labels, sidebar group labels and menu heads (§3). |
+| 9 | Tint text on color | Text on a colored fill takes a dark tone of that hue, not a gray (the `-fg` tokens of the chips, §2). |
+| 10 | Align on the baseline | Items of different sizes in one row align on the baseline of their text, not on their centers. |
+| 11 | Labels, not placeholders | A form field has a visible label (`UiField`). A placeholder only gives an example. A search box with an icon and an `aria-label` is the one exception. |
+| 12 | One hue per color | A color family keeps one hue and changes only its lightness, as the severity tokens derive from their `-solid` (§2). |
+| 13 | More padding on the sides | A button, a chip or a field has about twice as much padding on the sides as on the top and bottom. |
+| 14 | Say what buttons do | A button says what it does, with a verb and its object: "Export CSV", "Save view". Never "OK" or "Submit". |
+| 15 | More space above headings | A heading sits closer to its own content than to the section above it. |
+| 16 | Mute colors in dark mode | JAVV has one light theme (§1). On the dark slate chrome (the sidebar, the top bar, the table heads), use muted and lighter tones, not the full fills of the paper. |
+| 17 | Right-align numbers | A table column of numbers aligns right, in mono with tabular figures, so that the digits line up. |
+| 18 | Gap = small text's height | The base gap inside a group is about the height of the small text (`--text-sm`, 11px): 8 to 12px. |
+| 19 | Add a CTA to empty states | When the user can act, an empty state (`EmptyState`) gives one button for the next step. |
+| 20 | Bigger landing page CTAs | JAVV has no landing page. On the first-run screen and the home page of the docs site, the main action is the largest button. |

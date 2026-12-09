@@ -14,6 +14,15 @@ this is the always-check-first digest of it.
 Every line here was ruled on once and cost a rebuild to learn. Re-deciding any of them needs a live
 operator ruling on a **built specimen** (DESIGN.md §8.5), not an argument in a PR.
 
+**The design laws and the practical tips (operator ruling 2026-12-09, issue 1347)**
+`frontend/DESIGN.md` §12 holds two lists: 20 design laws and 20 practical tips. Each UI change
+follows them, and a review compares a changed screen with them. Fix a gap only on a screen that
+the change touches. Three tips have rulings:
+- Tip 4, tint your grays blue: text, lines and icons only. The warm paper surfaces stay.
+- Tip 8, use sentence case: words only. The small uppercase mono labels stay.
+- Tip 7, layer your shadows: layered shadows at every level. The values land with the build of
+  issue 1347, and they replace the no-blur clause of issue 1039 for the bordered buttons.
+
 **Where the grammar comes from — three sources, in this order**
 1. **The prototype** (`handoff/v4/` jsx + `handoff/docs/SCREENS.md`) is the reference point for a
    screen's composition. Build with it open; a screen's grammar is the prototype's (§8). It is a
