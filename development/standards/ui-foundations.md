@@ -7,6 +7,13 @@ How JAVV keeps **one** visual system instead of a thousand ad-hoc fonts, sizes, 
 > Owned by **M9a** (creates the tokens + wires the linter). Each later frontend change consumes the tokens,
 > never raw values.
 
+## Design laws and practical tips (ruled 2026-12-09, issue 1347)
+- Each UI change follows the 20 design laws and the 20 practical tips of
+  [`frontend/DESIGN.md`](../../frontend/DESIGN.md) §12. A review compares a changed screen with
+  them. A gap on a screen that the change does not touch waits for a change to that screen.
+- The rulings of three tips are in §12: tip 4 (blue grays for text and lines only), tip 7 (layered
+  shadows at every level) and tip 8 (sentence case for words only).
+
 ## Single source of truth = tokens
 - **`frontend/src/styles/tokens.css` + `tokens.ts` (M9a) are the binding source.** Components reference
   **tokens only** - never a raw `#hex`, never a literal `font-family`, never an arbitrary `font-size`.
