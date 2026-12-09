@@ -173,10 +173,15 @@ async def page_paths(
     """The rows of a page or of an export with their paths (`locations`), from the row of each
     finding in its latest run. The read takes the rows in batches of `_TERMS_CHUNK`, so an export
     of all present rows fits too. The rows are new dicts: the rows that the reads of a screen
-    share stay as they are."""
-    out: list[dict[str, Any]] = []
-    for i in range(0, len(page), _TERMS_CHUNK):
-        batch = page[i : i + _TERMS_CHUNK]
+    share stay as they are.
+
+    Only a row with `locations_total` above 0 has paths in the store. A row with 0 has `[]`, and
+    a row of a scan that did not report paths has null (INDEX-MAP), so the read leaves the two
+    out and gives them the value of the store (issue 1318, review of slice 6)."""
+    paths: dict[tuple[str, str], Any] = {}
+    need = [r for r in page if r.get("locations_total")]
+    for i in range(0, len(need), _TERMS_CHUNK):
+        batch = need[i : i + _TERMS_CHUNK]
         hits = await search_to_exhaustion(
             client,
             index=f"{prefix}javv-finding-occurrences-{cluster_id}-*",
@@ -201,11 +206,15 @@ async def page_paths(
             params={"ignore_unavailable": "true"},
         )
         # a finding can have a row in another run of the batch: only the row of its own run counts
-        paths = {(h["finding_key"], h["scan_run_id"]): h.get("locations") for h in hits}
-        out += [
-            dict(r, locations=paths.get((r["finding_key"], r["last_scan_run_id"]))) for r in batch
-        ]
-    return out
+        paths |= {(h["finding_key"], h["scan_run_id"]): h.get("locations") for h in hits}
+
+    def _of(r: dict[str, Any]) -> Any:
+        total = r.get("locations_total")
+        if not total:
+            return None if total is None else []
+        return paths.get((r["finding_key"], r["last_scan_run_id"]))
+
+    return [dict(r, locations=_of(r)) for r in page]
 
 
 def group_clock(first: dict[str, tuple[str, str, str]]) -> dict[tuple[str, str], str]:

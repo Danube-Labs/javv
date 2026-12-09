@@ -349,6 +349,48 @@ async def test_the_paths_read_takes_the_rows_in_batches(
     assert all(r["locations"] is None for r in rows)  # the shared rows stay as they are
 
 
+async def test_the_paths_read_asks_only_for_the_rows_that_have_paths(
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row with `locations_total` 0 has `[]` in the store, and a row of a scan that did not
+    report paths has null: the read gives them that value and does not ask the store for them
+    (issue 1318, review of slice 6). The answer equals the rebuild."""
+    client, prefix = real_os
+    found = [
+        dict(f, locations=[f"usr/lib/{i}.so"] if i < 10 else [])
+        for i, f in enumerate(GOLDEN["findings"])
+    ]
+    with_paths = await _ingest(client, prefix, _scan(None, 1, schema_version=5, findings=found))
+    other = _scan(None, 2, image_digest=DIGEST_2, image_ref="app:2.0")  # schema 4: no paths
+    await _ingest(client, prefix, other)
+    t = await _mark()
+    await _refresh(client, prefix)
+    rows = await AsOfTQuery()._present(
+        client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix
+    )
+    rebuilt = await AsOfTQuery()._rebuild(
+        client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix, locations=True
+    )
+    asked: list[str] = []
+    real = as_of_rows.search_to_exhaustion
+
+    async def spy(client: AsyncOpenSearch, **kw: Any) -> list[dict[str, Any]]:
+        terms = [f["terms"] for f in kw["body"]["query"]["bool"]["filter"] if "terms" in f]
+        asked.extend(k for t in terms for k in t.get("finding_key", []))
+        return await real(client, **kw)
+
+    monkeypatch.setattr(as_of_rows, "search_to_exhaustion", spy)
+    got = await as_of_rows.page_paths(client, CLUSTER, rows, prefix=prefix)
+
+    assert {r["finding_key"]: r["locations"] for r in got} == {
+        r["finding_key"]: r["locations"] for r in rebuilt
+    }
+    assert sorted(asked) == sorted(with_paths[:10])
+    by_key = {r["finding_key"]: r["locations"] for r in got}
+    assert by_key[with_paths[12]] == []
+    assert sum(1 for v in by_key.values() if v is None) == 29  # the image of schema 4
+
+
 async def test_the_reads_of_one_image_read_that_image_only(
     real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
