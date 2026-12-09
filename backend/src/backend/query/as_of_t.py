@@ -27,6 +27,10 @@ Scale note: reconstruction is per-call and cluster-wide (bounded by per-digest r
 the MVP read path; measure before optimizing (#134 bench). One rebuild holds the rows of a whole
 cluster in memory, and one screen sends several reads at one T. So reads with the same inputs
 share one running rebuild, and a limit caps the rebuilds that run at one time (issue 1341).
+The reads of present rows (the page, the facets, the groups, the top images and the new
+findings) do not rebuild: they read the rows of the latest runs (`query/as_of_rows.py`, issue
+1318), and the code below turns them into rows at T. The gone rows, the findings trend and the
+exports keep the rebuild.
 """
 
 import asyncio
@@ -55,6 +59,12 @@ from backend.query.aggs import (
     counting_filters,
     severity_buckets,
     top_images_rank,
+)
+from backend.query.as_of_rows import (
+    first_seen_by_finding,
+    group_clock,
+    page_paths,
+    present_raws,
 )
 from backend.query.human_at import decisions_active_at, finding_states_at
 from backend.query.pit import latest_committed_runs
@@ -501,6 +511,119 @@ class AsOfTQuery:
             locations=locations,
             image_digest=image_digest,
         )
+        return await self._finish(client, cluster_id, t, raws, steps=steps, prefix=prefix)
+
+    async def _present(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        *,
+        steps: _Steps,
+        prefix: str = "",
+        image_digest: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """The present rows of the cluster at T, from the rows of the latest runs and not from
+        the history (issue 1318, ruling Q14 B): the same rows as the present rows of
+        `_reconstruct`, without their paths. An `image_digest` reads that image only. Reads with
+        the same inputs share one read, under the limit of the rebuilds (issue 1341). The paths
+        are not an input, so the page, the facets and the new findings of one screen share one
+        read, and the page reads the paths of its own rows (`page_paths`)."""
+        key = ("present", id(client), cluster_id, t, prefix, image_digest)
+        return await _guarded(
+            key,
+            lambda: self._read_present(
+                client, cluster_id, t, steps=steps, prefix=prefix, image_digest=image_digest
+            ),
+            steps,
+        )
+
+    async def _read_present(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        *,
+        steps: _Steps,
+        prefix: str,
+        image_digest: str | None = None,
+    ) -> list[dict[str, Any]]:
+        with steps.step("runs"):
+            runs = await latest_committed_runs(
+                client, cluster_id, t, image_digest=image_digest, prefix=prefix
+            )
+        steps.pairs = len(runs)
+        raws: list[dict[str, Any]] = []
+        clock: dict[tuple[str, str], str] = {}
+        if runs:  # no scan at T: no rows, so the two steps do not run, as in the rebuild
+            with steps.step("history"):
+                raws = await present_raws(client, cluster_id, runs, prefix=prefix)
+            with steps.step("first_seen"):
+                first = await first_seen_by_finding(
+                    client, cluster_id, t, prefix=prefix, image_digest=image_digest
+                )
+                for raw in raws:
+                    occ = raw["occurrence"]
+                    # a retention sweep can drop an index between the two reads: the row then
+                    # keeps its own time, as its earliest row that is still in the store
+                    seen = first.get(occ["finding_key"])
+                    raw["first_seen_at"] = seen[2] if seen else occ["@timestamp"]
+                clock = group_clock(first)
+                # one entry for each finding at T, gone ones too: free it before the build
+                del first
+        steps.rows = len(raws)
+        return await self._finish(
+            client, cluster_id, t, raws, steps=steps, prefix=prefix, clock=clock
+        )
+
+    async def _page_paths(
+        self, client: AsyncOpenSearch, cluster_id: str, page: list[dict[str, Any]], *, prefix: str
+    ) -> list[dict[str, Any]]:
+        """The rows of one page with their paths (`page_paths`)."""
+        return await page_paths(client, cluster_id, page, prefix=prefix)
+
+    async def _rows(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        filters: SearchFilters,
+        *,
+        steps: _Steps,
+        prefix: str,
+        locations: bool = False,
+        image_digest: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """The rows that a read filters: the present rows of the latest runs, or the rebuild of
+        the history for the gone rows (issue 1318, ruling Q5)."""
+        if filters.present:
+            return await self._present(
+                client, cluster_id, t, steps=steps, prefix=prefix, image_digest=image_digest
+            )
+        return await self._reconstruct(
+            client,
+            cluster_id,
+            t,
+            steps=steps,
+            prefix=prefix,
+            locations=locations,
+            image_digest=image_digest,
+        )
+
+    async def _finish(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        raws: list[dict[str, Any]],
+        *,
+        steps: _Steps,
+        prefix: str,
+        clock: dict[tuple[str, str], str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """The rows at T from the scanner rows: the human fields of the replay, the winning
+        decision and the SLA verdict. `clock` gives the first seen time of each CVE in each
+        image when the rows do not hold all rows of the image (the present rows only)."""
         keys = [r["occurrence"]["finding_key"] for r in raws]
         with steps.step("replay"):
             humans = await finding_states_at(
@@ -531,7 +654,7 @@ class AsOfTQuery:
         # before mapping v20 has no value, so that finding gets the deadline of its severity
         with steps.step("sla"):
             kev = {r["occurrence"]["finding_key"]: bool(r["occurrence"].get("kev")) for r in raws}
-            await self._decorate_overdue(client, rows, t, kev=kev, prefix=prefix)
+            await self._decorate_overdue(client, rows, t, kev=kev, prefix=prefix, clock=clock)
         return rows
 
     async def _committed_asc(
@@ -581,12 +704,23 @@ class AsOfTQuery:
         *,
         kev: dict[str, bool],
         prefix: str,
+        clock: dict[tuple[str, str], str] | None = None,
     ) -> None:
         if not rows:
             return
         # the D21 group clock across the WHOLE reconstruction (siblings included), judged at T
-        # with the recorded KEV value; the row itself keeps `kev: null` (issue 1000, D2)
-        judged = [dict(r, kev=kev[r["finding_key"]]) for r in rows]
+        # with the recorded KEV value; the row itself keeps `kev: null` (issue 1000, D2). The
+        # present rows alone do not hold the gone siblings, so their clock comes from `clock`
+        judged = [
+            dict(r, kev=kev[r["finding_key"]])
+            if clock is None
+            else dict(
+                r,
+                kev=kev[r["finding_key"]],
+                first_seen_at=clock.get((r["cve_id"], r["image_digest"]), r["first_seen_at"]),
+            )
+            for r in rows
+        ]
         verdicts = compute_overdue(
             judged, policy=await read_sla_policy(client, prefix=prefix), now=t
         )
@@ -704,7 +838,36 @@ class AsOfTQuery:
         """Every filtered row at T in walk order, from ONE reconstruction — the export
         path's source (audit F-09: paging findings_page re-reconstructed the whole cluster
         per page; a sweep holds the same list one page already materialized, once). Only the
-        page read passes `steps` (a private type): its own, so that one read writes one line."""
+        page read passes `steps` (a private type): its own, so that one read writes one line.
+        The exports read the rebuild until slice 6 of issue 1318. The page reads the present
+        rows of the latest runs (`present_rows`), without their paths."""
+        return await self._sorted(
+            client,
+            cluster_id=cluster_id,
+            t=t,
+            filters=filters,
+            sort=sort,
+            order=order,
+            prefix=prefix,
+            locations=locations,
+            steps=steps,
+            present_rows=False,
+        )
+
+    async def _sorted(
+        self,
+        client: AsyncOpenSearch,
+        *,
+        cluster_id: str,
+        t: datetime,
+        filters: SearchFilters,
+        sort: str,
+        order: str,
+        prefix: str,
+        locations: bool,
+        steps: _Steps | None,
+        present_rows: bool,
+    ) -> list[dict[str, Any]]:
         # re-validate EVERYTHING before reconstructing — a bad input must cost a 422, not a
         # cluster-wide reconstruction (and never reach an evaluation, per the seam contract)
         if sort not in _SORT_FIELDS:
@@ -715,9 +878,14 @@ class AsOfTQuery:
         own = steps is None
         if steps is None:
             steps = _Steps("findings_snapshot", cluster_id, t)
-        reconstructed = await self._reconstruct(
-            client, cluster_id, t, steps=steps, prefix=prefix, locations=locations
-        )
+        if present_rows:
+            reconstructed = await self._rows(
+                client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
+            )
+        else:
+            reconstructed = await self._reconstruct(
+                client, cluster_id, t, steps=steps, prefix=prefix, locations=locations
+            )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
             desc = order == "desc"
@@ -749,7 +917,7 @@ class AsOfTQuery:
         if cursor is not None:
             _decode(cursor)  # shape check before any reconstruction work
         steps = _Steps("findings_page", cluster_id, t)
-        rows = await self.findings_snapshot(
+        rows = await self._sorted(
             client,
             cluster_id=cluster_id,
             t=t,
@@ -759,6 +927,7 @@ class AsOfTQuery:
             steps=steps,
             prefix=prefix,
             locations=locations,
+            present_rows=True,
         )
         with steps.step("filter"):
             if cursor is not None:
@@ -778,6 +947,9 @@ class AsOfTQuery:
                 if len(rows_after) > size
                 else None
             )
+        if locations and filters.present:  # the shared present rows hold no paths
+            with steps.step("paths"):
+                page = await self._page_paths(client, cluster_id, page, prefix=prefix)
         steps.done()
         return {
             "data": page,
@@ -806,7 +978,9 @@ class AsOfTQuery:
         if contains is not None and (len(chosen) != 1 or chosen[0] not in SEARCHABLE_FACETS):
             raise ValueError(f"contains needs exactly one field of {SEARCHABLE_FACETS}")
         steps = _Steps("findings_facets", cluster_id, t)
-        reconstructed = await self._reconstruct(client, cluster_id, t, steps=steps, prefix=prefix)
+        # the gone rows stay on the rebuild (issue 1318, ruling Q5): the counts of present
+        # rows come from the rows of the latest runs
+        reconstructed = await self._rows(client, cluster_id, t, filters, steps=steps, prefix=prefix)
         with steps.step("filter"):
             out = self._count_facets(reconstructed, filters, chosen, all_filters, contains)
         steps.done()
@@ -886,9 +1060,15 @@ class AsOfTQuery:
         if cursor is not None and not isinstance(after, str):
             raise ValueError("invalid cursor")
         steps = _Steps("findings_groups", cluster_id, t)
-        # one image (Image detail) rebuilds that image only, not the whole cluster
-        reconstructed = await self._reconstruct(
-            client, cluster_id, t, steps=steps, prefix=prefix, image_digest=filters.image_digest
+        # one image (Image detail) reads that image only, not the whole cluster
+        reconstructed = await self._rows(
+            client,
+            cluster_id,
+            t,
+            filters,
+            steps=steps,
+            prefix=prefix,
+            image_digest=filters.image_digest,
         )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
@@ -927,9 +1107,15 @@ class AsOfTQuery:
         if not digests:
             return {"images": []}
         steps = _Steps("findings_top_images", cluster_id, t)
-        # one image (Image detail) rebuilds that image only, not the whole cluster
-        reconstructed = await self._reconstruct(
-            client, cluster_id, t, steps=steps, prefix=prefix, image_digest=filters.image_digest
+        # one image (Image detail) reads that image only, not the whole cluster
+        reconstructed = await self._rows(
+            client,
+            cluster_id,
+            t,
+            filters,
+            steps=steps,
+            prefix=prefix,
+            image_digest=filters.image_digest,
         )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
@@ -1052,9 +1238,15 @@ class AsOfTQuery:
             raise ValueError("days must be 1..365")
         self._apply_filters([], filters)  # filter re-validation, before any work
         steps = _Steps("trends_new_findings", cluster_id, t)
-        # one image (Image detail) rebuilds that image only, not the whole cluster
-        reconstructed = await self._reconstruct(
-            client, cluster_id, t, steps=steps, prefix=prefix, image_digest=filters.image_digest
+        # one image (Image detail) reads that image only, not the whole cluster
+        reconstructed = await self._rows(
+            client,
+            cluster_id,
+            t,
+            filters,
+            steps=steps,
+            prefix=prefix,
+            image_digest=filters.image_digest,
         )
         start = t.date() - timedelta(days=days)
         end = t.date()

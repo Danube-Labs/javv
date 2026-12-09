@@ -416,3 +416,117 @@ The A/B run of the rig at the core level (run `20261208T100044Z`):
 - The peak memory of a read was 361 to 497 MiB on A, and 235 to 341 MiB on B. Backend A started
   on 2026-12-07 and ran run 2 and the probe before this run. Backend B started on 2026-12-08. The
   run does not show the cause of this gap.
+
+## The reads of present rows at a past time (issue 1318, slices 3 to 5, 2026-12-08)
+
+Setup: the dev store (OpenSearch on `:9200`). Backend A on `:8011` runs `main` (`ea7f7cc0`).
+Backend B on `:8012` runs the branch (`bc973051`). The two have `JAVV_SCHEDULER_ENABLED=false`.
+
+The probe sent the three reads of the Findings screen at one time, 3 rounds for each cluster. The
+two backends started fresh before the probe.
+
+| Cluster | Backend A | Backend B |
+|---|---|---|
+| 02600464 | 3.1 to 3.2 s, peak 332 to 334 MiB | 2.4 to 2.7 s, peak 354 MiB |
+| fcbcbe84 | 3.5 to 3.8 s, peak 298 to 299 MiB | 2.7 to 2.9 s, peak 314 to 315 MiB |
+
+- The answers of A and B were equal. A made one rebuild for each screen. B made one read of the
+  present rows for each screen, and no rebuild.
+- The peak memory of B is 16 to 21 MiB higher. A test with pages of 1,000 rows (in place of
+  10,000) gave the same peak and a slower read. The cause is not known.
+
+The A/B run of the rig at the full level (run `20261208T145733Z`):
+
+| Run | Cases | Result |
+|---|---|---|
+| A against B, 4 clusters, core and full times | 4,680 | 4,680 equal, 0 failed, 0 cut off, the store did not change |
+
+| Read | Cases | A median ms | B median ms |
+|---|---|---|---|
+| page | 968 | 1,929 | 1,178 |
+| facets | 1,196 | 2,133 | 1,328 |
+| groups by image | 432 | 2,110 | 1,558 |
+| top images | 432 | 2,120 | 1,566 |
+| new findings | 432 | 2,115 | 1,551 |
+| findings trend | 432 | 1,581 | 1,513 |
+| export (drain) | 60 | 2,112 | 2,118 |
+| walk of all pages of one sort | 108 | 60,692 | 40,957 |
+
+- The findings trend and the exports keep the rebuild in this change, so their times are almost
+  the same on A and B.
+- The requests took 19,712 s on A and 14,513 s on B. A sent 2,140,848 queries to OpenSearch, and
+  B sent 738,537.
+- The peak memory of a read was 205 to 339 MiB on A (median 273), and 120 to 358 MiB on B (median
+  282). This agrees with the probe.
+- The slowest walk took 339 s on A and 230 s on B.
+- The VM paused for about 6 hours during the night, and the run paused with it. It went on after that.
+  The rig times each case with a monotonic clock, and no case shows the pause.
+- During the last walks, a scratch app took screenshots on the dev backend `:8000` for issue 1347.
+  It read at the time of now only. These walks can be a little slower on the two sides.
+
+## Review round 1 of the reads of present rows (issue 1318, 2026-12-09)
+
+Setup: the dev store (OpenSearch on `:9200`). Backend A on `:8011` runs `main` (`ea7f7cc0`).
+Backend B on `:8012` runs the fixes of review round 1 (`62bc9fe5`). The two have
+`JAVV_SCHEDULER_ENABLED=false`.
+
+The review found that a default Findings screen made two reads of the present rows. The Paths
+column shows by default, so the page asks for the paths, and the key of the shared read held
+`locations`. The probe and the rig did not send `locations=true`. With the fix, the shared read
+holds no paths, and the page reads the paths of its own rows.
+
+The probe sent the three reads of the Findings screen at one time, 3 rounds for each cluster. The
+two backends started fresh before each probe. With the Paths column shown:
+
+| Cluster | Backend A | Backend B |
+|---|---|---|
+| 02600464 | 4.9 to 5.5 s, peak 452 to 453 MiB, 2 rebuilds | 2.6 to 2.8 s, peak 351 to 352 MiB, 1 read |
+| fcbcbe84 | 5.6 to 6.5 s, peak 383 to 387 MiB, 2 rebuilds | 2.6 to 3.0 s, peak 313 to 314 MiB, 1 read |
+
+With the Paths column hidden:
+
+| Cluster | Backend A | Backend B |
+|---|---|---|
+| 02600464 | 3.3 to 3.4 s, peak 333 to 334 MiB | 2.7 to 2.8 s, peak 350 to 351 MiB |
+| fcbcbe84 | 4.0 to 4.1 s, peak 299 MiB | 2.6 to 2.9 s, peak 313 MiB |
+
+- The answers of A and B were equal in each round, and each status was 200.
+- With the Paths column hidden, the peak memory of B is 14 to 18 MiB higher. The read now frees
+  the first seen map before the build, and this saved only 1 to 3 MiB. The cause is not known.
+  The operator accepted this gap as a known gap.
+
+The first seen read takes pages of findings. A measurement came before the change of the page
+size. Each value is the time of the first seen read, in three runs:
+
+| Page size | fcbcbe84 | 02600464 |
+|---|---|---|
+| 10,000 | 867 to 1,159 ms | 414 to 530 ms |
+| 50,000 | 615 to 769 ms | 390 to 497 ms |
+
+The answers were equal at each size. With pages of 50,000, the read made one pass in place of
+five.
+
+The A/B run of the rig at the core level, with the new case "page paths" (`locations=true`,
+size 500) at each time (run `20261209T104129Z`):
+
+| Run | Cases | Result |
+|---|---|---|
+| A against B, 4 clusters, 432 times | 3,024 | 3,024 equal, 0 failed, 0 cut off, the store did not change |
+
+| Read | Cases | A median ms | B median ms |
+|---|---|---|---|
+| page | 432 | 2,060 | 1,540 |
+| page paths | 432 | 1,897 | 1,576 |
+| facets | 432 | 2,136 | 1,676 |
+| groups by image | 432 | 2,035 | 1,536 |
+| top images | 432 | 2,046 | 1,492 |
+| new findings | 432 | 2,041 | 1,523 |
+| findings trend | 432 | 1,524 | 1,538 |
+
+- The findings trend keeps the rebuild in this change, so its time is almost the same on A and B.
+- The requests took 5,113 s on A and 3,816 s on B. A sent 716,247 queries to OpenSearch, and B
+  sent 217,405.
+- For "page paths", the median of the queries was 308 on A and 54 on B.
+- The peak memory of a read was 121 to 341 MiB on A (median 264), and 120 to 356 MiB on B (median
+  279).
+- The run started at 10:41Z and ended at 13:12Z.

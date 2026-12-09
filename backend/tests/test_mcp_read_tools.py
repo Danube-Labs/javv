@@ -351,7 +351,9 @@ async def test_a_read_token_reads_the_account_rows_of_the_audit_log(mcp_on):
 
 
 class _ThreeRowsInThePast(AsOfTQuery):
-    async def findings_snapshot(self, client: Any, **kw: Any) -> list[dict[str, Any]]:
+    # the sorted rows of a page at a past time (issue 1318, slice 4: the page reads the present
+    # rows, so it no longer goes through the snapshot of the exports)
+    async def _sorted(self, client: Any, **kw: Any) -> list[dict[str, Any]]:
         return [{"finding_key": f"k{i}"} for i in range(3)]
 
 

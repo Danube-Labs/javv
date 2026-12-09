@@ -422,17 +422,27 @@ to the backend.
 
 The chart sets no memory request and no memory limit for the backend. If you set a limit, give room for the reads at a past time.
 
-- A read of the findings at a past time rebuilds all the rows of its cluster at that time. The rebuild holds these rows in memory until it ends.
-- Reads of the same cluster at the same time share one rebuild. Thus one Findings screen makes one rebuild.
-- `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` (default 3) is the most rebuilds at one time ([Settings](CONFIGURATION.md#triage-search-and-exports)). More rebuilds at one time use more memory.
+- Three reads at a past time rebuild all the rows of the cluster: the gone findings, the findings trend and the exports. The rebuild holds these rows in memory until it ends.
+- Reads of the same cluster at the same time share one rebuild.
+- A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read holds the present rows of the cluster without their paths, and the first time of each finding at that time. The page reads the paths of its own rows only. Thus one Findings screen makes one read of the present rows and no rebuild.
+- `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` (default 3) is the most rebuilds and reads of present rows at one time ([Settings](CONFIGURATION.md#triage-search-and-exports)). More rebuilds at one time use more memory.
 
-The table gives measured values. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time:
+The tables give measured values. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time.
 
-| Cluster | Before this change | With the shared rebuild |
+The Findings screen shows the Paths column by default. Then its page asks for the paths:
+
+| Cluster | With the shared rebuild | With the reads of present rows |
 |---|---|---|
-| 45,972 rows, test store | 676 to 734 MiB, 6.7 to 6.9 s | 336 to 337 MiB, 3.2 to 3.4 s |
-| 42,533 rows and 1,285,742 history rows, test store | 579 to 636 MiB, 7.0 to 7.2 s | 302 MiB, 3.9 s |
-| 113,607 rows, a deployment | 904Mi or more, 18 to 27 s, and an OOM kill at a limit of 1Gi | Not measured |
+| 45,972 rows, test store | 452 to 453 MiB, 4.9 to 5.5 s | 351 to 352 MiB, 2.6 to 2.8 s |
+| 42,533 rows and 1,285,742 history rows, test store | 383 to 387 MiB, 5.6 to 6.5 s | 313 to 314 MiB, 2.6 to 3.0 s |
+
+With the Paths column hidden:
+
+| Cluster | Before the shared rebuild | With the shared rebuild | With the reads of present rows |
+|---|---|---|---|
+| 45,972 rows, test store | 676 to 734 MiB, 6.7 to 6.9 s | 333 to 337 MiB, 3.2 to 3.4 s | 350 to 351 MiB, 2.7 to 2.8 s |
+| 42,533 rows and 1,285,742 history rows, test store | 579 to 636 MiB, 7.0 to 7.2 s | 299 to 302 MiB, 3.9 to 4.1 s | 313 MiB, 2.6 to 2.9 s |
+| 113,607 rows, a deployment | 904Mi or more, 18 to 27 s, and an OOM kill at a limit of 1Gi | Not measured | Not measured |
 
 The memory grows with the rows of a cluster. To find the value for your clusters, read the `past-time read` lines of the backend log. They give `rows`, and the memory of the process in `rss_start_mib` and `rss_end_mib` ([The lines of a read at a past time](CONFIGURATION.md#the-lines-of-a-read-at-a-past-time)).
 

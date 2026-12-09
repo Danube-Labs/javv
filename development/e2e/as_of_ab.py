@@ -423,6 +423,12 @@ def core_cases(cluster: str, t: datetime) -> list[Case]:
     c = lambda read, path, **kw: Case(cluster, t, "core", read, path, **kw)
     return [
         c("page", "/api/v1/findings"),
+        # the Findings screen shows the Paths column by default, so its page asks for the paths
+        c(
+            "page paths",
+            "/api/v1/findings",
+            params=[("locations", "true"), ("size", "500")],
+        ),
         c("facets", "/api/v1/findings/facets"),
         c(
             "groups image_repo",
