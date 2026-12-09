@@ -170,33 +170,42 @@ async def page_paths(
     *,
     prefix: str = "",
 ) -> list[dict[str, Any]]:
-    """The rows of one page with their paths (`locations`), from the row of each finding in its
-    latest run. The rows are new dicts: the rows that the reads of a screen share stay as they
-    are."""
-    if not page:
-        return page
-    hits = await search_to_exhaustion(
-        client,
-        index=f"{prefix}javv-finding-occurrences-{cluster_id}-*",
-        body={
-            "query": {
-                "bool": {
-                    "filter": [
-                        {"term": {"cluster_id": cluster_id}},
-                        {"terms": {"finding_key": sorted({r["finding_key"] for r in page})}},
-                        {"terms": {"scan_run_id": sorted({r["last_scan_run_id"] for r in page})}},
-                    ]
-                }
+    """The rows of a page or of an export with their paths (`locations`), from the row of each
+    finding in its latest run. The read takes the rows in batches of `_TERMS_CHUNK`, so an export
+    of all present rows fits too. The rows are new dicts: the rows that the reads of a screen
+    share stay as they are."""
+    out: list[dict[str, Any]] = []
+    for i in range(0, len(page), _TERMS_CHUNK):
+        batch = page[i : i + _TERMS_CHUNK]
+        hits = await search_to_exhaustion(
+            client,
+            index=f"{prefix}javv-finding-occurrences-{cluster_id}-*",
+            body={
+                "query": {
+                    "bool": {
+                        "filter": [
+                            {"term": {"cluster_id": cluster_id}},
+                            {"terms": {"finding_key": sorted({r["finding_key"] for r in batch})}},
+                            {
+                                "terms": {
+                                    "scan_run_id": sorted({r["last_scan_run_id"] for r in batch})
+                                }
+                            },
+                        ]
+                    }
+                },
+                "_source": ["finding_key", "scan_run_id", "locations"],
+                "size": _ROW_PAGE,
+                "sort": [{"finding_key": "asc"}],
             },
-            "_source": ["finding_key", "scan_run_id", "locations"],
-            "size": _ROW_PAGE,
-            "sort": [{"finding_key": "asc"}],
-        },
-        params={"ignore_unavailable": "true"},
-    )
-    # a finding can have a row in another run of the list: only the row of its own run counts
-    paths = {(h["finding_key"], h["scan_run_id"]): h.get("locations") for h in hits}
-    return [dict(r, locations=paths.get((r["finding_key"], r["last_scan_run_id"]))) for r in page]
+            params={"ignore_unavailable": "true"},
+        )
+        # a finding can have a row in another run of the batch: only the row of its own run counts
+        paths = {(h["finding_key"], h["scan_run_id"]): h.get("locations") for h in hits}
+        out += [
+            dict(r, locations=paths.get((r["finding_key"], r["last_scan_run_id"]))) for r in batch
+        ]
+    return out
 
 
 def group_clock(first: dict[str, tuple[str, str, str]]) -> dict[tuple[str, str], str]:

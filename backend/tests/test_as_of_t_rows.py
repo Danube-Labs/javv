@@ -312,6 +312,43 @@ async def test_the_page_of_present_rows_gives_the_paths_on_request(
                     }
 
 
+async def test_the_paths_read_takes_the_rows_in_batches(
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An export reads the paths of all its rows, more than one `terms` read can take: each
+    batch of findings gets the paths of its own rows, the paths of the rebuild (issue 1318,
+    slice 6). Each finding has paths of its own, so a batch that reads the paths of another
+    batch shows."""
+    client, prefix = real_os
+    found = [dict(f, locations=[f"usr/lib/{i}.so"]) for i, f in enumerate(GOLDEN["findings"])]
+    await _ingest(client, prefix, _scan(None, 1, schema_version=5, findings=found))
+    t = await _mark()
+    await _refresh(client, prefix)
+    steps = _Steps("test", CLUSTER, t)
+    rows = await AsOfTQuery()._present(client, CLUSTER, t, steps=steps, prefix=prefix)
+    rebuilt = await AsOfTQuery()._rebuild(
+        client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix, locations=True
+    )
+    want = {r["finding_key"]: r["locations"] for r in rebuilt}
+    assert len(set(map(tuple, want.values()))) == len(found) == len(rows)
+
+    batches: list[int] = []
+    real = as_of_rows.search_to_exhaustion
+
+    async def spy(client: AsyncOpenSearch, **kw: Any) -> list[dict[str, Any]]:
+        terms = [f["terms"] for f in kw["body"]["query"]["bool"]["filter"] if "terms" in f]
+        batches.extend(len(t["finding_key"]) for t in terms if "finding_key" in t)
+        return await real(client, **kw)
+
+    monkeypatch.setattr(as_of_rows, "_TERMS_CHUNK", 2)
+    monkeypatch.setattr(as_of_rows, "search_to_exhaustion", spy)
+    got = await as_of_rows.page_paths(client, CLUSTER, rows, prefix=prefix)
+
+    assert {r["finding_key"]: r["locations"] for r in got} == want
+    assert batches == [2] * (len(rows) // 2) + [1] * (len(rows) % 2)
+    assert all(r["locations"] is None for r in rows)  # the shared rows stay as they are
+
+
 async def test_the_reads_of_one_image_read_that_image_only(
     real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
