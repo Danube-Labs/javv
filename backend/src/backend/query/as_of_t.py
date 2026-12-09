@@ -595,8 +595,9 @@ class AsOfTQuery:
     ) -> list[dict[str, Any]]:
         """The rows with their paths, when the read asks for them: a page that shows the Paths
         column, or an export. The shared present rows hold no paths, so the read takes the paths
-        of its own rows in the step `paths`. The rebuild of the gone rows holds them already."""
-        if not (locations and filters.present):
+        of its own rows in the step `paths`. The rebuild of the gone rows holds them already. A
+        read with no rows has no step `paths`."""
+        if not (locations and filters.present and rows):
             return rows
         with steps.step("paths"):
             return await self._page_paths(client, cluster_id, rows, prefix=prefix)
@@ -852,18 +853,14 @@ class AsOfTQuery:
         order: str,
         prefix: str = "",
         locations: bool = False,
-        steps: _Steps | None = None,
     ) -> list[dict[str, Any]]:
         """Every filtered row at T in walk order, from ONE reconstruction — the export
         path's source (audit F-09: paging findings_page re-reconstructed the whole cluster
-        per page; a sweep holds the same list one page already materialized, once). A caller can
-        pass `steps` (a private type); otherwise the read writes its own line. The present rows
-        come from the latest runs, without their paths, and the read then reads the paths of the
-        filtered rows in batches (issue 1318, slice 6). A read of the gone rows rebuilds the
+        per page; a sweep holds the same list one page already materialized, once). The present
+        rows come from the latest runs, without their paths, and the read then reads the paths of
+        the filtered rows in batches (issue 1318, slice 6). A read of the gone rows rebuilds the
         history, with the paths (ruling Q5)."""
-        own = steps is None
-        if steps is None:
-            steps = _Steps("findings_snapshot", cluster_id, t)
+        steps = _Steps("findings_snapshot", cluster_id, t)
         rows = await self._sorted(
             client,
             cluster_id=cluster_id,
@@ -878,8 +875,7 @@ class AsOfTQuery:
         rows = await self._with_paths(
             client, cluster_id, rows, filters, locations=locations, steps=steps, prefix=prefix
         )
-        if own:
-            steps.done()
+        steps.done()
         return rows
 
     async def _sorted(
