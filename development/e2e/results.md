@@ -416,3 +416,50 @@ The A/B run of the rig at the core level (run `20261208T100044Z`):
 - The peak memory of a read was 361 to 497 MiB on A, and 235 to 341 MiB on B. Backend A started
   on 2026-12-07 and ran run 2 and the probe before this run. Backend B started on 2026-12-08. The
   run does not show the cause of this gap.
+
+## The reads of present rows at a past time (issue 1318, slices 3 to 5, 2026-12-08)
+
+Setup: the dev store (OpenSearch on `:9200`). Backend A on `:8011` runs `main` (`ea7f7cc0`).
+Backend B on `:8012` runs the branch (`bc973051`). The two have `JAVV_SCHEDULER_ENABLED=false`.
+
+The probe sent the three reads of the Findings screen at one time, 3 rounds for each cluster. The
+two backends started fresh before the probe.
+
+| Cluster | Backend A | Backend B |
+|---|---|---|
+| 02600464 | 3.1 to 3.2 s, peak 332 to 334 MiB | 2.4 to 2.7 s, peak 354 MiB |
+| fcbcbe84 | 3.5 to 3.8 s, peak 298 to 299 MiB | 2.7 to 2.9 s, peak 314 to 315 MiB |
+
+- The answers of A and B were equal. A made one rebuild for each screen. B made one read of the
+  present rows for each screen, and no rebuild.
+- The peak memory of B is 16 to 21 MiB higher. A test with pages of 1,000 rows (in place of
+  10,000) gave the same peak and a slower read. The cause is not known.
+
+The A/B run of the rig at the full level (run `20261208T145733Z`):
+
+| Run | Cases | Result |
+|---|---|---|
+| A against B, 4 clusters, core and full times | 4,680 | 4,680 equal, 0 failed, 0 cut off, the store did not change |
+
+| Read | Cases | A median ms | B median ms |
+|---|---|---|---|
+| page | 968 | 1,929 | 1,178 |
+| facets | 1,196 | 2,133 | 1,328 |
+| groups by image | 432 | 2,110 | 1,558 |
+| top images | 432 | 2,120 | 1,566 |
+| new findings | 432 | 2,115 | 1,551 |
+| findings trend | 432 | 1,581 | 1,513 |
+| export (drain) | 60 | 2,112 | 2,118 |
+| walk of all pages of one sort | 108 | 60,692 | 40,957 |
+
+- The findings trend and the exports keep the rebuild in this change, so their times are almost
+  the same on A and B.
+- The requests took 19,712 s on A and 14,513 s on B. A sent 2,140,848 queries to OpenSearch, and
+  B sent 738,537.
+- The peak memory of a read was 205 to 339 MiB on A (median 273), and 120 to 358 MiB on B (median
+  282). This agrees with the probe.
+- The slowest walk took 339 s on A and 230 s on B.
+- The VM paused for about 6 hours during the night, and the run paused with it. It went on after that.
+  The rig times each case with a monotonic clock, and no case shows the pause.
+- During the last walks, a scratch app took screenshots on the dev backend `:8000` for issue 1347.
+  It read at the time of now only. These walks can be a little slower on the two sides.
