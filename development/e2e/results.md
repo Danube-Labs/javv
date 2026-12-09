@@ -530,3 +530,41 @@ size 500) at each time (run `20261209T104129Z`):
 - The peak memory of a read was 121 to 341 MiB on A (median 264), and 120 to 356 MiB on B (median
   279).
 - The run started at 10:41Z and ended at 13:12Z.
+
+## The exports at a past time on the present rows (issue 1318, slice 6, 2026-12-09)
+
+Setup: the dev store (OpenSearch on `:9200`). Backend A on `:8011` and its drain run `main`
+(`252ee91e`). Backend B on `:8012` and its drain run the branch (`be860897`). The two have
+`JAVV_SCHEDULER_ENABLED=false`. The rig ran with `--only-exports` (Q17 A): the 5 export cases at
+each core time and each full time of the four clusters (run `20261209T142952Z`).
+
+| Run | Cases | Result |
+|---|---|---|
+| A against B, exports only | 2,220 | 2,220 equal, 0 failed, 0 cut off, the store did not change |
+
+The rig ran the export cases of the 12 full times two times. A full time is also a core time, and
+the rig did not record the cases of a run in progress. These 60 cases were equal too. The rig now
+records each case that it ran, so the next run runs each case once.
+
+The time of a case includes the start of `uv` and Python. The `past-time read` line of each drain
+gives the time of the read itself:
+
+| Export | Read A, median ms | Read B, median ms | `paths_ms` of B, median | Case A / B, median ms |
+|---|---|---|---|---|
+| CSV, all rows | 1,850 | 2,132 | 592 | 2,863 / 3,230 |
+| OpenVEX, Trivy | 1,844 | 1,902 | 424 | 2,636 / 2,813 |
+| OpenVEX, Grype | 1,838 | 1,650 | 208 | 2,499 / 2,319 |
+
+- Over all 2,220 reads, the median of the read went from 1,843 to 1,713 ms. `history_ms` went
+  from 1,322 to 651 ms. The new steps `first_seen_ms` (315 ms) and `paths_ms` (229 ms, at most
+  2,459 ms) use most of that.
+- A CSV export holds each row of the cluster. Its paths read takes the rows in batches of 1,024
+  findings, and it costs more than the read saves on the history. So the CSV export is slower on B.
+- The peak memory of the drain was 126 to 298 MiB on A (median 220) and 126 to 309 MiB on B
+  (median 230).
+- A sent 544,997 queries to OpenSearch, and B sent 179,918.
+- Between 16:00 and 17:20 UTC, a scratch app took screenshots on the dev backend `:8000` for issue
+  1347. These cases can be a little slower on the two sides.
+
+The operator chose a probe of a cheaper paths read before the PR: one pass over the rows of the
+latest runs, by commit key.

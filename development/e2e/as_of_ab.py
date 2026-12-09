@@ -902,6 +902,8 @@ def main() -> int:
                         row[f"{k}_a"], row[f"{k}_b"] = ra[k], rb[k]
                     writer.writerow(row)
                     f.flush()
+                    # a full time is also a core time: its cases run once
+                    done.add(case.key)
                     sys.stdout.write(
                         f"{n} {'equal' if equal else 'NOT EQUAL'} {case.cluster[:8]} "
                         f"{case.as_of.isoformat()} {case.read}\n"
