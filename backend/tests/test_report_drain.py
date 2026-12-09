@@ -6,6 +6,7 @@ bytes/chunk_count/expires_at; the bell rings for the requester; over-ceiling →
 `as_of_t` job fails loud with the M8b pointer; a fenced drain publishes nothing and rings nothing.
 """
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, get_args, get_origin, get_type_hints
@@ -324,26 +325,67 @@ async def test_as_of_t_export_with_an_unanswerable_filter_fails_loud(client) -> 
 
 async def test_the_end_line_of_an_export_gives_its_time(client, monkeypatch) -> None:
     """The logging rule: a slow job writes one line with the time of its work when it ends
-    (issue 1318, slice 6). Each end line of an export gives `total_ms`: published, failed, and
-    over the byte ceiling."""
+    (issue 1318, slice 6). Each exit of an export gives `total_ms`, and the time holds the
+    work: each write here takes 50 ms more, so a clock that starts after the work, or a
+    constant, fails."""
     import structlog
 
     import backend.jobs.report_drain as report_drain
     from backend.core.settings import get_settings
+    from backend.reports.models import DONE
+    from backend.reports.storage import FencedOut
 
     capture = structlog.testing.LogCapture()
     monkeypatch.setattr(report_drain, "log", structlog.wrap_logger(None, processors=[capture]))
+    real_write, real_finalize = report_drain.write_chunks, report_drain.finalize
+
+    async def slow_write(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(0.05)
+        return await real_write(*args, **kwargs)
+
+    async def lost_write(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(0.05)
+        raise FencedOut
+
+    async def fenced_finalize(*args: Any, status: str, **kwargs: Any) -> Any:
+        if status == DONE:
+            return False
+        return await real_finalize(*args, status=status, **kwargs)
+
     cluster_id = f"c-draintime-{uuid.uuid4().hex[:8]}"
     await _seed_findings(client, cluster_id, 5)
     past = (datetime.now(UTC) - timedelta(days=7)).isoformat()
     kev = {**ExportParams().model_dump(), "kev": True}
     settings = get_settings()
-    for want, enqueue, ceiling in (
-        ("report drain: published", {}, settings.export_max_bytes),
-        ("report drain: job failed", {"as_of_t": past, "params": kev}, settings.export_max_bytes),
-        ("report drain: result over the byte ceiling", {}, 64),
-    ):
+    cases: list[tuple[str, dict[str, Any], int, Any, Any]] = [
+        ("report drain: published", {}, settings.export_max_bytes, slow_write, real_finalize),
+        (
+            "report drain: job failed",
+            {"as_of_t": past, "params": kev},
+            settings.export_max_bytes,
+            slow_write,
+            real_finalize,
+        ),
+        ("report drain: result over the byte ceiling", {}, 64, slow_write, real_finalize),
+        (
+            "report drain: lease lost mid-stream — standing down, chunks orphaned",
+            {},
+            settings.export_max_bytes,
+            lost_write,
+            real_finalize,
+        ),
+        (
+            "report drain: publish fenced out — a reclaimer won, no bell",
+            {},
+            settings.export_max_bytes,
+            slow_write,
+            fenced_finalize,
+        ),
+    ]
+    for want, enqueue, ceiling, write, fin in cases:
         monkeypatch.setattr(settings, "export_max_bytes", ceiling)
+        monkeypatch.setattr(report_drain, "write_chunks", write)
+        monkeypatch.setattr(report_drain, "finalize", fin)
         report_id = await _enqueue(client, cluster_id, **enqueue)
         job = await claim_next(client, worker="w-drain", report_id=report_id)
         assert job is not None
@@ -351,7 +393,19 @@ async def test_the_end_line_of_an_export_gives_its_time(client, monkeypatch) -> 
         await run_job(client, job)
         (line,) = [e for e in capture.entries if e["event"] == want]
         assert line["report_id"] == report_id
-        assert line["total_ms"] >= 0, want
+        assert line["total_ms"] >= 50, want
+
+    # an unknown format ends before any write: the line still gives the time
+    monkeypatch.setattr(report_drain, "finalize", real_finalize)
+    report_id = await _enqueue(client, cluster_id)
+    job = await claim_next(client, worker="w-drain", report_id=report_id)
+    assert job is not None
+    job.doc["params"] = {**(job.doc.get("params") or {}), "format": "xml"}
+    capture.entries.clear()
+    await run_job(client, job)
+    (line,) = [e for e in capture.entries if e["event"] == "report drain: unknown export format"]
+    assert line["format"] == "xml"
+    assert line["total_ms"] >= 0
 
 
 async def test_fenced_drain_publishes_nothing_and_rings_nothing(client) -> None:

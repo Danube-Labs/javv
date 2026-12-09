@@ -285,6 +285,7 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
             error=f"unknown export format {fmt!r}",
             prefix=prefix,
         )
+        boundlog.error("report drain: unknown export format", format=fmt, total_ms=total_ms())
         return False
 
     async def _on_flush() -> bool:
@@ -309,7 +310,10 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
         )
         return False
     except FencedOut:
-        boundlog.warning("report drain: lease lost mid-stream — standing down, chunks orphaned")
+        boundlog.warning(
+            "report drain: lease lost mid-stream — standing down, chunks orphaned",
+            total_ms=total_ms(),
+        )
         return False  # the reclaimer owns the job; do NOT finalize
     except Exception as exc:  # a failed job must land as failed, not vanish as pending forever
         await finalize(
@@ -337,7 +341,9 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
         prefix=prefix,
     )
     if not published:
-        boundlog.warning("report drain: publish fenced out — a reclaimer won, no bell")
+        boundlog.warning(
+            "report drain: publish fenced out — a reclaimer won, no bell", total_ms=total_ms()
+        )
         return False
     await _ring_bell(client, job, prefix=prefix)
     boundlog.info(
