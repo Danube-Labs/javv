@@ -2664,11 +2664,15 @@ description.</p>
 </tr>
 <tr>
 <td><code>history_ms</code></td>
-<td>The step of the scan history</td>
+<td>The step of the scan history. A read of present rows reads only the rows of the latest scan of each image.</td>
 </tr>
 <tr>
 <td><code>replay_ms</code></td>
 <td>The step of the triage changes</td>
+</tr>
+<tr>
+<td><code>first_seen_ms</code></td>
+<td>Only for a read of present rows: the step of the first time that each finding was in its image. The SLA deadlines use it too.</td>
 </tr>
 <tr>
 <td><code>decisions_ms</code></td>
@@ -2687,12 +2691,16 @@ description.</p>
 <td>The step of the filters, the counts and the page</td>
 </tr>
 <tr>
+<td><code>paths_ms</code></td>
+<td>Only for a page of present rows that shows the paths: the step of the paths of the rows of the page</td>
+</tr>
+<tr>
 <td><code>shared</code></td>
-<td><code>true</code> when the read used the rebuild of another read</td>
+<td><code>true</code> when the read used the rows of another read with the same inputs</td>
 </tr>
 <tr>
 <td><code>wait_ms</code></td>
-<td>Only for a read that ran the rebuild: the time that the read waited for a free place (<code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code>)</td>
+<td>Only for a read that read its own rows: the time that the read waited for a free place (<code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code>)</td>
 </tr>
 <tr>
 <td><code>rss_start_mib</code>, <code>rss_end_mib</code></td>
@@ -2854,7 +2862,7 @@ description.</p>
 <tr>
 <td><code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code></td>
 <td><code>3</code></td>
-<td>The most full rebuilds of the scan history that run at one time in one backend. Each read of the findings at a past time holds all the rows of its cluster in memory while it runs. Reads of the same cluster and time share one rebuild, so one Findings screen makes one rebuild. Above this number, a read waits for a free place. A scheduled export at a past time also takes a place. A lower number uses less memory, but a read can wait longer.</td>
+<td>The most full rebuilds of the scan history that run at one time in one backend. Each read of the findings at a past time holds all the rows of its cluster in memory while it runs. Reads of the same cluster and time share one rebuild. A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read reads the rows of the latest scan of each image, and this read also takes a place. Thus one Findings screen takes one place. Above this number, a read waits for a free place. A scheduled export at a past time also takes a place. A lower number uses less memory, but a read can wait longer.</td>
 </tr>
 <tr>
 <td><code>JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE</code></td>
