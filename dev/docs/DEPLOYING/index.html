@@ -2709,9 +2709,10 @@ to the backend.</p>
 <h4 id="the-memory-of-the-backend">The memory of the backend<a class="headerlink" href="#the-memory-of-the-backend" title="Permanent link">&para;</a></h4>
 <p>The chart sets no memory request and no memory limit for the backend. If you set a limit, give room for the reads at a past time.</p>
 <ul>
-<li>Three reads at a past time rebuild all the rows of the cluster: the gone findings, the findings trend and the exports. The rebuild holds these rows in memory until it ends.</li>
+<li>Two reads at a past time rebuild all the rows of the cluster: the gone findings and the findings trend. A page and an export of gone findings do the same. The rebuild holds these rows in memory until it ends.</li>
 <li>Reads of the same cluster at the same time share one rebuild.</li>
 <li>A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read holds the present rows of the cluster without their paths, and the first time of each finding at that time. The page reads the paths of its own rows only. Thus one Findings screen makes one read of the present rows and no rebuild.</li>
+<li>An export of present rows at a past time reads the present rows too. It then reads the paths of the rows of the export that have paths, and holds these rows with their paths until the export ends.</li>
 <li><code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code> (default 3) is the most rebuilds and reads of present rows at one time (<a href="../CONFIGURATION/#triage-search-and-exports">Settings</a>). More rebuilds at one time use more memory.</li>
 </ul>
 <p>The tables give measured values. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time.</p>

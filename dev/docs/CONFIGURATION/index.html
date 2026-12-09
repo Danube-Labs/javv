@@ -974,6 +974,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#the-end-line-of-an-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The end line of an export
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2001,6 +2012,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#the-end-line-of-an-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The end line of an export
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2692,7 +2714,7 @@ description.</p>
 </tr>
 <tr>
 <td><code>paths_ms</code></td>
-<td>Only for a page of present rows that shows the paths: the step of the paths of the rows of the page</td>
+<td>The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read of present rows asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time.</td>
 </tr>
 <tr>
 <td><code>shared</code></td>
@@ -2708,6 +2730,17 @@ description.</p>
 </tr>
 </tbody>
 </table>
+<p>An export at a past time writes these lines with the read <code>findings_snapshot</code> and the <code>report_id</code> of the export. An export of present rows reads the present rows. An export of gone rows rebuilds the history, as the findings trend does, and has no step <code>paths</code>.</p>
+<h4 id="the-end-line-of-an-export">The end line of an export<a class="headerlink" href="#the-end-line-of-an-export" title="Permanent link">&para;</a></h4>
+<p>The report drain writes one line when an export ends. Each line gives <code>report_id</code>, <code>kind</code> and <code>total_ms</code>, the time of the whole export in milliseconds.</p>
+<ul>
+<li><code>report drain: published</code> at <code>info</code> also gives <code>bytes</code> and <code>chunks</code>.</li>
+<li><code>report drain: result over the byte ceiling</code> at <code>warning</code> also gives <code>error</code> (<a href="#triage-search-and-exports"><code>JAVV_EXPORT_MAX_BYTES</code></a>).</li>
+<li><code>report drain: job failed</code> at <code>error</code> also gives <code>error</code>.</li>
+<li><code>report drain: unknown export format</code> at <code>error</code> also gives <code>format</code>.</li>
+<li>A line that starts with <code>report drain: lease lost mid-stream</code>, at <code>warning</code>. Another drain took the job, and that drain finishes it.</li>
+<li>A line that starts with <code>report drain: publish fenced out</code>, at <code>warning</code>. Another drain took the job before the publish.</li>
+</ul>
 <h3 id="connection-to-opensearch">Connection to OpenSearch<a class="headerlink" href="#connection-to-opensearch" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
