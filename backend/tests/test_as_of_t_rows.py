@@ -68,6 +68,29 @@ async def _present(client: AsyncOpenSearch, prefix: str, t: datetime) -> list[di
     return await present_raws(client, CLUSTER, runs, prefix=prefix)
 
 
+async def _rebuild_first_seen(
+    client: AsyncOpenSearch, prefix: str, t: datetime
+) -> dict[str, tuple[str, str, str]]:
+    """The first seen time of each finding at T in the rebuild, gone ones too, in the shape of
+    `first_seen_by_finding` (times as the store writes them)."""
+    rows = await AsOfTQuery()._rebuild(
+        client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix
+    )
+    first = await first_seen_by_finding(client, CLUSTER, t, prefix=prefix)
+    out: dict[str, tuple[str, str, str]] = {}
+    for r in rows:
+        mine = first.get(r["finding_key"])
+        same = mine is not None and datetime.fromisoformat(mine[2]) == datetime.fromisoformat(
+            r["first_seen_at"]
+        )
+        out[r["finding_key"]] = (
+            r["cve_id"],
+            r["image_digest"],
+            mine[2] if same and mine is not None else r["first_seen_at"],
+        )
+    return out
+
+
 def _count(facets: dict[str, Any], field: str, key: Any) -> int:
     return next((b["count"] for b in facets["facets"][field] if b["key"] == key), 0)
 
@@ -84,11 +107,32 @@ async def test_the_reads_split_the_commit_keys_into_batches(
     t = _grid(events)[-1]
     whole = await _facets(AsOfTQuery(), client, prefix, t)
     assert len(await latest_committed_runs(client, CLUSTER, t, prefix=prefix)) == 3
+    first = await first_seen_by_finding(client, CLUSTER, t, prefix=prefix)
+    assert first == await _rebuild_first_seen(client, prefix, t)
     monkeypatch.setattr(as_of_rows, "_TERMS_CHUNK", 1)
     monkeypatch.setattr(as_of_rows, "_FIRST_SEEN_TERMS", 1)
 
     assert len(await _present(client, prefix, t)) == 74  # Trivy 25 and Grype 20 on image 1, 29
     assert await _same_as_the_rebuild(client, prefix, t) == whole
+    # a finding of image 1 has rows in two runs, so in two batches: the earlier time counts
+    assert await first_seen_by_finding(client, CLUSTER, t, prefix=prefix) == first
+
+
+async def test_the_first_seen_read_walks_each_page_of_findings(
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first seen read pages through the findings with a composite. With pages of 5
+    findings, it reads each page and gives the times of the rebuild."""
+    client, prefix = real_os
+    await _seed_two_scanners(client, prefix)
+    await _refresh(client, prefix)
+    events, _ = await _event_times(client, prefix)
+    t = _grid(events)[-1]
+    monkeypatch.setattr(as_of_rows, "_FIRST_SEEN_PAGE", 5)
+    first = await first_seen_by_finding(client, CLUSTER, t, prefix=prefix)
+
+    assert len(first) == 78  # image 1: Trivy 29 (4 of them gone) and Grype 20, image 2: 29
+    assert first == await _rebuild_first_seen(client, prefix, t)
 
 
 async def test_a_row_in_two_backing_indices_counts_once(
@@ -231,10 +275,17 @@ async def test_the_page_of_present_rows_gives_the_paths_on_request(
     real_os: tuple[AsyncOpenSearch, str],
 ) -> None:
     """The page reads `locations` only when it asks for them, as the rebuild does (issue 1077).
-    Each sort and order gives the same page as the rebuild, with and without the paths."""
+    Each sort and order gives the same page as the rebuild, with and without the paths. The
+    shared present rows hold no paths: the page reads the paths of its own rows, from the run of
+    each row (issue 1318, review of PR 1348). The two scans have other paths."""
     client, prefix = real_os
-    await _ingest(client, prefix, _scan(None, 1))
-    await _ingest(client, prefix, _scan(24, 2))
+
+    def _with(paths: list[str]) -> dict[str, Any]:
+        found = [dict(f, locations=paths) for f in GOLDEN["findings"]]
+        return {"schema_version": 5, "findings": found}
+
+    await _ingest(client, prefix, _scan(None, 1, **_with(["usr/bin/old"])))
+    await _ingest(client, prefix, _scan(24, 2, **_with(["usr/bin/new", "usr/lib/new.so"])))
     t = await _mark()
     await _refresh(client, prefix)
     for sort in ("severity_rank", "first_seen_at", "last_scan_at", "cvss"):
@@ -255,6 +306,10 @@ async def test_the_page_of_present_rows_gives_the_paths_on_request(
                 assert got == await RebuildReader().findings_page(client, **kw), (sort, order)
                 assert got["total"]["value"] == 24
                 assert all(("locations" in r) is locations for r in got["data"])
+                if locations:
+                    assert {tuple(r["locations"]) for r in got["data"]} == {
+                        ("usr/bin/new", "usr/lib/new.so")
+                    }
 
 
 async def test_the_reads_of_one_image_read_that_image_only(

@@ -60,7 +60,12 @@ from backend.query.aggs import (
     severity_buckets,
     top_images_rank,
 )
-from backend.query.as_of_rows import first_seen_by_finding, group_clock, present_raws
+from backend.query.as_of_rows import (
+    first_seen_by_finding,
+    group_clock,
+    page_paths,
+    present_raws,
+)
 from backend.query.human_at import decisions_active_at, finding_states_at
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters
@@ -516,24 +521,19 @@ class AsOfTQuery:
         *,
         steps: _Steps,
         prefix: str = "",
-        locations: bool = False,
         image_digest: str | None = None,
     ) -> list[dict[str, Any]]:
         """The present rows of the cluster at T, from the rows of the latest runs and not from
         the history (issue 1318, ruling Q14 B): the same rows as the present rows of
-        `_reconstruct`. An `image_digest` reads that image only. Reads with the same inputs
-        share one read, under the limit of the rebuilds (issue 1341)."""
-        key = ("present", id(client), cluster_id, t, prefix, locations, image_digest)
+        `_reconstruct`, without their paths. An `image_digest` reads that image only. Reads with
+        the same inputs share one read, under the limit of the rebuilds (issue 1341). The paths
+        are not an input, so the page, the facets and the new findings of one screen share one
+        read, and the page reads the paths of its own rows (`page_paths`)."""
+        key = ("present", id(client), cluster_id, t, prefix, image_digest)
         return await _guarded(
             key,
             lambda: self._read_present(
-                client,
-                cluster_id,
-                t,
-                steps=steps,
-                prefix=prefix,
-                locations=locations,
-                image_digest=image_digest,
+                client, cluster_id, t, steps=steps, prefix=prefix, image_digest=image_digest
             ),
             steps,
         )
@@ -546,7 +546,6 @@ class AsOfTQuery:
         *,
         steps: _Steps,
         prefix: str,
-        locations: bool = False,
         image_digest: str | None = None,
     ) -> list[dict[str, Any]]:
         with steps.step("runs"):
@@ -558,36 +557,30 @@ class AsOfTQuery:
         clock: dict[tuple[str, str], str] = {}
         if runs:  # no scan at T: no rows, so the two steps do not run, as in the rebuild
             with steps.step("history"):
-                raws = await present_raws(
-                    client, cluster_id, runs, prefix=prefix, locations=locations
-                )
+                raws = await present_raws(client, cluster_id, runs, prefix=prefix)
             with steps.step("first_seen"):
                 first = await first_seen_by_finding(
                     client, cluster_id, t, prefix=prefix, image_digest=image_digest
                 )
                 for raw in raws:
-                    raw["first_seen_at"] = first[raw["occurrence"]["finding_key"]][2]
+                    occ = raw["occurrence"]
+                    # a retention sweep can drop an index between the two reads: the row then
+                    # keeps its own time, as its earliest row that is still in the store
+                    seen = first.get(occ["finding_key"])
+                    raw["first_seen_at"] = seen[2] if seen else occ["@timestamp"]
                 clock = group_clock(first)
+                # one entry for each finding at T, gone ones too: free it before the build
+                del first
         steps.rows = len(raws)
         return await self._finish(
             client, cluster_id, t, raws, steps=steps, prefix=prefix, clock=clock
         )
 
-    async def _reconstruct_all(
-        self,
-        client: AsyncOpenSearch,
-        cluster_id: str,
-        t: datetime,
-        filters: SearchFilters,
-        *,
-        steps: _Steps,
-        prefix: str,
-        locations: bool = False,
+    async def _page_paths(
+        self, client: AsyncOpenSearch, cluster_id: str, page: list[dict[str, Any]], *, prefix: str
     ) -> list[dict[str, Any]]:
-        """The rebuild of the history, present and gone rows, in the shape of `_rows`."""
-        return await self._reconstruct(
-            client, cluster_id, t, steps=steps, prefix=prefix, locations=locations
-        )
+        """The rows of one page with their paths (`page_paths`)."""
+        return await page_paths(client, cluster_id, page, prefix=prefix)
 
     async def _rows(
         self,
@@ -603,8 +596,11 @@ class AsOfTQuery:
     ) -> list[dict[str, Any]]:
         """The rows that a read filters: the present rows of the latest runs, or the rebuild of
         the history for the gone rows (issue 1318, ruling Q5)."""
-        read = self._present if filters.present else self._reconstruct
-        return await read(
+        if filters.present:
+            return await self._present(
+                client, cluster_id, t, steps=steps, prefix=prefix, image_digest=image_digest
+            )
+        return await self._reconstruct(
             client,
             cluster_id,
             t,
@@ -721,7 +717,7 @@ class AsOfTQuery:
             else dict(
                 r,
                 kev=kev[r["finding_key"]],
-                first_seen_at=clock[(r["cve_id"], r["image_digest"])],
+                first_seen_at=clock.get((r["cve_id"], r["image_digest"]), r["first_seen_at"]),
             )
             for r in rows
         ]
@@ -843,8 +839,8 @@ class AsOfTQuery:
         path's source (audit F-09: paging findings_page re-reconstructed the whole cluster
         per page; a sweep holds the same list one page already materialized, once). Only the
         page read passes `steps` (a private type): its own, so that one read writes one line.
-        The exports read the rebuild until slice 6 of issue 1318; the page reads the present
-        rows of the latest runs (`present_rows`)."""
+        The exports read the rebuild until slice 6 of issue 1318. The page reads the present
+        rows of the latest runs (`present_rows`), without their paths."""
         return await self._sorted(
             client,
             cluster_id=cluster_id,
@@ -882,10 +878,14 @@ class AsOfTQuery:
         own = steps is None
         if steps is None:
             steps = _Steps("findings_snapshot", cluster_id, t)
-        read = self._rows if present_rows else self._reconstruct_all
-        reconstructed = await read(
-            client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
-        )
+        if present_rows:
+            reconstructed = await self._rows(
+                client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
+            )
+        else:
+            reconstructed = await self._reconstruct(
+                client, cluster_id, t, steps=steps, prefix=prefix, locations=locations
+            )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
             desc = order == "desc"
@@ -947,6 +947,9 @@ class AsOfTQuery:
                 if len(rows_after) > size
                 else None
             )
+        if locations and filters.present:  # the shared present rows hold no paths
+            with steps.step("paths"):
+                page = await self._page_paths(client, cluster_id, page, prefix=prefix)
         steps.done()
         return {
             "data": page,

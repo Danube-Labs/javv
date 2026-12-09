@@ -2,12 +2,15 @@
 
 A scan writes the full list of its image, so the present rows at T are the rows of the latest
 committed run of each image at T (R-CATALOG, D39): one `terms` filter on their commit keys. The
-rebuild of `query/as_of_t.py` reads the whole history for each finding instead, so its time grows
-with the history; the time here grows with the present rows.
+rebuild of `query/as_of_t.py` reads the rows of the whole history instead. Here the rows that come
+into memory are the present rows only, without their paths: a page reads the paths of its own rows
+(`page_paths`).
 
 The first seen time of a finding is its earliest row in a committed run at or before T. The SLA
 verdict also needs the earliest time of each CVE in each image over all rows at T, gone rows too
 (`sla/overdue.py`). One composite read of each finding gives the two, without the rows themselves.
+That read still visits the committed history: one pass for each page of findings and each batch of
+commit keys (issue 1318, review of PR 1348).
 """
 
 from datetime import datetime
@@ -18,11 +21,12 @@ from opensearchpy import AsyncOpenSearch, NotFoundError
 from backend.query.paging import search_to_exhaustion
 from backend.query.pit import _ROW_PAGE, _TERMS_CHUNK, _lte
 
-# the first seen read walks a composite once for each batch of commit keys, so it takes big
-# batches: the default `index.max_terms_count` of OpenSearch, and pages below the default
-# `search.max_buckets` (65,535)
+# each page of the first seen composite visits every row of its batch of commit keys again, so
+# the read takes big batches and big pages: the default `index.max_terms_count` of OpenSearch, and
+# pages below its default `search.max_buckets` (65,535). On the dev store, pages of 50,000 made one
+# pass in place of five, with equal answers (issue 1318, review of PR 1348)
 _FIRST_SEEN_TERMS = 65_536
-_FIRST_SEEN_PAGE = 10_000
+_FIRST_SEEN_PAGE = 50_000
 
 
 async def present_raws(
@@ -31,12 +35,11 @@ async def present_raws(
     runs: list[dict[str, Any]],
     *,
     prefix: str = "",
-    locations: bool = False,
 ) -> list[dict[str, Any]]:
     """The rows of `runs` (the latest committed run of each image at T), in the shape of the
-    rebuild's rows. Each row is present. A retry after a rollover can write one row into two
-    backing indices with the same `_id`: the read keeps one. The first seen time is not set
-    here (see `first_seen_by_finding`)."""
+    rebuild's rows, without their paths. Each row is present. A retry after a rollover can write
+    one row into two backing indices with the same `_id`: the read keeps one. The first seen time
+    is not set here (see `first_seen_by_finding`)."""
     by_key = {r["commit_key"]: r for r in runs}
     keys = sorted(by_key)
     raws: list[dict[str, Any]] = []
@@ -48,9 +51,10 @@ async def present_raws(
             # one latest run per image, so a finding_key is unique, except for the copy in a
             # second backing index, which has the same sort value
             "sort": [{"finding_key": "asc"}],
+            # up to 64 paths for each finding: the reads of one screen share these rows, and a
+            # page reads the paths of its own rows only (`page_paths`)
+            "_source": {"excludes": ["locations"]},
         }
-        if not locations:  # up to 64 paths for each finding: only when a page sends them
-            body["_source"] = {"excludes": ["locations"]}
         hits = await search_to_exhaustion(
             client,
             index=f"{prefix}javv-finding-occurrences-{cluster_id}-*",
@@ -157,6 +161,42 @@ async def first_seen_by_finding(
             if after is None or not agg["buckets"]:
                 break
     return out
+
+
+async def page_paths(
+    client: AsyncOpenSearch,
+    cluster_id: str,
+    page: list[dict[str, Any]],
+    *,
+    prefix: str = "",
+) -> list[dict[str, Any]]:
+    """The rows of one page with their paths (`locations`), from the row of each finding in its
+    latest run. The rows are new dicts: the rows that the reads of a screen share stay as they
+    are."""
+    if not page:
+        return page
+    hits = await search_to_exhaustion(
+        client,
+        index=f"{prefix}javv-finding-occurrences-{cluster_id}-*",
+        body={
+            "query": {
+                "bool": {
+                    "filter": [
+                        {"term": {"cluster_id": cluster_id}},
+                        {"terms": {"finding_key": sorted({r["finding_key"] for r in page})}},
+                        {"terms": {"scan_run_id": sorted({r["last_scan_run_id"] for r in page})}},
+                    ]
+                }
+            },
+            "_source": ["finding_key", "scan_run_id", "locations"],
+            "size": _ROW_PAGE,
+            "sort": [{"finding_key": "asc"}],
+        },
+        params={"ignore_unavailable": "true"},
+    )
+    # a finding can have a row in another run of the list: only the row of its own run counts
+    paths = {(h["finding_key"], h["scan_run_id"]): h.get("locations") for h in hits}
+    return [dict(r, locations=paths.get((r["finding_key"], r["last_scan_run_id"]))) for r in page]
 
 
 def group_clock(first: dict[str, tuple[str, str, str]]) -> dict[tuple[str, str], str]:

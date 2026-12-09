@@ -61,7 +61,8 @@ PAGE = 7
 
 class RebuildReader(AsOfTQuery):
     """The reference: each read on the rebuild of the history, as before slice 3. A read of
-    present rows takes the rows of the rebuild, and its filters leave out the gone ones."""
+    present rows takes the rows of the rebuild, and its filters leave out the gone ones. The
+    rebuild gives the paths of each row, so a page of the reference does not read them again."""
 
     async def _present(
         self,
@@ -71,7 +72,6 @@ class RebuildReader(AsOfTQuery):
         *,
         steps: Any,
         prefix: str = "",
-        locations: bool = False,
         image_digest: str | None = None,
     ) -> list[dict[str, Any]]:
         return await self._reconstruct(
@@ -80,9 +80,14 @@ class RebuildReader(AsOfTQuery):
             t,
             steps=steps,
             prefix=prefix,
-            locations=locations,
+            locations=True,
             image_digest=image_digest,
         )
+
+    async def _page_paths(
+        self, client: AsyncOpenSearch, cluster_id: str, page: list[dict[str, Any]], *, prefix: str
+    ) -> list[dict[str, Any]]:
+        return page
 
 
 # --- the seeds ----------------------------------------------------------------------------

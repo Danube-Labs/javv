@@ -99,6 +99,7 @@ Each field that ends in `_ms` is the time of one step, in milliseconds. A step t
 | `build_ms` | The step of the rows |
 | `sla_ms` | The step of the SLA deadlines |
 | `filter_ms` | The step of the filters, the counts and the page |
+| `paths_ms` | Only for a page of present rows that shows the paths: the step of the paths of the rows of the page |
 | `shared` | `true` when the read used the rows of another read with the same inputs |
 | `wait_ms` | Only for a read that read its own rows: the time that the read waited for a free place (`JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`) |
 | `rss_start_mib`, `rss_end_mib` | The memory of the whole backend process at the start and at the end of the read, in MiB. Other reads use the same process, so these values are not the memory of one read. |

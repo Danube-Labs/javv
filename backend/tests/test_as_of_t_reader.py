@@ -284,12 +284,21 @@ async def test_the_past_read_asks_the_store_for_the_paths_only_on_request(
         assert found  # the reconstruction ran its history query
         return found
 
-    def present_rows() -> list[dict[str, Any]]:
+    def present_rows(keep: bool = False) -> list[dict[str, Any]]:
         # the read of the present rows of the latest runs (issue 1318, slice 4)
         found = [b for b in bodies if "commit_key" in b.get("query", {}).get("terms", {})]
         found = [b for b in found if b.get("size")]  # the rows, not the first seen counts
-        bodies.clear()
+        if not keep:
+            bodies.clear()
         assert found
+        return found
+
+    def paths_reads() -> list[dict[str, Any]]:
+        # the read of the paths of the rows of one page
+        found = [
+            b for b in bodies if b.get("_source") == ["finding_key", "scan_run_id", "locations"]
+        ]
+        bodies.clear()
         return found
 
     # the rebuild: the snapshot of the exports (slice 6 moves it)
@@ -320,10 +329,16 @@ async def test_the_past_read_asks_the_store_for_the_paths_only_on_request(
         "prefix": prefix,
     }
     no_paths = await READER.findings_page(client, **page_kw)
-    assert all(b.get("_source") == {"excludes": ["locations"]} for b in present_rows())
+    assert all(b.get("_source") == {"excludes": ["locations"]} for b in present_rows(keep=True))
+    assert not paths_reads()
     assert all(d["locations_total"] == 1 and "locations" not in d for d in no_paths["data"])
+    # the reads of one screen share the present rows, so these never hold the paths. The page
+    # reads the paths of its own rows (issue 1318, review of PR 1348)
     page = await READER.findings_page(client, locations=True, **page_kw)
-    assert all("_source" not in b for b in present_rows())
+    assert all(b.get("_source") == {"excludes": ["locations"]} for b in present_rows(keep=True))
+    [paths] = paths_reads()
+    keys = next(f["terms"]["finding_key"] for f in paths["query"]["bool"]["filter"] if "terms" in f)
+    assert sorted(keys) == sorted(d["finding_key"] for d in page["data"])
     assert all(d["locations"] == ["usr/bin/a"] for d in page["data"])
 
 
@@ -1777,6 +1792,8 @@ class _SlowRebuild:
         self.most = 0
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import backend.query.as_of_t as as_of_t
+
         rebuild = self
 
         async def _fake(self: Any, *_a: Any, steps: Any, **_kw: Any) -> list[dict[str, Any]]:
@@ -1792,8 +1809,14 @@ class _SlowRebuild:
             finally:
                 rebuild.now -= 1
 
+        async def _paths(
+            _client: Any, _cluster_id: str, page: list[dict[str, Any]], **_kw: Any
+        ) -> list[dict[str, Any]]:
+            return [dict(r, locations=["usr/bin/a"]) for r in page]
+
         monkeypatch.setattr(AsOfTQuery, "_rebuild", _fake)
         monkeypatch.setattr(AsOfTQuery, "_read_present", _fake)
+        monkeypatch.setattr(as_of_t, "page_paths", _paths)
 
 
 @pytest.fixture
@@ -1813,7 +1836,8 @@ def guard(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def _screen(t: datetime) -> list[Any]:
-    """The three reads that the Findings screen sends at one T, each as a call to make."""
+    """The three reads that the Findings screen sends at one T, each as a call to make. The
+    Paths column shows by default, so the page asks for the paths (`FindingsView.vue`)."""
     base: dict[str, Any] = {"cluster_id": "c", "t": t}
     f = SearchFilters()
     return [
@@ -1824,6 +1848,7 @@ def _screen(t: datetime) -> list[Any]:
             order="desc",
             size=2,
             cursor=None,
+            locations=True,
             **base,
         ),
         lambda: READER.findings_facets(cast(Any, None), filters=f, fields=["severity"], **base),
