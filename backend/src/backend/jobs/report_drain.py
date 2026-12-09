@@ -22,6 +22,7 @@ import asyncio
 import json
 import socket
 import sys
+import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -195,6 +196,12 @@ async def run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str = "")
 
 async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> bool:
     settings = get_settings()
+    started = time.perf_counter()
+
+    def total_ms() -> float:
+        # the time of the whole export; a past-time read logs the time of each of its steps
+        return round((time.perf_counter() - started) * 1000, 1)
+
     doc = job.doc
     boundlog = log.bind(report_id=job.report_id, kind=doc.get("kind"))
 
@@ -297,7 +304,9 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
         await finalize(
             client, job.report_id, job.attempt_id, status=FAILED, error=str(exc), prefix=prefix
         )
-        boundlog.warning("report drain: result over the byte ceiling", error=str(exc))
+        boundlog.warning(
+            "report drain: result over the byte ceiling", error=str(exc), total_ms=total_ms()
+        )
         return False
     except FencedOut:
         boundlog.warning("report drain: lease lost mid-stream — standing down, chunks orphaned")
@@ -311,7 +320,7 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
             error=f"{type(exc).__name__}: {exc}",
             prefix=prefix,
         )
-        boundlog.error("report drain: job failed", error=str(exc))
+        boundlog.error("report drain: job failed", error=str(exc), total_ms=total_ms())
         return False
 
     expires_at = (
@@ -331,7 +340,9 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
         boundlog.warning("report drain: publish fenced out — a reclaimer won, no bell")
         return False
     await _ring_bell(client, job, prefix=prefix)
-    boundlog.info("report drain: published", bytes=total_bytes, chunks=chunk_count)
+    boundlog.info(
+        "report drain: published", bytes=total_bytes, chunks=chunk_count, total_ms=total_ms()
+    )
     return True
 
 

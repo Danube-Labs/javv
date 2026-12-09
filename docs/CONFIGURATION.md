@@ -106,6 +106,14 @@ Each field that ends in `_ms` is the time of one step, in milliseconds. A step t
 
 An export at a past time writes these lines with the read `findings_snapshot` and the `report_id` of the export.
 
+#### The end line of an export
+
+The report drain writes one line when an export ends. Each line gives `report_id`, `kind` and `total_ms`, the time of the whole export in milliseconds.
+
+- `report drain: published` at `info` also gives `bytes` and `chunks`.
+- `report drain: result over the byte ceiling` at `warning` also gives `error` ([`JAVV_EXPORT_MAX_BYTES`](#triage-search-and-exports)).
+- `report drain: job failed` at `error` also gives `error`.
+
 ### Connection to OpenSearch
 
 | Setting | Default | What it does |

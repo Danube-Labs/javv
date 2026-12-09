@@ -322,6 +322,38 @@ async def test_as_of_t_export_with_an_unanswerable_filter_fails_loud(client) -> 
     assert doc["status"] == FAILED and "kev" in doc["error"]
 
 
+async def test_the_end_line_of_an_export_gives_its_time(client, monkeypatch) -> None:
+    """The logging rule: a slow job writes one line with the time of its work when it ends
+    (issue 1318, slice 6). Each end line of an export gives `total_ms`: published, failed, and
+    over the byte ceiling."""
+    import structlog
+
+    import backend.jobs.report_drain as report_drain
+    from backend.core.settings import get_settings
+
+    capture = structlog.testing.LogCapture()
+    monkeypatch.setattr(report_drain, "log", structlog.wrap_logger(None, processors=[capture]))
+    cluster_id = f"c-draintime-{uuid.uuid4().hex[:8]}"
+    await _seed_findings(client, cluster_id, 5)
+    past = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+    kev = {**ExportParams().model_dump(), "kev": True}
+    settings = get_settings()
+    for want, enqueue, ceiling in (
+        ("report drain: published", {}, settings.export_max_bytes),
+        ("report drain: job failed", {"as_of_t": past, "params": kev}, settings.export_max_bytes),
+        ("report drain: result over the byte ceiling", {}, 64),
+    ):
+        monkeypatch.setattr(settings, "export_max_bytes", ceiling)
+        report_id = await _enqueue(client, cluster_id, **enqueue)
+        job = await claim_next(client, worker="w-drain", report_id=report_id)
+        assert job is not None
+        capture.entries.clear()
+        await run_job(client, job)
+        (line,) = [e for e in capture.entries if e["event"] == want]
+        assert line["report_id"] == report_id
+        assert line["total_ms"] >= 0, want
+
+
 async def test_fenced_drain_publishes_nothing_and_rings_nothing(client) -> None:
     """A reclaimed job's original worker finishes its stream — but its publish is rejected and
     no bell rings (the M7-r2 rule carried through the whole pipeline)."""
