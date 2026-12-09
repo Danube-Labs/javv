@@ -582,6 +582,26 @@ class AsOfTQuery:
         """The rows of one page with their paths (`page_paths`)."""
         return await page_paths(client, cluster_id, page, prefix=prefix)
 
+    async def _with_paths(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        rows: list[dict[str, Any]],
+        filters: SearchFilters,
+        *,
+        locations: bool,
+        steps: _Steps,
+        prefix: str,
+    ) -> list[dict[str, Any]]:
+        """The rows with their paths, when the read asks for them: a page that shows the Paths
+        column, or an export. The shared present rows hold no paths, so the read takes the paths
+        of its own rows in the step `paths`. The rebuild of the gone rows holds them already. A
+        read with no rows has no step `paths`."""
+        if not (locations and filters.present and rows):
+            return rows
+        with steps.step("paths"):
+            return await self._page_paths(client, cluster_id, rows, prefix=prefix)
+
     async def _rows(
         self,
         client: AsyncOpenSearch,
@@ -833,15 +853,15 @@ class AsOfTQuery:
         order: str,
         prefix: str = "",
         locations: bool = False,
-        steps: _Steps | None = None,
     ) -> list[dict[str, Any]]:
         """Every filtered row at T in walk order, from ONE reconstruction — the export
         path's source (audit F-09: paging findings_page re-reconstructed the whole cluster
-        per page; a sweep holds the same list one page already materialized, once). Only the
-        page read passes `steps` (a private type): its own, so that one read writes one line.
-        The exports read the rebuild until slice 6 of issue 1318. The page reads the present
-        rows of the latest runs (`present_rows`), without their paths."""
-        return await self._sorted(
+        per page; a sweep holds the same list one page already materialized, once). The present
+        rows come from the latest runs, without their paths, and the read then reads the paths of
+        the filtered rows in batches (issue 1318, slice 6). A read of the gone rows rebuilds the
+        history, with the paths (ruling Q5)."""
+        steps = _Steps("findings_snapshot", cluster_id, t)
+        rows = await self._sorted(
             client,
             cluster_id=cluster_id,
             t=t,
@@ -851,8 +871,12 @@ class AsOfTQuery:
             prefix=prefix,
             locations=locations,
             steps=steps,
-            present_rows=False,
         )
+        rows = await self._with_paths(
+            client, cluster_id, rows, filters, locations=locations, steps=steps, prefix=prefix
+        )
+        steps.done()
+        return rows
 
     async def _sorted(
         self,
@@ -865,8 +889,7 @@ class AsOfTQuery:
         order: str,
         prefix: str,
         locations: bool,
-        steps: _Steps | None,
-        present_rows: bool,
+        steps: _Steps,
     ) -> list[dict[str, Any]]:
         # re-validate EVERYTHING before reconstructing — a bad input must cost a 422, not a
         # cluster-wide reconstruction (and never reach an evaluation, per the seam contract)
@@ -875,17 +898,9 @@ class AsOfTQuery:
         if order not in ("asc", "desc"):
             raise ValueError("order must be asc or desc")
         self._apply_filters([], filters)  # filter re-validation, before any work
-        own = steps is None
-        if steps is None:
-            steps = _Steps("findings_snapshot", cluster_id, t)
-        if present_rows:
-            reconstructed = await self._rows(
-                client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
-            )
-        else:
-            reconstructed = await self._reconstruct(
-                client, cluster_id, t, steps=steps, prefix=prefix, locations=locations
-            )
+        reconstructed = await self._rows(
+            client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
+        )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
             desc = order == "desc"
@@ -896,8 +911,6 @@ class AsOfTQuery:
 
             rows.sort(key=lambda r: r["finding_key"])
             rows.sort(key=_key, reverse=desc)
-        if own:
-            steps.done()
         return rows
 
     async def findings_page(
@@ -927,7 +940,6 @@ class AsOfTQuery:
             steps=steps,
             prefix=prefix,
             locations=locations,
-            present_rows=True,
         )
         with steps.step("filter"):
             if cursor is not None:
@@ -947,9 +959,9 @@ class AsOfTQuery:
                 if len(rows_after) > size
                 else None
             )
-        if locations and filters.present:  # the shared present rows hold no paths
-            with steps.step("paths"):
-                page = await self._page_paths(client, cluster_id, page, prefix=prefix)
+        page = await self._with_paths(
+            client, cluster_id, page, filters, locations=locations, steps=steps, prefix=prefix
+        )
         steps.done()
         return {
             "data": page,

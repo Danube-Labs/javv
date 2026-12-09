@@ -530,3 +530,85 @@ size 500) at each time (run `20261209T104129Z`):
 - The peak memory of a read was 121 to 341 MiB on A (median 264), and 120 to 356 MiB on B (median
   279).
 - The run started at 10:41Z and ended at 13:12Z.
+
+## The exports at a past time on the present rows (issue 1318, slice 6, 2026-12-09)
+
+Setup: the dev store (OpenSearch on `:9200`). Backend A on `:8011` and its drain run `main`
+(`252ee91e`). Backend B on `:8012` and its drain run the branch (`be860897`). The two have
+`JAVV_SCHEDULER_ENABLED=false`. The rig ran with `--only-exports` (Q17 A): the 5 export cases at
+each core time and each full time of the four clusters (run `20261209T142952Z`).
+
+| Run | Cases | Result |
+|---|---|---|
+| A against B, exports only | 2,220 | 2,220 equal, 0 failed, 0 cut off, the store did not change |
+
+The rig ran the export cases of the 12 full times two times. A full time is also a core time, and
+the rig did not record the cases of a run in progress. These 60 cases were equal too. The rig now
+records each case that it ran, so the next run runs each case once.
+
+The time of a case includes the start of `uv` and Python. The `past-time read` line of each drain
+gives the time of the read itself:
+
+| Export | Read A, median ms | Read B, median ms | `paths_ms` of B, median | Case A / B, median ms |
+|---|---|---|---|---|
+| CSV, all rows | 1,850 | 2,132 | 592 | 2,863 / 3,230 |
+| OpenVEX, Trivy | 1,844 | 1,902 | 424 | 2,636 / 2,813 |
+| OpenVEX, Grype | 1,838 | 1,650 | 208 | 2,499 / 2,319 |
+
+- Over all 2,220 reads, the median of the read went from 1,843 to 1,713 ms. `history_ms` went
+  from 1,322 to 651 ms. The new steps `first_seen_ms` (315 ms) and `paths_ms` (229 ms, at most
+  2,459 ms) use most of that.
+- A CSV export holds each row of the cluster. Its paths read takes the rows in batches of 1,024
+  findings, and it costs more than the read saves on the history. So the CSV export is slower on B.
+- The peak memory of the drain was 126 to 298 MiB on A (median 220) and 126 to 309 MiB on B
+  (median 230).
+- A sent 544,997 queries to OpenSearch, and B sent 179,918.
+- Between 16:00 and 17:20 UTC, a scratch app took screenshots on the dev backend `:8000` for issue
+  1347. These cases can be a little slower on the two sides.
+
+The operator chose a probe of a cheaper paths read before the PR: one pass over the rows of the
+latest runs, by commit key.
+
+### The probe, the review and the second export run (2026-12-09)
+
+The probe ran on the dev store. It compared the batched paths read (A) with one pass over the
+rows of the latest runs, by commit key (B). The answers were equal. On the only cluster with paths, B gave
+no gain: 830 against 819 ms at the median of 9 rounds. The operator kept the code.
+
+The review of the slice found the real cause in the logs of the drains. The paths read asked the
+store for each row, also for the rows that cannot have paths. Three of the four clusters have no
+row with paths. A row with `locations_total` 0 has `[]` in the store, and a row of a scan that did
+not report paths has null. The read now asks only for the rows with paths. The paths of all
+present rows then took this time at the median of 9 rounds:
+
+| Cluster | Rows with paths | Before, ms | After, ms | Answers |
+|---|---|---|---|---|
+| `02600464` | 12,613 of 45,860 | 781 | 281 | equal |
+| `fcbcbe84` | 0 of 41,588 | 1,069 | 68 | equal |
+| `066e41e6` | 0 of 19,804 | 454 | 31 | equal |
+| `20c92e68` | 0 of 21,506 | 322 | 33 | equal |
+
+The second run used the same setup, with B at `2f8cbd5c` (run `20261209T191759Z`):
+
+| Run | Cases | Result |
+|---|---|---|
+| A against B, exports only | 2,160 | 2,160 equal, 0 failed, 0 cut off, the store did not change |
+
+The rig ran each case one time, so the run has 60 cases fewer than the first run.
+
+| Export | Read A, median ms | Read B, median ms | `paths_ms` of B, median | Case A / B, median ms |
+|---|---|---|---|---|
+| CSV, all rows | 1,762 | 1,479 | 37 | 2,751 / 2,539 |
+| OpenVEX, Trivy | 1,753 | 1,453 | 21 | 2,519 / 2,310 |
+| OpenVEX, Grype | 1,731 | 1,420 | 10 | 2,370 / 2,066 |
+| CycloneDX, Trivy | 1,752 | 1,448 | 21 | 2,485 / 2,247 |
+| CycloneDX, Grype | 1,732 | 1,425 | 9 | 2,348 / 2,063 |
+
+- Over all 2,160 reads, the median of the read went from 1,748 to 1,434 ms. `history_ms` went
+  from 1,246 to 625 ms, and `first_seen_ms` was 304 ms.
+- `paths_ms` was 12 ms at the median and 305 ms at most. In the first run, it was 229 ms at the
+  median and 2,459 ms at most.
+- The end line of the drain of B gave `total_ms` 1,592 ms at the median.
+- The peak memory of the drain was 126 to 298 MiB on A (median 220) and 126 to 309 MiB on B
+  (median 232).
+- A sent 530,474 queries to OpenSearch, and B sent 113,525.

@@ -89,6 +89,14 @@ class RebuildReader(AsOfTQuery):
     ) -> list[dict[str, Any]]:
         return page
 
+    async def findings_snapshot(
+        self, client: AsyncOpenSearch, *, locations: bool = False, **kw: Any
+    ) -> list[dict[str, Any]]:
+        rows = await super().findings_snapshot(client, locations=locations, **kw)
+        # the rebuild above always holds the paths; the rebuild before slice 3 read them only on
+        # request, so a snapshot without them gave null
+        return rows if locations else [dict(r, locations=None) for r in rows]
+
 
 # --- the seeds ----------------------------------------------------------------------------
 
@@ -366,6 +374,50 @@ async def _seed_two_scanners(client: AsyncOpenSearch, prefix: str) -> list[Fact]
     ]
 
 
+def _with_paths(of: Callable[[int], list[str]]) -> list[dict[str, Any]]:
+    return [dict(f, locations=of(i)) for i, f in enumerate(GOLDEN["findings"])]
+
+
+async def _seed_paths(client: AsyncOpenSearch, prefix: str) -> list[Fact]:
+    """Paths that change from scan to scan, on two images: paths, no path (`[]`), and a scan
+    that does not report paths (schema 4, null). A paths read that takes the paths of another
+    run, of one batch only, or of no row, gives other export rows (issue 1318, review of
+    slice 6)."""
+    old, new = ["usr/bin/old"], ["usr/bin/new", "usr/lib/new.so"]
+    one = await _ingest(
+        client, prefix, _scan(None, 1, schema_version=5, findings=_with_paths(lambda i: old))
+    )
+    first = await _mark()
+    second_image = _scan(
+        None,
+        2,
+        schema_version=5,
+        image_digest=DIGEST_2,
+        image_ref="app:2.0",
+        findings=_with_paths(lambda i: [f"opt/app/{i}"] if i < 10 else []),
+    )
+    two = await _ingest(client, prefix, second_image)
+    second = await _mark()
+    await _ingest(
+        client, prefix, _scan(24, 3, schema_version=5, findings=_with_paths(lambda i: new))
+    )
+    third = await _mark()
+    await _ingest(client, prefix, _scan(22, 4))  # schema 4: the scan does not report paths
+    fourth = await _mark()
+    return [
+        Fact(first, 29),
+        Fact(first, old, one[0], "locations"),
+        Fact(second, 58),
+        Fact(second, ["opt/app/0"], two[0], "locations"),
+        Fact(second, [], two[12], "locations"),  # the scan sent no path for it
+        Fact(third, 53),
+        Fact(third, new, one[0], "locations"),  # the paths of the latest run, not of the first
+        Fact(fourth, 51),
+        Fact(fourth, None, one[0], "locations"),
+        Fact(fourth, ["opt/app/0"], two[0], "locations"),
+    ]
+
+
 SEEDS: dict[str, Callable[[AsyncOpenSearch, str], Awaitable[list[Fact]]]] = {
     "i11": _seed_i11,
     "rollover_retry": _seed_rollover_retry,
@@ -374,6 +426,7 @@ SEEDS: dict[str, Callable[[AsyncOpenSearch, str], Awaitable[list[Fact]]]] = {
     "humans_over_time": _seed_humans_over_time,
     "retention_drop": _seed_retention_drop,
     "two_scanners": _seed_two_scanners,
+    "paths": _seed_paths,
 }
 
 
@@ -497,7 +550,7 @@ def _page(filters: SearchFilters) -> Read:
     return run
 
 
-def _snapshot(sort: str, order: str) -> Read:
+def _snapshot(sort: str, order: str, *, locations: bool = False) -> Read:
     async def run(client: AsyncOpenSearch, reader: AsOfTQuery, t: datetime, prefix: str) -> Any:
         return await reader.findings_snapshot(
             client,
@@ -507,6 +560,7 @@ def _snapshot(sort: str, order: str) -> Read:
             sort=sort,
             order=order,
             prefix=prefix,
+            locations=locations,
         )
 
     return run
@@ -596,6 +650,8 @@ def core_cases(t: datetime) -> list[Case]:
         Case(t, "top images", _top_images(now)),
         Case(t, "new findings", _new_findings(now)),
         Case(t, "findings trend", _findings_trend),
+        # the rows of a background export, with the paths of each row (issue 1318, slice 6)
+        Case(t, "export rows", _snapshot("severity_rank", "desc", locations=True)),
     ]
 
 
@@ -644,6 +700,7 @@ NO_VALUE: dict[str, set[str]] = {
         "before_kev",
         "retention_drop",
         "two_scanners",
+        "paths",
     )
 }
 # the row field that gives the value of a filter, where the names differ
@@ -801,29 +858,37 @@ def test_the_filter_list_names_each_search_filter() -> None:
 
 @requires_opensearch
 @pytest.mark.parametrize("seed", list(SEEDS))
-async def test_the_rebuild_answers_the_edge_case_of_each_seed(
+async def test_each_reader_answers_the_edge_case_of_each_seed(
     real_os: tuple[AsyncOpenSearch, str], seed: str
 ) -> None:
-    # the reference must be right on each edge case, or a candidate that agrees with it is too
+    # the reference must be right on each edge case, or a candidate that agrees with it is too.
+    # The candidate gets the same facts, so the two do not agree on a wrong answer
     client, prefix = real_os
     facts = await SEEDS[seed](client, prefix)
     await _refresh(client, prefix)
-    reference = AsOfTQuery()
-    for fact in facts:
-        listed = await reference.findings_snapshot(
-            client,
-            cluster_id=CLUSTER,
-            t=fact.t,
-            filters=SearchFilters(),
-            sort="severity_rank",
-            order="desc",
-            prefix=prefix,
-        )
-        rows = {r["finding_key"]: r for r in listed}
-        # a reader that gives a finding twice (a retry across a rollover) fails here
-        assert len(rows) == len(listed), f"{seed} at {fact.t.isoformat()}: a finding twice"
-        got = len(listed) if fact.finding_key is None else rows[fact.finding_key][fact.field or ""]
-        assert got == fact.want, f"{seed} at {fact.t.isoformat()}: {fact}, got {got!r}"
+    for reader in (RebuildReader(), AsOfTQuery()):
+        name = type(reader).__name__
+        for fact in facts:
+            listed = await reader.findings_snapshot(
+                client,
+                cluster_id=CLUSTER,
+                t=fact.t,
+                filters=SearchFilters(),
+                sort="severity_rank",
+                order="desc",
+                prefix=prefix,
+                locations=True,
+            )
+            rows = {r["finding_key"]: r for r in listed}
+            at = f"{seed} at {fact.t.isoformat()}, {name}"
+            # a reader that gives a finding twice (a retry across a rollover) fails here
+            assert len(rows) == len(listed), f"{at}: a finding twice"
+            got = (
+                len(listed)
+                if fact.finding_key is None
+                else rows[fact.finding_key][fact.field or ""]
+            )
+            assert got == fact.want, f"{at}: {fact}, got {got!r}"
 
 
 @requires_opensearch
@@ -877,6 +942,15 @@ class _NoExcludeTag(AsOfTQuery):
         return AsOfTQuery._apply_filters(rows, dataclasses.replace(f, exclude_tag=None))
 
 
+class _NoPaths(AsOfTQuery):
+    """A planted error in the paths read only: no row of a present read gets its paths."""
+
+    async def _page_paths(
+        self, client: AsyncOpenSearch, cluster_id: str, page: list[dict[str, Any]], *, prefix: str
+    ) -> list[dict[str, Any]]:
+        return [dict(r, locations=None) for r in page]
+
+
 @requires_opensearch
 async def test_the_compare_finds_a_planted_error_at_a_scan_time_only(
     real_os: tuple[AsyncOpenSearch, str],
@@ -928,6 +1002,29 @@ async def test_the_compare_finds_a_planted_error_in_the_present_rows(
     reads = {d.read for d in diffs}
     # the reads of the gone rows keep the rebuild, so they show no error
     assert not reads & {"page walk gone", "findings trend"}, _report(diffs)
-    present = {"facets", "page walk severity_rank desc", "groups image_repo", "top images"}
+    present = {
+        "facets",
+        "page walk severity_rank desc",
+        "groups image_repo",
+        "top images",
+        "export rows",
+    }
     assert present | {"new findings"} <= reads, _report(diffs)
     assert {d.t.isoformat() for d in diffs} == scans
+
+
+@requires_opensearch
+async def test_the_compare_finds_a_planted_error_in_the_paths(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    client, prefix = real_os
+    await _seed_paths(client, prefix)
+    await _refresh(client, prefix)
+    events, _ = await _event_times(client, prefix)
+    cases = [c for t in _grid(events) for c in core_cases(t)]
+
+    diffs = await compare(RebuildReader(), _NoPaths(), client, prefix, cases)
+
+    assert diffs, "the compare found no difference for a planted error"
+    # only the export reads the paths of present rows among the core cases
+    assert {d.read for d in diffs} == {"export rows"}, _report(diffs)

@@ -11,7 +11,8 @@ hand: `uv run python -m backend.jobs.report_drain`. Each cycle drains due jobs o
 
 Failures finalize `failed` with the reason — over the byte ceiling, an unknown format, or a
 filter history cannot answer. An `as_of_t` export is UNPARKED (M8b slice 4, #34): the drain
-reconstructs the rows at T through the AsOfTReader (paged, throttled like any export) and
+reads the rows at T through the AsOfTReader (throttled like any export): the present rows of the
+latest runs and their paths, or the rebuild for the gone rows (issue 1318, slice 6). It
 serializes them through the same CSV/VEX pipeline — results labelled as-scanned by construction
 (occurrence-era fields; `kev` and `epss` are null at a past T, and the image names come from the
 scan records, issue 1294).
@@ -21,6 +22,7 @@ import asyncio
 import json
 import socket
 import sys
+import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -94,12 +96,12 @@ async def _throttled(pieces: AsyncIterator[str], sleep_ms: int) -> AsyncIterator
 async def _rows_at(
     client: AsyncOpenSearch, *, cluster_id: str, t: datetime, filters: SearchFilters, prefix: str
 ) -> AsyncIterator[dict[str, Any]]:
-    """The as-of-T export sweep: reconstructed rows via the reader's stateless pages — the
-    reader re-validates the filters (a `kev` filter at past T raises → the job fails loud)."""
+    """The as-of-T export sweep: the rows at T from the reader — the reader re-validates the
+    filters (a `kev` filter at past T raises → the job fails loud)."""
     from backend.query.as_of_t import AsOfTQuery
 
     reader = AsOfTQuery()  # the drain is its own process — no app lifespan/registry here
-    # ONE reconstruction for the whole sweep (F-09) — paging findings_page rebuilt and
+    # ONE read of the rows for the whole sweep (F-09) — paging findings_page rebuilt and
     # re-sorted the entire cluster per 500 rows; the snapshot is the same list, held once
     rows = await reader.findings_snapshot(
         client,
@@ -194,6 +196,12 @@ async def run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str = "")
 
 async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> bool:
     settings = get_settings()
+    started = time.perf_counter()
+
+    def total_ms() -> float:
+        # the time of the whole export; a past-time read logs the time of each of its steps
+        return round((time.perf_counter() - started) * 1000, 1)
+
     doc = job.doc
     boundlog = log.bind(report_id=job.report_id, kind=doc.get("kind"))
 
@@ -277,6 +285,7 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
             error=f"unknown export format {fmt!r}",
             prefix=prefix,
         )
+        boundlog.error("report drain: unknown export format", format=fmt, total_ms=total_ms())
         return False
 
     async def _on_flush() -> bool:
@@ -296,10 +305,15 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
         await finalize(
             client, job.report_id, job.attempt_id, status=FAILED, error=str(exc), prefix=prefix
         )
-        boundlog.warning("report drain: result over the byte ceiling", error=str(exc))
+        boundlog.warning(
+            "report drain: result over the byte ceiling", error=str(exc), total_ms=total_ms()
+        )
         return False
     except FencedOut:
-        boundlog.warning("report drain: lease lost mid-stream — standing down, chunks orphaned")
+        boundlog.warning(
+            "report drain: lease lost mid-stream — standing down, chunks orphaned",
+            total_ms=total_ms(),
+        )
         return False  # the reclaimer owns the job; do NOT finalize
     except Exception as exc:  # a failed job must land as failed, not vanish as pending forever
         await finalize(
@@ -310,7 +324,7 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
             error=f"{type(exc).__name__}: {exc}",
             prefix=prefix,
         )
-        boundlog.error("report drain: job failed", error=str(exc))
+        boundlog.error("report drain: job failed", error=str(exc), total_ms=total_ms())
         return False
 
     expires_at = (
@@ -327,10 +341,14 @@ async def _run_job(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str) -> 
         prefix=prefix,
     )
     if not published:
-        boundlog.warning("report drain: publish fenced out — a reclaimer won, no bell")
+        boundlog.warning(
+            "report drain: publish fenced out — a reclaimer won, no bell", total_ms=total_ms()
+        )
         return False
     await _ring_bell(client, job, prefix=prefix)
-    boundlog.info("report drain: published", bytes=total_bytes, chunks=chunk_count)
+    boundlog.info(
+        "report drain: published", bytes=total_bytes, chunks=chunk_count, total_ms=total_ms()
+    )
     return True
 
 

@@ -99,10 +99,23 @@ Each field that ends in `_ms` is the time of one step, in milliseconds. A step t
 | `build_ms` | The step of the rows |
 | `sla_ms` | The step of the SLA deadlines |
 | `filter_ms` | The step of the filters, the counts and the page |
-| `paths_ms` | Only for a page of present rows that shows the paths: the step of the paths of the rows of the page |
+| `paths_ms` | The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read of present rows asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time. |
 | `shared` | `true` when the read used the rows of another read with the same inputs |
 | `wait_ms` | Only for a read that read its own rows: the time that the read waited for a free place (`JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`) |
 | `rss_start_mib`, `rss_end_mib` | The memory of the whole backend process at the start and at the end of the read, in MiB. Other reads use the same process, so these values are not the memory of one read. |
+
+An export at a past time writes these lines with the read `findings_snapshot` and the `report_id` of the export. An export of present rows reads the present rows. An export of gone rows rebuilds the history, as the findings trend does, and has no step `paths`.
+
+#### The end line of an export
+
+The report drain writes one line when an export ends. Each line gives `report_id`, `kind` and `total_ms`, the time of the whole export in milliseconds.
+
+- `report drain: published` at `info` also gives `bytes` and `chunks`.
+- `report drain: result over the byte ceiling` at `warning` also gives `error` ([`JAVV_EXPORT_MAX_BYTES`](#triage-search-and-exports)).
+- `report drain: job failed` at `error` also gives `error`.
+- `report drain: unknown export format` at `error` also gives `format`.
+- A line that starts with `report drain: lease lost mid-stream`, at `warning`. Another drain took the job, and that drain finishes it.
+- A line that starts with `report drain: publish fenced out`, at `warning`. Another drain took the job before the publish.
 
 ### Connection to OpenSearch
 
