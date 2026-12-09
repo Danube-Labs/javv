@@ -301,20 +301,32 @@ async def test_the_past_read_asks_the_store_for_the_paths_only_on_request(
         bodies.clear()
         return found
 
-    # the rebuild: the snapshot of the exports (slice 6 moves it)
+    # the rebuild: a snapshot of the gone rows (ruling Q5)
     snapshot: dict[str, Any] = {
         "cluster_id": CLUSTER,
         "t": t,
-        "filters": SearchFilters(present=True),
         "sort": "severity_rank",
         "order": "desc",
         "prefix": prefix,
     }
-    plain = await READER.findings_snapshot(client, **snapshot)
+    gone = SearchFilters(present=False)
+    await READER.findings_snapshot(client, filters=gone, **snapshot)
     assert all(h.get("_source") == {"excludes": ["locations"]} for h in last_rows())
-    assert all(d["locations_total"] == 1 and d["locations"] is None for d in plain)
-    full = await READER.findings_snapshot(client, locations=True, **snapshot)
+    await READER.findings_snapshot(client, filters=gone, locations=True, **snapshot)
     assert all("_source" not in h for h in last_rows())
+
+    # the snapshot of an export reads the present rows without the paths, then the paths of
+    # its rows (issue 1318, slice 6)
+    present = SearchFilters(present=True)
+    plain = await READER.findings_snapshot(client, filters=present, **snapshot)
+    assert all(b.get("_source") == {"excludes": ["locations"]} for b in present_rows(keep=True))
+    assert not paths_reads()
+    assert all(d["locations_total"] == 1 and d["locations"] is None for d in plain)
+    full = await READER.findings_snapshot(client, filters=present, locations=True, **snapshot)
+    assert all(b.get("_source") == {"excludes": ["locations"]} for b in present_rows(keep=True))
+    [paths] = paths_reads()
+    keys = next(f["terms"]["finding_key"] for f in paths["query"]["bool"]["filter"] if "terms" in f)
+    assert sorted(keys) == sorted(d["finding_key"] for d in full)
     assert all(d["locations"] == ["usr/bin/a"] for d in full)
 
     # the page reads the present rows of the latest runs (issue 1318, slice 4)
@@ -659,20 +671,20 @@ async def test_snapshot_matches_the_page_walk_from_one_reconstruction(
     real_os: tuple[AsyncOpenSearch, str], monkeypatch
 ) -> None:
     """The export path's source (audit F-09): `findings_snapshot` returns the page walk's
-    exact row order — but reconstructs the cluster ONCE, where the old per-page drain paid
-    a full reconstruction per 500 rows."""
+    exact row order — but reads the rows of the cluster ONCE, where the old per-page drain paid
+    a full reconstruction per 500 rows. The rows are the present rows (issue 1318, slice 6)."""
     client, prefix = real_os
     seeded = await _seed(client, prefix)
 
     calls = 0
-    real_reconstruct = AsOfTQuery._reconstruct
+    real_present = AsOfTQuery._present
 
     async def _counted(self, *a, **kw):
         nonlocal calls
         calls += 1
-        return await real_reconstruct(self, *a, **kw)
+        return await real_present(self, *a, **kw)
 
-    monkeypatch.setattr(AsOfTQuery, "_reconstruct", _counted)
+    monkeypatch.setattr(AsOfTQuery, "_present", _counted)
 
     snapshot = await READER.findings_snapshot(
         client,
@@ -683,7 +695,7 @@ async def test_snapshot_matches_the_page_walk_from_one_reconstruction(
         order="desc",
         prefix=prefix,
     )
-    assert calls == 1  # one reconstruction for the whole sweep
+    assert calls == 1  # one read of the rows for the whole sweep
 
     walked: list[str] = []
     cursor = None
@@ -1475,10 +1487,10 @@ _HISTORY_STEPS = {"runs_ms", "history_ms", "filter_ms"}
 # the facets of present rows read the rows of the latest runs, and the first seen time of each
 # CVE in each image (issue 1318, slice 3)
 _PRESENT_STEPS = _REBUILD_STEPS | {"first_seen_ms"}
-# the reads of present rows that read the rows of the latest runs (issue 1318, slices 3 to 5);
-# the snapshot of the exports keeps the rebuild until slice 6
+# the reads of present rows that read the rows of the latest runs (issue 1318, slices 3 to 6)
 _PRESENT_READS = {
     "findings_page",
+    "findings_snapshot",
     "findings_facets",
     "findings_groups",
     "findings_top_images",
@@ -1943,7 +1955,7 @@ async def test_the_reads_do_not_change_the_shared_rows(
             cast(Any, None), filters=f, by="cve_id", size=2, cursor=None, **base
         ),
     )
-    assert rebuild.calls == 2  # the rebuild, and the present rows of the facets
+    assert rebuild.calls == 1  # one read of the present rows, the snapshot too (slice 6)
     assert rebuild.rows == before
 
 

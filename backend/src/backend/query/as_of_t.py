@@ -837,11 +837,15 @@ class AsOfTQuery:
     ) -> list[dict[str, Any]]:
         """Every filtered row at T in walk order, from ONE reconstruction — the export
         path's source (audit F-09: paging findings_page re-reconstructed the whole cluster
-        per page; a sweep holds the same list one page already materialized, once). Only the
-        page read passes `steps` (a private type): its own, so that one read writes one line.
-        The exports read the rebuild until slice 6 of issue 1318. The page reads the present
-        rows of the latest runs (`present_rows`), without their paths."""
-        return await self._sorted(
+        per page; a sweep holds the same list one page already materialized, once). A caller can
+        pass `steps` (a private type); otherwise the read writes its own line. The present rows
+        come from the latest runs, without their paths, and the read then reads the paths of the
+        filtered rows in batches (issue 1318, slice 6). A read of the gone rows rebuilds the
+        history, with the paths (ruling Q5)."""
+        own = steps is None
+        if steps is None:
+            steps = _Steps("findings_snapshot", cluster_id, t)
+        rows = await self._sorted(
             client,
             cluster_id=cluster_id,
             t=t,
@@ -851,8 +855,13 @@ class AsOfTQuery:
             prefix=prefix,
             locations=locations,
             steps=steps,
-            present_rows=False,
         )
+        if locations and filters.present:  # the shared present rows hold no paths
+            with steps.step("paths"):
+                rows = await self._page_paths(client, cluster_id, rows, prefix=prefix)
+        if own:
+            steps.done()
+        return rows
 
     async def _sorted(
         self,
@@ -865,8 +874,7 @@ class AsOfTQuery:
         order: str,
         prefix: str,
         locations: bool,
-        steps: _Steps | None,
-        present_rows: bool,
+        steps: _Steps,
     ) -> list[dict[str, Any]]:
         # re-validate EVERYTHING before reconstructing — a bad input must cost a 422, not a
         # cluster-wide reconstruction (and never reach an evaluation, per the seam contract)
@@ -875,17 +883,9 @@ class AsOfTQuery:
         if order not in ("asc", "desc"):
             raise ValueError("order must be asc or desc")
         self._apply_filters([], filters)  # filter re-validation, before any work
-        own = steps is None
-        if steps is None:
-            steps = _Steps("findings_snapshot", cluster_id, t)
-        if present_rows:
-            reconstructed = await self._rows(
-                client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
-            )
-        else:
-            reconstructed = await self._reconstruct(
-                client, cluster_id, t, steps=steps, prefix=prefix, locations=locations
-            )
+        reconstructed = await self._rows(
+            client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
+        )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
             desc = order == "desc"
@@ -896,8 +896,6 @@ class AsOfTQuery:
 
             rows.sort(key=lambda r: r["finding_key"])
             rows.sort(key=_key, reverse=desc)
-        if own:
-            steps.done()
         return rows
 
     async def findings_page(
@@ -927,7 +925,6 @@ class AsOfTQuery:
             steps=steps,
             prefix=prefix,
             locations=locations,
-            present_rows=True,
         )
         with steps.step("filter"):
             if cursor is not None:

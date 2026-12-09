@@ -215,7 +215,8 @@ async def test_as_of_t_export_reconstructs_history(client) -> None:
 
 async def test_the_step_line_of_a_past_time_export_names_its_report(client, monkeypatch) -> None:
     """Issue 1318: the reader writes `past-time read` through its own logger. The drain binds the
-    report, so the line names it, and the binding ends with the job."""
+    report, so the line names it, and the binding ends with the job. An export reads the present
+    rows of the latest runs and then the paths of its rows: no rebuild (issue 1318, slice 6)."""
     import json as _json
     from pathlib import Path
 
@@ -246,6 +247,8 @@ async def test_the_step_line_of_a_past_time_export_names_its_report(client, monk
     assert await run_job(client, job) is True
     (line,) = [e for e in capture.entries if e["event"] == "past-time read"]
     assert (line["read"], line["report_id"]) == ("findings_snapshot", report_id)
+    assert {"first_seen_ms", "paths_ms"} <= set(line), line
+    assert line["rows"] == len(golden["findings"])  # the present rows, not the history
     assert "report_id" not in structlog.contextvars.get_contextvars()
 
 

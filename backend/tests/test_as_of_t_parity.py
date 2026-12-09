@@ -497,7 +497,7 @@ def _page(filters: SearchFilters) -> Read:
     return run
 
 
-def _snapshot(sort: str, order: str) -> Read:
+def _snapshot(sort: str, order: str, *, locations: bool = False) -> Read:
     async def run(client: AsyncOpenSearch, reader: AsOfTQuery, t: datetime, prefix: str) -> Any:
         return await reader.findings_snapshot(
             client,
@@ -507,6 +507,7 @@ def _snapshot(sort: str, order: str) -> Read:
             sort=sort,
             order=order,
             prefix=prefix,
+            locations=locations,
         )
 
     return run
@@ -596,6 +597,8 @@ def core_cases(t: datetime) -> list[Case]:
         Case(t, "top images", _top_images(now)),
         Case(t, "new findings", _new_findings(now)),
         Case(t, "findings trend", _findings_trend),
+        # the rows of a background export, with the paths of each row (issue 1318, slice 6)
+        Case(t, "export rows", _snapshot("severity_rank", "desc", locations=True)),
     ]
 
 
@@ -928,6 +931,12 @@ async def test_the_compare_finds_a_planted_error_in_the_present_rows(
     reads = {d.read for d in diffs}
     # the reads of the gone rows keep the rebuild, so they show no error
     assert not reads & {"page walk gone", "findings trend"}, _report(diffs)
-    present = {"facets", "page walk severity_rank desc", "groups image_repo", "top images"}
+    present = {
+        "facets",
+        "page walk severity_rank desc",
+        "groups image_repo",
+        "top images",
+        "export rows",
+    }
     assert present | {"new findings"} <= reads, _report(diffs)
     assert {d.t.isoformat() for d in diffs} == scans

@@ -11,7 +11,8 @@ hand: `uv run python -m backend.jobs.report_drain`. Each cycle drains due jobs o
 
 Failures finalize `failed` with the reason — over the byte ceiling, an unknown format, or a
 filter history cannot answer. An `as_of_t` export is UNPARKED (M8b slice 4, #34): the drain
-reconstructs the rows at T through the AsOfTReader (paged, throttled like any export) and
+reads the rows at T through the AsOfTReader (throttled like any export): the present rows of the
+latest runs and their paths, or the rebuild for the gone rows (issue 1318, slice 6). It
 serializes them through the same CSV/VEX pipeline — results labelled as-scanned by construction
 (occurrence-era fields; `kev` and `epss` are null at a past T, and the image names come from the
 scan records, issue 1294).
@@ -94,12 +95,12 @@ async def _throttled(pieces: AsyncIterator[str], sleep_ms: int) -> AsyncIterator
 async def _rows_at(
     client: AsyncOpenSearch, *, cluster_id: str, t: datetime, filters: SearchFilters, prefix: str
 ) -> AsyncIterator[dict[str, Any]]:
-    """The as-of-T export sweep: reconstructed rows via the reader's stateless pages — the
-    reader re-validates the filters (a `kev` filter at past T raises → the job fails loud)."""
+    """The as-of-T export sweep: the rows at T from the reader — the reader re-validates the
+    filters (a `kev` filter at past T raises → the job fails loud)."""
     from backend.query.as_of_t import AsOfTQuery
 
     reader = AsOfTQuery()  # the drain is its own process — no app lifespan/registry here
-    # ONE reconstruction for the whole sweep (F-09) — paging findings_page rebuilt and
+    # ONE read of the rows for the whole sweep (F-09) — paging findings_page rebuilt and
     # re-sorted the entire cluster per 500 rows; the snapshot is the same list, held once
     rows = await reader.findings_snapshot(
         client,
