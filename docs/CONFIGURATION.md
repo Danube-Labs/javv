@@ -114,8 +114,8 @@ The report drain writes one line when an export ends. Each line gives `report_id
 - `report drain: result over the byte ceiling` at `warning` also gives `error` ([`JAVV_EXPORT_MAX_BYTES`](#triage-search-and-exports)).
 - `report drain: job failed` at `error` also gives `error`.
 - `report drain: unknown export format` at `error` also gives `format`.
-- `report drain: lease lost mid-stream — standing down, chunks orphaned` at `warning`. Another drain took the job, and that drain finishes it.
-- `report drain: publish fenced out — a reclaimer won, no bell` at `warning`. Another drain took the job before the publish.
+- A line that starts with `report drain: lease lost mid-stream`, at `warning`. Another drain took the job, and that drain finishes it.
+- A line that starts with `report drain: publish fenced out`, at `warning`. Another drain took the job before the publish.
 
 ### Connection to OpenSearch
 
