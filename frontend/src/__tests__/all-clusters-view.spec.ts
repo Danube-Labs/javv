@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -115,6 +118,29 @@ describe('AllClustersView (M9c slice 2)', () => {
     answer(ok({ facets: {} }))
     await flushPromises()
     expect(note()).toMatch(/^The state of all clusters now · 1 cluster · /)
+  })
+
+  it('while the fleet loads, one busy region stands in for Needs attention, the strip and two cards (issue 1347)', async () => {
+    listMock.mockResolvedValue(ok({ clusters: [{ cluster_id: 'c-1', cluster_name: 'prod' }] }) as never)
+    facetsMock.mockReturnValue(new Promise(() => {}) as never)
+    freshMock.mockResolvedValue(ok({ scanners: [] }) as never)
+    imagesMock.mockResolvedValue(ok({ inventory: { inventory_run_id: 'r1' }, images: [] }) as never)
+    const w = mountView()
+    await flushPromises()
+    const busy = w.findAll('[aria-busy="true"]')
+    expect(busy).toHaveLength(1) // the region announces once
+    const region = busy[0]!
+    expect(region.attributes('aria-label')).toBe('Loading clusters')
+    expect(region.findAll('.skel-att')).toHaveLength(1)
+    expect(region.findAll(':scope > .skel').map((s) => s.attributes('style'))).toEqual(['height: 87px;'])
+    const cards = region.findAll('.skel-card')
+    expect(cards).toHaveLength(2)
+    for (const c of cards) expect(c.findAll('.skel-box')).toHaveLength(2)
+    // the sizes of the real parts, so the page does not jump when the data arrives
+    const css = readFileSync(join(__dirname, '..', 'views/AllClustersView.vue'), 'utf8')
+    expect(css).toMatch(/\.skel-att \{[^}]*height: 201px;/)
+    expect(css).toMatch(/\.skel-card \{[^}]*height: 561px;/)
+    expect(w.find('.fc-card').exists()).toBe(false)
   })
 
   it('no clusters → the cold-start copy, no cards', async () => {

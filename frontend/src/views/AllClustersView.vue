@@ -85,9 +85,46 @@ const needAttention = computed(
 
     <LimitedHistoricalNotice v-if="fleet.limited" />
 
+    <!-- the loading state wears the sizes of the parts it stands in for (issue 1347): Needs
+         attention, the strip, then two cluster cards with a box for each scanner. So the page
+         does not jump when the data arrives. -->
     <div v-else-if="fleet.loading" class="skel-stack" aria-busy="true" aria-label="Loading clusters">
-      <UiSkeleton :height="96" />
-      <UiSkeleton :height="300" />
+      <div class="card skel-att">
+        <div class="skel-att-head">
+          <div class="skel-w28"><UiSkeleton :height="28" radius="sm" /></div>
+          <div class="skel-w120"><UiSkeleton :height="12" radius="sm" /></div>
+        </div>
+        <div v-for="r in 3" :key="r" class="skel-att-row">
+          <div class="skel-w28"><UiSkeleton :height="28" radius="sm" /></div>
+          <div class="skel-w50"><UiSkeleton :height="12" radius="sm" /></div>
+          <div class="skel-w140 skel-end"><UiSkeleton :height="12" radius="sm" /></div>
+        </div>
+      </div>
+      <UiSkeleton :height="87" />
+      <div class="skel-cards">
+        <div v-for="i in 2" :key="i" class="card skel-card">
+          <div class="skel-head">
+            <div class="skel-w28"><UiSkeleton :height="28" radius="sm" /></div>
+            <div class="skel-lines">
+              <div class="skel-w60"><UiSkeleton :height="12" radius="sm" /></div>
+              <div class="skel-w100"><UiSkeleton :height="10" radius="sm" /></div>
+            </div>
+          </div>
+          <div v-for="j in 2" :key="j" class="skel-box">
+            <div class="skel-w30"><UiSkeleton :height="12" radius="sm" /></div>
+            <div class="skel-nums">
+              <div v-for="k in 3" :key="k" class="skel-num">
+                <UiSkeleton :height="10" radius="sm" />
+                <UiSkeleton :height="30" radius="sm" />
+              </div>
+            </div>
+            <div class="skel-w60"><UiSkeleton :height="12" radius="sm" /></div>
+            <UiSkeleton :height="8" radius="sm" />
+            <div class="skel-w40"><UiSkeleton :height="10" radius="sm" /></div>
+          </div>
+          <div class="skel-w70"><UiSkeleton :height="10" radius="sm" /></div>
+        </div>
+      </div>
     </div>
 
     <p v-else-if="fleet.failed" class="load-error" role="alert">
@@ -142,5 +179,106 @@ const needAttention = computed(
 
 .skel-stack > * + * {
   margin-top: 16px;
+}
+/* the sizes of the real parts at 1440px: Needs attention 201px, the strip 87px, a card 561px */
+.skel-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.skel-att {
+  height: 201px;
+  padding: 0;
+  overflow: hidden;
+}
+.skel-att-head,
+.skel-att-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 20px;
+}
+.skel-att-head {
+  height: 52px;
+  border-bottom: 1px solid var(--line);
+}
+.skel-att-row {
+  height: 48px;
+}
+.skel-att-row + .skel-att-row {
+  border-top: 1px solid var(--line);
+}
+.skel-end {
+  margin-left: auto;
+}
+.skel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  height: 561px;
+  padding: 22px 22px 18px;
+}
+.skel-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+}
+.skel-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 160px;
+}
+.skel-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  height: 199px;
+  box-sizing: border-box;
+  padding: 14px 16px 12px;
+  border: 1px dashed var(--scanner-box-line);
+  border-radius: var(--r-sm);
+}
+.skel-box + .skel-box {
+  margin-top: -2px;
+}
+.skel-nums {
+  display: flex;
+  gap: 28px;
+}
+.skel-num {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 72px;
+}
+.skel-w28 {
+  width: 28px;
+}
+.skel-w30 {
+  width: 30%;
+}
+.skel-w40 {
+  width: 40%;
+}
+.skel-w50 {
+  width: 50%;
+}
+.skel-w60 {
+  width: 60%;
+}
+.skel-w70 {
+  width: 70%;
+}
+.skel-w100 {
+  width: 100%;
+}
+.skel-w120 {
+  width: 120px;
+}
+.skel-w140 {
+  width: 140px;
 }
 </style>
