@@ -749,3 +749,18 @@ describe('base.css: reduced motion stops every transition', () => {
     expect([...moving].filter((s) => !calm.has(s))).toEqual([])
   })
 })
+
+/**
+ * The font of a button (operator ruling 2026-12-10, issue 1347): a browser gives a button its own
+ * default font, so text in a button with no font of its own showed in Arial (the cluster switcher,
+ * the filter rows, the numbers strip). base.css gives every button the family of its parent, and
+ * only the family, so each component keeps its own size and weight.
+ */
+describe('base.css: a button takes the font family of its parent', () => {
+  const css = readFileSync(join(SRC, 'styles/base.css'), 'utf8')
+  const buttonRules = [...css.matchAll(/(?:^|\n)button \{([^}]*)\}/g)].map((m) => m[1]!.trim())
+
+  it('has one rule for the element, with the family only', () => {
+    expect(buttonRules).toEqual(['font-family: inherit;'])
+  })
+})

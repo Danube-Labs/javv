@@ -15,6 +15,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* a button takes the font family of its parent, not the default font of the browser (Arial on
+   the cluster switcher, the filter rows and the numbers strip before; operator ruling 2026-12-10,
+   issue 1347). Only the family: each component keeps its own size and weight */
+button {
+  font-family: inherit;
+}
+
 h1 {
   font-size: var(--text-page-title);
   font-weight: 600;
