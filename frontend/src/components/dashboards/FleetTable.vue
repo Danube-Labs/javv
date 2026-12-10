@@ -8,6 +8,7 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 
+import ClusterGlyph from '@/components/chrome/ClusterGlyph.vue'
 import DotWord from '@/components/chips/DotWord.vue'
 import HealthChip from '@/components/chips/HealthChip.vue'
 import MixBar from '@/components/dashboards/MixBar.vue'
@@ -126,7 +127,7 @@ const overviewRoute = (row: ClusterRow) => ({ path: '/overview', query: { cluste
           >
             <td>
               <div class="cluster-cell">
-                <span class="glyph" aria-hidden="true">{{ (row.cluster_name[0] ?? '?').toUpperCase() }}</span>
+                <ClusterGlyph :name="row.cluster_name" />
                 <div class="cluster-info">
                   <RowLink :to="overviewRoute(row)" @open="open(row)">
                     <span class="cl-name cl-link">{{ row.cluster_name }}<AppIcon class="cell-go" name="chevron" :size="11" /></span>
@@ -271,18 +272,6 @@ const overviewRoute = (row: ClusterRow) => ({ path: '/overview', query: { cluste
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.glyph {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--slate);
-  color: var(--side-brand-fg);
-  display: grid;
-  place-items: center;
-  font-weight: 600;
-  font-size: var(--text-body);
-  flex: none;
 }
 .cluster-info {
   display: flex;

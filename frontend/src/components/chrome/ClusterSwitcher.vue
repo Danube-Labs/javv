@@ -1,14 +1,25 @@
 <script setup lang="ts">
-/** The prototype's cluster switcher: glyph + name + mono cluster_id, dropdown per cluster_id. */
+/** The prototype's cluster switcher: glyph + name + mono cluster_id, dropdown per cluster_id. The
+ * dot before the name gives the state of the selected cluster (issue 1347, `clusterDot`). */
 import { computed } from 'vue'
 
+import ClusterGlyph from '@/components/chrome/ClusterGlyph.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import UiDropdown from '@/components/ui/UiDropdown.vue'
 import { useClusterStore } from '@/stores/cluster'
+import { useFreshnessStore } from '@/stores/freshness'
+import { useStalenessStore } from '@/stores/staleness'
+import { clusterDot } from '@/system/clusterDot'
+import { retirementStatus } from '@/system/retirement'
 
 const clusterStore = useClusterStore()
+const freshness = useFreshnessStore()
+const staleness = useStalenessStore()
 
 const selected = computed(() => clusterStore.selected)
+const dot = computed(() =>
+  selected.value ? clusterDot(retirementStatus(selected.value), freshness.check, staleness.bannerThresholdS) : 'none',
+)
 const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 </script>
 
@@ -16,9 +27,9 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
   <UiDropdown v-if="selected" class="cluster-dd">
     <template #trigger="{ toggle, open }">
       <button class="cluster-btn bar-control" @click="toggle">
-        <span class="glyph">{{ glyph(selected.cluster_name) }}</span>
+        <ClusterGlyph :name="selected.cluster_name" />
         <span class="info">
-          <span class="name">{{ selected.cluster_name }}</span>
+          <span class="name"><i class="cl-dot" :class="`cl-dot--${dot}`" aria-hidden="true" />{{ selected.cluster_name }}</span>
           <span class="id mono">{{ selected.cluster_id }}</span>
         </span>
         <AppIcon name="chevron" :size="14" class="chev" :class="{ open }" />
@@ -68,8 +79,28 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 .cluster-btn .chev {
   color: var(--side-label);
 }
-.cluster-btn .glyph {
+.cluster-btn .cluster-glyph {
   background: var(--slate2);
+}
+/* the state dot of the selected cluster: 6px, inline before its name ("Inline", operator ruling
+   2026-12-10). The banners under the bar say the same state in words */
+.cl-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 2px;
+  background: var(--health-none-dot);
+}
+.cl-dot--ok {
+  background: var(--health-ok-dot);
+}
+.cl-dot--silent {
+  background: var(--health-down-fg);
+}
+.cl-dot--retiring {
+  background: var(--health-degraded-dot);
 }
 .glyph {
   width: 26px;

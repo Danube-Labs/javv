@@ -7,13 +7,15 @@
  * Urgency treatment (operator ruling 2026-07-10): down-ramp red, alert icon, role=alert —
  * a silent scanner is a broken pipeline, not a mild advisory.
  */
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
+import { computed, onUnmounted, watch } from 'vue'
 
 import GuideLink from '@/components/about/GuideLink.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { client } from '@/api/client'
 import { scannerFreshnessApiV1ScannersFreshnessGet } from '@/api/generated'
 import { useClusterStore } from '@/stores/cluster'
+import { useFreshnessStore } from '@/stores/freshness'
 import { useStalenessStore } from '@/stores/staleness'
 import { logger } from '@/lib/logger'
 import {
@@ -22,7 +24,6 @@ import {
   nextFreshnessCheck,
   silentFor,
   silentRows,
-  type FreshnessCheck,
   type FreshnessRow,
 } from '@/system/freshness'
 
@@ -30,7 +31,8 @@ const POLL_MS = 10 * 60_000
 
 const clusterStore = useClusterStore()
 const staleness = useStalenessStore()
-const check = ref<FreshnessCheck>({ kind: 'pending' })
+// the result lives in a store, so the state dot of the cluster switcher reads it too (issue 1347)
+const { check } = storeToRefs(useFreshnessStore())
 
 async function fetchFreshness() {
   const id = clusterStore.selectedId
