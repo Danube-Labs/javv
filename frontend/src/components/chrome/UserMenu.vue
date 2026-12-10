@@ -95,7 +95,7 @@ function goSettings(close: () => void) {
   box-shadow: 0 0 0 2px var(--slate), 0 0 0 4px var(--side-label);
 }
 .avatar:active {
-  background: var(--slate);
+  background: var(--slate2); /* the press step of the bar controls: --slate is the bar itself */
 }
 .dd-menu {
   right: 0;

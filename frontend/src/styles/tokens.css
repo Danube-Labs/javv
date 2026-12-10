@@ -342,12 +342,13 @@
   /* -- the slate top bar (issue 1347, operator rulings 2026-12-09 on the live page) -------- */
   /* its wide controls are "Lighter" with the weight "Raised": a --slate3 fill, a light rim, a
      light top line inside and a dark 1px drop. Hover: the fill one step lighter, the rim clearly
-     lighter. Press: the control sinks 1px and the drop goes */
+     lighter. Press: the control sinks 1px and the drop goes. The drop is a dark slate (5:8:11 is
+     the ratio of the slate 22:35:47), not black, at about the same depth (tip 7) */
   --bar-control-hover-bg: #36506a;
   --bar-control-line: rgba(255, 255, 255, 0.12);
   --bar-control-hover-line: rgba(255, 255, 255, 0.32);
-  --bar-control-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(0, 0, 0, 0.5);
-  --bar-control-press-edge: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 rgba(0, 0, 0, 0);
+  --bar-control-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(5, 8, 11, 0.55);
+  --bar-control-press-edge: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 rgba(5, 8, 11, 0);
   --bar-icon-hover-line: rgba(255, 255, 255, 0.24); /* the bell: no fill at rest */
 
   /* -- motion — one scale for every transition (reduced-motion callers zero it) */

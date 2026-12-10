@@ -5,8 +5,8 @@
  * - amber while the cluster retires soon, or is past its date and not yet retired;
  * - red when a scanner is silent past the freshness window (the rule of the freshness banner);
  * - green in the other cases.
- * It is gray too while the freshness read is not back or has failed: a dot that showed green with
- * no data said that a silent cluster was fine.
+ * It is gray too while the freshness read is not back, and after a failed read unless the kept rows
+ * show a silent scanner: a dot that showed green with no data said that a silent cluster was fine.
  */
 import { checkRows, silentRows, type FreshnessCheck } from './freshness'
 import type { RetirementStatus } from './retirement'
@@ -17,5 +17,8 @@ export function clusterDot(retirement: RetirementStatus, check: FreshnessCheck, 
   if (retirement.kind === 'retired') return 'none'
   if (retirement.kind !== 'active') return 'retiring'
   if (check.kind === 'pending' || check.kind === 'failed') return 'none'
-  return silentRows(checkRows(check), thresholdS).length > 0 ? 'silent' : 'ok'
+  if (silentRows(checkRows(check), thresholdS).length > 0) return 'silent'
+  // the kept rows of an outdated check still show a silent scanner, but not a healthy one: the
+  // banner says that the latest check failed
+  return check.kind === 'ok' ? 'ok' : 'none'
 }

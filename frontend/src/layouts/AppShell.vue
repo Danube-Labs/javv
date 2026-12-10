@@ -239,10 +239,16 @@ onUnmounted(() => {
   border-radius: var(--r-chip);
   padding: 1px 5px;
   color: var(--side-fg);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 /* AA on the hover fill (operator ruling Q1 B, 2026-12-10): --side-fg is 4.19:1 there */
 .global-search:hover kbd {
   color: var(--side-fg-hover);
+}
+@media (prefers-reduced-motion: reduce) {
+  .global-search kbd {
+    transition: none;
+  }
 }
 .icon-btn {
   display: grid;

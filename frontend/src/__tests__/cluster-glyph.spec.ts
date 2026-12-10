@@ -116,6 +116,33 @@ describe('the state dot of the cluster switcher', () => {
     banner.unmount()
   })
 
+  it('turns amber when the warning window opens, with no refresh of the cluster list', async () => {
+    vi.useFakeTimers()
+    try {
+      const start = Date.parse('2026-12-10T12:00:00Z')
+      vi.setSystemTime(start)
+      const clusters = useClusterStore()
+      clusters.clusters = [
+        {
+          cluster_id: 'c-alpha',
+          cluster_name: 'alpha',
+          // the warning window opens 5 minutes from now
+          warns_at: new Date(start + 5 * 60_000).toISOString(),
+          retires_at: new Date(start + 7 * 86_400_000).toISOString(),
+        },
+      ]
+      clusters.selectedId = 'c-alpha'
+      const w = mount(ClusterSwitcher)
+      useFreshnessStore().check = { kind: 'ok', checkedAt: 0, rows: [] }
+      await w.vm.$nextTick()
+      expect(dotClass(w)).toBe('cl-dot--ok')
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(dotClass(w)).toBe('cl-dot--retiring')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('has a color for each state', () => {
     const css = styles('components/chrome/ClusterSwitcher.vue')
     expect(css).toMatch(/\.cl-dot \{[^}]*background: var\(--health-none-dot\);/)

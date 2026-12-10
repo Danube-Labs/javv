@@ -63,6 +63,15 @@ describe('the size and the place of the bar', () => {
 const SKIN = ['background', 'border', 'border-color', 'height', 'border-radius', 'box-shadow', 'color', 'cursor', 'transition']
 const skinCopies = (body: string) =>
   SKIN.filter((p) => new RegExp(`(?:^|[;{\\s])${p}\\s*:`).test(body))
+/** every rule of `css` whose selector list has `selector` alone or with a state (:hover, :active,
+ * :focus-visible). A named variant, such as `.time-range-hist`, is another class and may differ */
+const controlRules = (css: string, selector: string): string[] => {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const own = new RegExp(`^${esc}(?::[a-z-]+(?:\\([^)]*\\))?)*$`)
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter((m) => m[1]!.split(',').some((s) => own.test(s.trim())))
+    .map((m) => m[2]!)
+}
 
 describe('the wide controls wear the bar skin', () => {
   it.each([
@@ -72,14 +81,23 @@ describe('the wide controls wear the bar skin', () => {
   ])('%s %s takes .bar-control and sets none of its values again', (file, selector) => {
     const cls = selector.slice(1)
     expect(sfc(file).template!.content).toMatch(new RegExp(`class="${cls} bar-control"`))
-    const body = rule(styles(file), selector)
-    expect(body).not.toBe('')
-    expect(skinCopies(body)).toEqual([])
+    const bodies = controlRules(styles(file), selector)
+    expect(bodies.length).toBeGreaterThan(0)
+    expect(bodies.flatMap(skinCopies)).toEqual([])
   })
 
   it('the check finds a planted copy of the skin and lets a layout property pass', () => {
     expect(skinCopies('\n  padding: 0 12px;\n  background: var(--panel);\n  height: 40px;\n')).toEqual(['background', 'height'])
     expect(skinCopies('\n  display: flex;\n  gap: 8px;\n')).toEqual([])
+    // a second rule and a state rule count too, a variant class does not
+    const css = '.x {\n  gap: 8px;\n}\n.x {\n  height: 36px;\n}\n.x:hover {\n  background: red;\n}\n.x-hist {\n  color: amber;\n}'
+    expect(controlRules(css, '.x').flatMap(skinCopies)).toEqual(['height', 'background'])
+  })
+
+  it('the drop under a bar control is a dark slate, not black (tip 7, comment 7586179216)', () => {
+    const tokens = read('styles/tokens.css')
+    expect(tokens).toMatch(/--bar-control-edge: [^;]*rgba\(5, 8, 11, 0\.55\);/)
+    expect(/--bar-control-(press-)?edge: [^;]*rgba\(0, 0, 0/.test(tokens)).toBe(false)
   })
 
   it('the skin has the ruled hover, press, focus and reduced motion', () => {

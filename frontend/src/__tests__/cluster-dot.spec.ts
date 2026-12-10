@@ -33,6 +33,10 @@ describe('clusterDot', () => {
     expect(clusterDot(ACTIVE, { kind: 'outdated', rows: [row(4 * DAY)], checkedAt: 0 }, THRESHOLD)).toBe('silent')
   })
 
+  it('is gray, not green, when a later read failed and the kept rows show no silent scanner', () => {
+    expect(clusterDot(ACTIVE, { kind: 'outdated', rows: [row(DAY)], checkedAt: 0 }, THRESHOLD)).toBe('none')
+  })
+
   it('is gray, never green, while the read is not back or after a failed read', () => {
     expect(clusterDot(ACTIVE, { kind: 'pending' }, THRESHOLD)).toBe('none')
     expect(clusterDot(ACTIVE, { kind: 'failed' }, THRESHOLD)).toBe('none')

@@ -229,6 +229,7 @@ function onRowClick(item: NotificationItem) {
     background var(--dur-quick) var(--ease-out),
     border-color var(--dur-quick) var(--ease-out),
     color var(--dur-quick) var(--ease-out),
+    box-shadow var(--dur-quick) var(--ease-out),
     transform var(--dur-quick) var(--ease-out);
 }
 .bell-btn:hover {
@@ -238,6 +239,11 @@ function onRowClick(item: NotificationItem) {
 }
 .bell-btn:active {
   transform: translateY(1px);
+  box-shadow: var(--bar-control-press-edge);
+}
+/* a press with no hover (the keyboard) still shows a fill */
+.bell-btn:active:not(:hover) {
+  background: var(--side-control-active-bg);
 }
 .bell-btn:focus-visible {
   outline: var(--focus-ring);

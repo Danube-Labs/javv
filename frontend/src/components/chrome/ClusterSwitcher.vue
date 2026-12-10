@@ -6,19 +6,24 @@ import { computed } from 'vue'
 import ClusterGlyph from '@/components/chrome/ClusterGlyph.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import UiDropdown from '@/components/ui/UiDropdown.vue'
+import { useNow } from '@/composables/useNow'
 import { useClusterStore } from '@/stores/cluster'
 import { useFreshnessStore } from '@/stores/freshness'
 import { useStalenessStore } from '@/stores/staleness'
 import { clusterDot } from '@/system/clusterDot'
-import { retirementStatus } from '@/system/retirement'
+import { RETIREMENT_TICK_MS, retirementStatus } from '@/system/retirement'
 
 const clusterStore = useClusterStore()
 const freshness = useFreshnessStore()
 const staleness = useStalenessStore()
 
 const selected = computed(() => clusterStore.selected)
+// the clock of the retirement line, so the dot turns amber with it and not only at a list refresh
+const now = useNow(RETIREMENT_TICK_MS)
 const dot = computed(() =>
-  selected.value ? clusterDot(retirementStatus(selected.value), freshness.check, staleness.bannerThresholdS) : 'none',
+  selected.value
+    ? clusterDot(retirementStatus(selected.value, now.value), freshness.check, staleness.bannerThresholdS)
+    : 'none',
 )
 const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 </script>
@@ -78,6 +83,21 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 .cluster-btn .id,
 .cluster-btn .chev {
   color: var(--side-fg);
+}
+/* the dim text fades with the fill of the skin; the chevron keeps its turn */
+.cluster-btn .id {
+  transition: color var(--dur-quick) var(--ease-out);
+}
+.cluster-btn .chev {
+  transition:
+    color var(--dur-quick) var(--ease-out),
+    transform var(--dur-quick) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cluster-btn .id,
+  .cluster-btn .chev {
+    transition: none;
+  }
 }
 /* AA on the hover fill too (operator ruling Q1 B, 2026-12-10): --side-label was 3.33:1 at rest */
 .cluster-btn:hover .id,
