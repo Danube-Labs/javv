@@ -237,6 +237,8 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-12-10 | On the bar, the cluster ID, the chevron and the key hint are `--side-fg` at rest and `--side-fg-hover` on hover (Q1 B). The ruled `--side-label` was 3.33 to 1 on the fill, under AA. | 1347 |
 | 2026-12-10 | The cluster glyph is "Clean 15px": 28px, `--r-sm`, a bold letter, on its own layer. One kit piece (`ClusterGlyph`) for the cluster switcher and the table of All clusters. | 1347 |
 | 2026-12-10 | A 6px dot before the name of the selected cluster gives its state from the data of the two banners ("Inline"). It is gray while the freshness read is not back. | 1347 |
+| 2026-12-10 | On the bar, the red and the amber dot take two light tokens, `--bar-dot-down` and `--bar-dot-degraded`. The status tokens are under 3 to 1 on the bar fill (review finding 2, option B). | 1347 |
+| 2026-12-10 | The dot is amber, not red, when the cluster retires soon and a scanner is silent. The retirement line already says that the cluster is silent. | 1347 |
 | 2026-12-10 | The collapse button of the sidebar is the first item of its head (option C). It keeps the top-left corner in the two states. The brand comes and goes with `t-fade`. Option A (the button in the foot) is out: the operator found it hard to reach. | 1347 |
 | 2026-12-10 | In the open sidebar, the foot sits on the axis of the menu icons (Q2 B). The health dot has its center at x = 32. The version lines start under the health text. | 1347 |
 | 2026-12-10 | Each transition takes the curve `--ease-out` (Q2 B). A transition with no curve got the `ease` of the browser, so 44 transitions in 26 files changed. Animations keep their own curves. | 1347 |

@@ -15,6 +15,8 @@ export type ClusterDot = 'ok' | 'silent' | 'retiring' | 'none'
 
 export function clusterDot(retirement: RetirementStatus, check: FreshnessCheck, thresholdS: number): ClusterDot {
   if (retirement.kind === 'retired') return 'none'
+  // amber wins over red (operator ruling 2026-12-10): the retirement line under the bar already
+  // says that the cluster is silent, and a cluster that retires is the bigger fact
   if (retirement.kind !== 'active') return 'retiring'
   if (check.kind === 'pending' || check.kind === 'failed') return 'none'
   if (silentRows(checkRows(check), thresholdS).length > 0) return 'silent'

@@ -122,10 +122,10 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
   background: var(--health-ok-dot);
 }
 .cl-dot--silent {
-  background: var(--health-down-fg);
+  background: var(--bar-dot-down);
 }
 .cl-dot--retiring {
-  background: var(--health-degraded-dot);
+  background: var(--bar-dot-degraded);
 }
 .glyph {
   width: 26px;

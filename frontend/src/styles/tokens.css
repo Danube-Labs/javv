@@ -350,6 +350,10 @@
   --bar-control-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(5, 8, 11, 0.55);
   --bar-control-press-edge: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 rgba(5, 8, 11, 0);
   --bar-icon-hover-line: rgba(255, 255, 255, 0.24); /* the bell: no fill at rest */
+  /* the state dot of the cluster on the bar fill (operator ruling on review finding 2, 2026-12-10):
+     the status reds and ambers are 1.6:1 and 2.1:1 there, under the 3:1 floor of a mark */
+  --bar-dot-down: #ff8a80;
+  --bar-dot-degraded: #e9b04a;
 
   /* -- motion — one scale for every transition (reduced-motion callers zero it) */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);

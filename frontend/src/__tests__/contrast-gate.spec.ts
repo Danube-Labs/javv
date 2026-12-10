@@ -259,6 +259,12 @@ describe('contrast gate — every text pair computed ≥4.5:1 (AA)', () => {
     expect.soft(ratio('side-fg', 'slate3'), 'cluster ID and key hint at rest').toBeGreaterThanOrEqual(AA)
     // a keyboard press under reduced motion: no hover, the press fill --slate2
     expect.soft(ratio('side-fg', 'slate2'), 'cluster ID and key hint on a keyboard press').toBeGreaterThanOrEqual(AA)
+    // the state dot is a mark: the 3:1 floor on the rest, hover and press fills (review finding 2)
+    for (const fill of ['slate3', 'bar-control-hover-bg', 'slate2']) {
+      for (const dot of ['bar-dot-down', 'bar-dot-degraded', 'health-ok-dot', 'health-none-dot']) {
+        expect.soft(ratio(dot, fill), `state dot --${dot} on --${fill}`).toBeGreaterThanOrEqual(NON_TEXT)
+      }
+    }
     // the rim of a past time on hover is a mark: the 3:1 floor
     expect.soft(ratio('hist-line', 'bar-control-hover-bg'), 'past-time rim on hover').toBeGreaterThanOrEqual(NON_TEXT)
     // the bell has no fill at rest, and the sidebar control fill on hover

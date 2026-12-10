@@ -132,7 +132,8 @@ bell           no fill at rest; hover var(--side-control-hover-bg) + var(--bar-i
                press translateY(1px) + var(--bar-control-press-edge)
 avatar         var(--slate3), press var(--slate2), hover ring var(--slate) + var(--side-label)
 cluster glyph  ClusterGlyph: 28px, var(--r-sm), var(--text-glyph) bold, own layer
-state dot      6px before the cluster name: ok / silent / retiring / none (system/clusterDot.ts)
+state dot      6px before the cluster name (system/clusterDot.ts): ok var(--health-ok-dot),
+               silent var(--bar-dot-down), retiring var(--bar-dot-degraded), none var(--health-none-dot)
 ```
 
 ### Filter chrome (promoted from the prototype's filters CSS)
@@ -406,6 +407,10 @@ before the cluster name in the switcher. It reads the data of the two banners (`
 - amber while the cluster retires soon or is past its date
 - red when a scanner is silent past the freshness window
 - green in the other cases
+
+Amber wins over red: the retirement line under the bar already says that the cluster is silent.
+On the bar fill, the status red and amber are under the 3 to 1 floor of a mark. So the dot takes
+two light tokens of the bar, `--bar-dot-down` and `--bar-dot-degraded` (review finding 2).
 
 It is gray while the freshness read is not back, and after a failed read. After a failed read, a
 silent scanner in the rows of the last good read still turns it red. So it never shows green with
