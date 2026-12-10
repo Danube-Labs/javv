@@ -13,6 +13,8 @@ How JAVV keeps **one** visual system instead of a thousand ad-hoc fonts, sizes, 
   them. A gap on a screen that the change does not touch waits for a change to that screen.
 - The rulings of three tips are in §12: tip 4 (blue grays for text and lines only), tip 7 (layered
   shadows at every level) and tip 8 (sentence case for words only).
+- The build of issue 1347 put them in the tokens. Each shadow level has one token (DESIGN.md §4).
+  Six line tokens take the slate hue. A button takes the font family of its parent.
 
 ## Single source of truth = tokens
 - **`frontend/src/styles/tokens.css` + `tokens.ts` (M9a) are the binding source.** Components reference
@@ -98,6 +100,8 @@ the outer blocks rise 6px. A view adds no entry motion of its own.
 Feedback text (error/success notes) is deliberately INSTANT — never animate urgency.
 After a click, the top bar's loading bar shows when the work takes more than 250 ms
 (issue 902). A view does not add its own sign for a page change or an API request.
+A transition or an animation takes its duration from the motion tokens, never from a number. A
+loop (`infinite`) keeps its own time (operator ruling 2026-12-10, issue 1347).
 Binding detail: `frontend/DESIGN.md` §5 "Motion".
 
 ## Audit rules (ruled 2026-07-11, #343) — every screen, present and future

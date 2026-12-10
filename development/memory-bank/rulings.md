@@ -226,6 +226,12 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-12-09 | Tip 4, tint your grays blue: text, lines and icons only. The warm paper surfaces stay. | 1347 |
 | 2026-12-09 | Tip 8, use sentence case: words only. The small uppercase mono labels stay, for example the table heads of ruling B2. | 1347 |
 | 2026-12-09 | Tip 7, layer your shadows: layered shadows at every level, after A/B pictures of each kind of surface. For the bordered buttons, this replaces the no-blur clause of issue 1039. | 1347 |
+| 2026-12-09 | The primary button has the bevel of the button level, a light line inside its top edge and a close drop. This replaces the flat primary of 2026-07-17. | 1347 |
+| 2026-12-10 | Tip 4: the text and icon grays were already at the slate hue. Six line tokens move to the slate hue at their old lightness: `--line`, `--line2`, `--control-hover-line`, `--facet-check-line`, `--fpill-line` and `--add-filter-line`. The meter track and the status colors stay warm. | 1347 |
+| 2026-12-10 | The warm text of the slate sidebar (`--side-brand-fg`, `--side-on-fg`) stays, as a part of the chrome. | 1347 |
+| 2026-12-10 | A button takes the font family of its parent. Text in a button with no font of its own showed in Arial on every page. | 1347 |
+| 2026-12-10 | A transition takes its duration from a motion token, never from a number. The side panel moves from 160 and 180 ms to 200 ms. A loop keeps its own time. | 1347 |
+| 2026-12-10 | The quiet text on the press fill (4.39 to 1) is issue 1353. Issue 1347 does not change it. | 1353 |
 
 ## AI vulnerability research (alpha)
 

@@ -18,10 +18,18 @@ operator ruling on a **built specimen** (DESIGN.md §8.5), not an argument in a 
 `frontend/DESIGN.md` §12 holds two lists: 20 design laws and 20 practical tips. Each UI change
 follows them, and a review compares a changed screen with them. Fix a gap only on a screen that
 the change touches. Three tips have rulings:
-- Tip 4, tint your grays blue: text, lines and icons only. The warm paper surfaces stay.
+- Tip 4, tint your grays blue: text, lines and icons only. The warm paper surfaces stay. Six line
+  tokens take the slate hue since issue 1347. The warm text of the slate sidebar stays (chrome).
 - Tip 8, use sentence case: words only. The small uppercase mono labels stay.
-- Tip 7, layer your shadows: layered shadows at every level. The values land with the build of
-  issue 1347, and they replace the no-blur clause of issue 1039 for the bordered buttons.
+- Tip 7, layer your shadows: layered shadows at every level, one token for each level (DESIGN.md
+  §4 table). They replace the no-blur clause of issue 1039 for the bordered buttons and the flat
+  primary of 2026-07-17. A new surface takes the token of its level, never a shadow of its own.
+
+**Two rules of issue 1347 (operator, 2026-12-10)**
+- A button takes the font family of its parent (`button { font-family: inherit; }` in base.css).
+  Do not set a font family on a button to get the UI face back.
+- A transition or an animation takes its duration from `--dur-*`, never from a number. A loop
+  (`infinite`) keeps its own time. `style-rules.spec.ts` fails a number.
 
 **Where the grammar comes from — three sources, in this order**
 1. **The prototype** (`handoff/v4/` jsx + `handoff/docs/SCREENS.md`) is the reference point for a
