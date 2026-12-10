@@ -37,8 +37,9 @@ chip + version line) + topbar (cluster switcher · time picker · global search 
 **The slate top bar and the sidebar head (issue 1347, operator rulings 2026-12-09 and 2026-12-10
 on the live page).** The bar is the slate, 57px with its line, as the sidebar head, so the two lines
 sit on one pixel row. The cluster switcher and the time picker sit at the left, the search in the
-middle (320px at most), the bell and the avatar at the right. The bar does not name the page. A 6px
-dot before the cluster name gives the state of the selected cluster. At a past time, the time
+middle (320px at most), the bell and the avatar at the right. The bar does not name the page.
+
+A 6px dot before the cluster name gives the state of the selected cluster. At a past time, the time
 picker gets an amber rim. The collapse button of the sidebar is the first item of its head. It
 keeps the top-left corner in the two states. The rules are in DESIGN.md §4 and §5.
 Place the real brand SVGs (`brand/lockup.svg`, dark variants in dark chrome) — never approximated.

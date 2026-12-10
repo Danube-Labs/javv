@@ -393,8 +393,9 @@ never sets a value of the skin again (`top-bar.spec.ts`).
 **The cluster glyph ("Clean 15px", operator ruling 2026-12-10).** One kit piece,
 `components/chrome/ClusterGlyph.vue`, for the cluster switcher and the table of All clusters: 28px,
 `--r-sm`, a bold letter in `--text-glyph`, on its own layer (`will-change: transform`). The size and
-the radius fall on whole screen pixels at 1x to 2x. With its own layer, the browser smooths the
-white letter in gray. With subpixel smoothing, the letter showed red and blue edges, and these
+the radius fall on whole screen pixels at 1x to 2x.
+
+With its own layer, the browser smooths the white letter in gray. With subpixel smoothing, the letter showed red and blue edges, and these
 looked pixelated at 1x to 1.5x. The menu of the switcher keeps its small glyph.
 
 **The state dot of the selected cluster ("Inline", operator ruling 2026-12-10).** A 6px dot stands
@@ -405,20 +406,21 @@ before the cluster name in the switcher. It reads the data of the two banners (`
 - green in the other cases
 
 It is gray while the freshness read is not back, and after a failed read. So it never shows green
-with no data. The freshness
-banner keeps its read and its poll and puts its result in `stores/freshness.ts`, so the dot sends
+with no data. The freshness banner keeps its read and its poll and puts its result in `stores/freshness.ts`, so the dot sends
 no second request. The dot is hidden from a screen reader: the banners give the same state in
 words.
 
 **The sidebar head, option C (operator ruling 2026-12-10).** The collapse button is the first item
 of the head in the two states. It keeps the top-left corner on the axis of the menu icons (center
 x = 32) and does not move during the width motion. Open, the logo and the name come after it.
-Collapsed, the head holds the button only. The brand comes and goes with `t-fade`, in step with the
-width motion. The collapsed sidebar draws no divider under its head, because the line of the head
-already parts it from the menu (`side-nav-collapse.spec.ts`). In the open sidebar, the foot sits on
-the same axis (Q2 B): the health dot has its center at x = 32, and the version lines start under the
-health text. Option A (the button in the foot)
-LOST: the operator found the foot hard to reach.
+Collapsed, the head holds the button only.
+
+The brand comes and goes with `t-fade`, in step with the width motion. Option A (the button in the
+foot) LOST: the operator found the foot hard to reach.
+
+The collapsed sidebar draws no divider under its head, because the line of the head already parts
+it from the menu (`side-nav-collapse.spec.ts`). In the open sidebar, the foot sits on the same axis
+(Q2 B). The health dot has its center at x = 32, and the version lines start under the health text.
 
 ### Motion (#319) — the one scale, applied through the kit
 
