@@ -128,8 +128,9 @@ wide control   .bar-control (base.css): fill var(--slate3), rim var(--bar-contro
 control text   var(--side-fg-hover)   cluster name var(--side-brand-fg)
 dim text       cluster ID, chevron, key hint: var(--side-fg), hover var(--side-fg-hover) (AA)
 past time      rim var(--amber), text var(--hist-bg), icon var(--amber)
-bell           no fill at rest; hover var(--side-control-hover-bg) + var(--bar-icon-hover-line)
-avatar         var(--slate3), hover ring var(--slate) + var(--side-label)
+bell           no fill at rest; hover var(--side-control-hover-bg) + var(--bar-icon-hover-line);
+               press translateY(1px) + var(--bar-control-press-edge)
+avatar         var(--slate3), press var(--slate2), hover ring var(--slate) + var(--side-label)
 cluster glyph  ClusterGlyph: 28px, var(--r-sm), var(--text-glyph) bold, own layer
 state dot      6px before the cluster name: ok / silent / retiring / none (system/clusterDot.ts)
 ```
@@ -380,7 +381,8 @@ bordered and control buttons stand on the same edge. The primary button keeps it
 **The slate top bar (operator rulings 2026-12-09 and 2026-12-10 on the live page, issue 1347).**
 The cluster switcher, the time picker and the search wear the `.bar-control` skin of base.css:
 "Lighter" controls with the weight "Raised" (§2, top bar chrome). A component adds its layout and
-never sets a value of the skin again (`top-bar.spec.ts`).
+never sets a value of the skin again, also not in a state rule (`top-bar.spec.ts`). A named variant
+of another class can set its own rim and text, as `.time-range-hist` does at a past time.
 - Hover makes the fill one step lighter and the rim clearly lighter, in `--dur-quick`.
 - A press sinks the control 1px and takes its drop away. A bar control does not shrink, because
   97% of the wide search is a jump of 10px.
@@ -405,8 +407,11 @@ before the cluster name in the switcher. It reads the data of the two banners (`
 - red when a scanner is silent past the freshness window
 - green in the other cases
 
-It is gray while the freshness read is not back, and after a failed read. So it never shows green
-with no data. The freshness banner keeps its read and its poll and puts its result in `stores/freshness.ts`, so the dot sends
+It is gray while the freshness read is not back, and after a failed read. After a failed read, a
+silent scanner in the rows of the last good read still turns it red. So it never shows green with
+no data. It follows the clock of the retirement line, so it turns amber with that line.
+
+The freshness banner keeps its read and its poll and puts its result in `stores/freshness.ts`, so the dot sends
 no second request. The dot is hidden from a screen reader: the banners give the same state in
 words.
 

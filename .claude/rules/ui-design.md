@@ -37,7 +37,8 @@ the change touches. Three tips have rulings:
   at the left, and the search sits in the middle (320px at most). The bell and the avatar sit at the
   right. The bar names no page.
 - The cluster switcher, the time picker and the search wear `.bar-control` (base.css). A component
-  adds its layout and never sets a value of the skin again (`top-bar.spec.ts`).
+  adds its layout and never sets a value of the skin again, also not in a state rule
+  (`top-bar.spec.ts`). A named variant, such as `.time-range-hist`, can set its own rim and text.
 - A cluster glyph is `components/chrome/ClusterGlyph.vue`. Never draw a glyph of your own.
 - The state dot of the cluster reads `stores/freshness.ts`, which the freshness banner fills. Do not
   send a second freshness read for it.
