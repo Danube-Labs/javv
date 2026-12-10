@@ -320,6 +320,14 @@ onMounted(async () => {
   font-size: var(--text-facet-label);
   font-family: var(--font-mono);
 }
+/* the foot of the open sidebar on the axis of the menu icons (operator ruling Q2 B, 2026-12-10):
+   the center of the health dot at x = 32, the version lines under the health text at x = 46 */
+.sidebar:not(.collapsed) .sweep {
+  padding-left: 14px;
+}
+.sidebar:not(.collapsed) .side-version {
+  padding-left: 32px;
+}
 .sweep-dot {
   width: 8px;
   height: 8px;

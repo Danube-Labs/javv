@@ -90,6 +90,14 @@ describe('the head of the sidebar', () => {
     for (const g of groups.slice(1)) expect(g.find('.side-sep').exists()).toBe(true)
   })
 
+  it('open, the foot sits on the axis: the health dot centered at x = 32, the versions at x = 46', () => {
+    // the foot starts at x = 14; the dot is 8px wide and the gap to the health text is 10px
+    expect(rule('.sidebar:not(.collapsed) .sweep')).toContain('padding-left: 14px;')
+    expect(rule('.sweep')).toContain('gap: 10px;')
+    expect(rule('.sweep-dot')).toContain('width: 8px;')
+    expect(rule('.sidebar:not(.collapsed) .side-version')).toContain('padding-left: 32px;')
+  })
+
   it('the head is 57px with its line; the button sits at x = 18 in both states (center x = 32)', () => {
     expect(rule('.side-top')).toContain('height: 57px;')
     expect(rule('.side-top')).toContain('border-bottom: 1px solid var(--side-foot-line);')

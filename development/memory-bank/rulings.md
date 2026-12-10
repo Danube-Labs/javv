@@ -238,6 +238,7 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-12-10 | The cluster glyph is "Clean 15px": 28px, `--r-sm`, a bold letter, on its own layer. One kit piece (`ClusterGlyph`) for the cluster switcher and the table of All clusters. | 1347 |
 | 2026-12-10 | A 6px dot before the name of the selected cluster gives its state from the data of the two banners ("Inline"). It is gray while the freshness read is not back. | 1347 |
 | 2026-12-10 | The collapse button of the sidebar is the first item of its head (option C). It keeps the top-left corner in the two states. The brand comes and goes with `t-fade`. Option A (the button in the foot) is out: the operator found it hard to reach. | 1347 |
+| 2026-12-10 | In the open sidebar, the foot sits on the axis of the menu icons (Q2 B): the health dot has its center at x = 32, and the version lines start under the health text. | 1347 |
 | 2026-12-10 | Each transition takes the curve `--ease-out` (Q2 B). A transition with no curve got the `ease` of the browser, so 44 transitions in 26 files changed. Animations keep their own curves. | 1347 |
 | 2026-12-10 | The quiet text on the press fill (4.39 to 1) is issue 1353. Issue 1347 does not change it. | 1353 |
 

@@ -415,7 +415,9 @@ of the head in the two states. It keeps the top-left corner on the axis of the m
 x = 32) and does not move during the width motion. Open, the logo and the name come after it.
 Collapsed, the head holds the button only. The brand comes and goes with `t-fade`, in step with the
 width motion. The collapsed sidebar draws no divider under its head, because the line of the head
-already parts it from the menu (`side-nav-collapse.spec.ts`). Option A (the button in the foot)
+already parts it from the menu (`side-nav-collapse.spec.ts`). In the open sidebar, the foot sits on
+the same axis (Q2 B): the health dot has its center at x = 32, and the version lines start under the
+health text. Option A (the button in the foot)
 LOST: the operator found the foot hard to reach.
 
 ### Motion (#319) — the one scale, applied through the kit
