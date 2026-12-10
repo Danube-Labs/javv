@@ -6,12 +6,12 @@
  * available before the v1.1 metrics rollup — never across scanners (the seg lens picks the
  * server's by_scanner split, exactly like Overview). I3: at T<now the store goes `limited`,
  * the screen renders LimitedHistoricalNotice, and no query is emitted (unit-guarded).
- * Issue-384 split: the fleet table lives in components/dashboards/FleetTable.vue; the
- * scanner-lens bucket math is the shared pure helper lib/scannerLens.ts.
+ * The cluster cards live in components/dashboards/FleetCards.vue (issue 1347; the table of issue
+ * 384 before); the scanner-lens bucket math is the shared pure helper lib/scannerLens.ts.
  */
 import { computed, ref, watch } from 'vue'
 
-import FleetTable from '@/components/dashboards/FleetTable.vue'
+import FleetCards from '@/components/dashboards/FleetCards.vue'
 import LimitedHistoricalNotice from '@/components/dashboards/LimitedHistoricalNotice.vue'
 import { useAllClustersStore } from '@/stores/allClusters'
 import { useStalenessStore } from '@/stores/staleness'
@@ -103,7 +103,7 @@ const needAttention = computed(
 
     <template v-else>
       <!-- fleet strip: same joined grammar as Overview, read-only (a fleet severity has no
-           single destination — findings are per-cluster; rows below are the drill-down) -->
+           single destination — findings are per-cluster; cards below are the drill-down) -->
       <div class="stat-band fleet-band">
         <div class="stat-cell">
           <span class="stat-label"><i class="stat-dot" style="background: var(--slate)" />clusters</span>
@@ -115,7 +115,7 @@ const needAttention = computed(
         </div>
       </div>
 
-      <FleetTable :scanner="scanner" :threshold-s="staleness.fleetThresholdS" />
+      <FleetCards :scanner="scanner" :threshold-s="staleness.fleetThresholdS" />
     </template>
   </div>
 </template>

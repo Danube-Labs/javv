@@ -309,19 +309,19 @@ describe('All clusters countdown chip', () => {
     )
   })
 
-  it('shows under the name of a cluster inside its window only', async () => {
+  it('shows next to the name of a cluster inside its window only (issue 1347)', async () => {
     vi.mocked(sdk.listClustersApiV1ClustersGet).mockResolvedValue(
       ok({ clusters: [row(5), row(5, { cluster_id: 'c-alpha', cluster_name: 'alpha', warns_at: at(3) })] }),
     )
     const w = mount(AllClustersView, { global: { plugins: [router] } })
     await flushPromises()
-    const [beta, alpha] = w.findAll('tbody tr')
-    expect(beta!.find('.cluster-info').text()).toContain('retires in 5 days')
+    const [beta, alpha] = w.findAll('.fc-card')
+    expect(beta!.find('.fc-name-line').text()).toContain('retires in 5 days')
     expect(alpha!.text()).not.toContain('retires in')
   })
 
   const alpha = row(5, { cluster_id: 'c-alpha', cluster_name: 'alpha', warns_at: at(30) })
-  const chip = (w: ReturnType<typeof mount>) => w.findAll('tbody tr')[0]!.find('.cluster-info').text()
+  const chip = (w: ReturnType<typeof mount>) => w.findAll('.fc-card')[0]!.find('.fc-name-line').text()
 
   it("moves on the banner's 10-minute tick while the page stays open (issue 787)", async () => {
     vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setInterval', 'clearInterval'] })

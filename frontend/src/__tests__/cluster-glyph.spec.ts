@@ -59,16 +59,16 @@ describe('ClusterGlyph', () => {
     expect(read('styles/tokens.css')).toContain('--text-glyph: 15px;')
   })
 
-  it.each([['components/chrome/ClusterSwitcher.vue'], ['components/dashboards/FleetTable.vue']])(
+  it.each([['components/chrome/ClusterSwitcher.vue'], ['components/dashboards/FleetCards.vue']])(
     '%s uses the one glyph',
     (file) => {
       expect(template(file)).toMatch(/<ClusterGlyph :name="[^"]+" \/>/)
     },
   )
 
-  it('the table of All clusters draws no glyph of its own', () => {
-    expect(template('components/dashboards/FleetTable.vue')).not.toMatch(/class="glyph/)
-    expect(styles('components/dashboards/FleetTable.vue')).not.toMatch(/\.glyph\s*\{/)
+  it('the cards of All clusters draw no glyph of their own', () => {
+    expect(template('components/dashboards/FleetCards.vue')).not.toMatch(/class="glyph/)
+    expect(styles('components/dashboards/FleetCards.vue')).not.toMatch(/\.glyph\s*\{/)
   })
 })
 
