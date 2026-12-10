@@ -67,7 +67,7 @@ describe('the button level', () => {
       expect(cls).not.toContain('ui-btn--bordered')
       expect(cls).not.toContain('ui-btn--head')
       for (const m of button.matchAll(new RegExp(`(?:^|\\n)([^{}\\n]*\\.ui-btn--${variant}[^{}]*)\\{([^}]*)\\}`, 'g'))) {
-        expect(m[2], m[1]).not.toMatch(/box-shadow/)
+        expect(`${m[1]}{${m[2]}}`).not.toMatch(/box-shadow/)
       }
     }
   })
