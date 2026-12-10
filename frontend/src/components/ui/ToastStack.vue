@@ -48,7 +48,7 @@ const ICON: Record<ToastKind, IconName> = { success: 'check', error: 'alert', in
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-overlay);
   color: var(--ink);
   font-size: var(--text-body);
 }

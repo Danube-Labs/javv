@@ -46,12 +46,33 @@
   --r: 12px; /* cards */
   --r-sm: 8px; /* controls */
   --r-chip: 6px; /* chips/tags (5–7px band) */
-  /* the edge under a control in a screen head: 1px, no blur, as GitHub's default button. A soft
-     blurred shadow on every control read as a generic template (issue 1039, option D) */
-  --control-edge: 0 1px 0 rgb(22 35 47 / 6%);
+  /* the layered shadows (DESIGN.md §12 tip 7, operator ruling 2026-12-09 on A/B pictures of each
+     kind of surface, issue 1347). Each level has a 1px contact layer, then layers whose offset and
+     blur double. All take the slate hue, with the light from above */
+  /* controls: the bordered and control buttons and every control of a screen head. The 1px edge of
+     issue 1039 keeps its place, with one close layer under it */
+  --control-edge:
+    0 1px 0 rgb(22 35 47 / 7%),
+    0 1px 2px rgb(22 35 47 / 6%);
+  /* the primary button: a light line inside its top edge and a close drop */
+  --shadow-primary:
+    inset 0 1px 0 rgb(255 255 255 / 14%),
+    0 1px 1px rgb(22 35 47 / 22%),
+    0 2px 4px -1px rgb(22 35 47 / 18%);
+  /* resting: cards, panels, the table card */
   --shadow:
-    0 1px 2px rgba(22, 35, 47, 0.06),
-    0 10px 28px -14px rgba(22, 35, 47, 0.38);
+    0 0 0 1px rgb(22 35 47 / 4%),
+    0 1px 1px rgb(22 35 47 / 5%),
+    0 2px 4px rgb(22 35 47 / 5%),
+    0 6px 12px -6px rgb(22 35 47 / 10%);
+  /* overlay: windows, the side panel and the toasts sit highest */
+  --shadow-overlay:
+    0 0 0 1px rgb(22 35 47 / 5%),
+    0 2px 4px rgb(22 35 47 / 6%),
+    0 8px 16px -4px rgb(22 35 47 / 10%),
+    0 24px 48px -12px rgb(22 35 47 / 24%);
+  /* scroll areas: the fade at the edge of a pinned column, once the table scrolls */
+  --scroll-edge: rgb(22 35 47 / 14%);
   --backdrop: rgba(22, 35, 47, 0.46); /* modal backdrop (the prototype calls it .modal-scrim) */
   /* glass drawer (operator 2026-07-17): semi-opaque panel over a backdrop blur; the edge is
      NEUTRAL slate-alpha — the beige --line hairline glowed against the dark backdrop */
@@ -117,11 +138,19 @@
      not severity: never let a `--sev-*` token leak in here to solve a legibility problem. */
   --val-act-not-fg: #ef9d92;
   --dd-on-bg: rgba(236, 126, 84, 0.1);
-  --dd-shadow: 0 14px 40px -16px rgba(22, 35, 47, 0.4);
+  /* floating: the menus (layered, issue 1347) */
+  --dd-shadow:
+    0 0 0 1px rgb(22 35 47 / 5%),
+    0 2px 4px rgb(22 35 47 / 6%),
+    0 8px 16px -4px rgb(22 35 47 / 10%),
+    0 20px 32px -12px rgb(22 35 47 / 18%);
   /* the edge of a popover with no border line (operator ruling 2026-11-17 on built pictures,
      issue 1240, E2): a filter, not a box shadow, so it follows the arrow too. The 1px part keeps
-     the card apart from a white card under it; the box shadows above give no edge at the top. */
-  --pop-drop: drop-shadow(0 0 1px rgba(22, 35, 47, 0.32)) drop-shadow(0 10px 16px rgba(22, 35, 47, 0.18));
+     the card apart from a white card under it; the box shadows above give no edge at the top.
+     Layered with a close drop (issue 1347) */
+  --pop-drop:
+    drop-shadow(0 0 1px rgb(22 35 47 / 30%)) drop-shadow(0 2px 3px rgb(22 35 47 / 8%))
+    drop-shadow(0 12px 18px rgb(22 35 47 / 14%));
   --control-hover-line: #d8cfc0;
   --control-hover-bg: #f4eee2; /* the visible hover wash — border-shift alone is invisible */
   --control-active-bg: #ece4d3; /* pressed */

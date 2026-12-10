@@ -66,7 +66,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
   border: 1px solid var(--glass-edge);
   border-radius: var(--r);
   overflow: hidden;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-overlay);
   height: 100%;
   display: flex;
   flex-direction: column;

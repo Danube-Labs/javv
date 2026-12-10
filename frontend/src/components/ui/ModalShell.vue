@@ -53,7 +53,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
 .modal {
   background: var(--card);
   border-radius: var(--r);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-overlay);
   max-height: 90vh;
   display: flex;
   flex-direction: column;

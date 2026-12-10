@@ -313,10 +313,11 @@ html [class*=' p-'] {
 }
 /* the pinned column's edge appears only once the table is scrolled: cells sliding under it
    would otherwise show their cut text right against it. A scroll-driven animation on the
-   scroller sets how strong the line is, in CSS alone. The line is a 1px pseudo-element inside the
-   cell, not a box-shadow: any shadow on a pinned cell, even a transparent one, makes Chrome drop
-   the column's subpixel text, so it would render differently at rest. A table that fits has no
-   scroll timeline and keeps no line; browsers without scroll timelines (Firefox today) skip the
+   scroller sets how strong the edge is, in CSS alone. The edge is a 10px fade (the scroll level
+   of the layered shadows, issue 1347) on a pseudo-element just outside the cell, not a
+   box-shadow: any shadow on a pinned cell, even a transparent one, makes Chrome drop the
+   column's subpixel text, so it would render differently at rest. A table that fits has no
+   scroll timeline and keeps no edge; browsers without scroll timelines (Firefox today) skip the
    whole block. */
 @property --tbl-pin-edge {
   syntax: '<percentage>';
@@ -333,13 +334,14 @@ html [class*=' p-'] {
   .tbl-scroll-pin .tbl td:first-child::after {
     content: '';
     position: absolute;
-    inset: 0 0 0 auto;
-    width: 1px;
-    background: color-mix(in srgb, var(--line) var(--tbl-pin-edge), transparent);
+    inset: 0 -10px 0 auto;
+    width: 10px;
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--scroll-edge) var(--tbl-pin-edge), transparent),
+      transparent
+    );
     pointer-events: none;
-  }
-  .tbl-scroll-pin .tbl th:first-child::after {
-    background: color-mix(in srgb, var(--table-head-line) var(--tbl-pin-edge), transparent);
   }
 }
 @keyframes tbl-pin-edge {

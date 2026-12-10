@@ -137,6 +137,78 @@ describe('colours that must differ without hue (issue 659)', () => {
   })
 })
 
+/**
+ * The layered shadows (DESIGN.md §12 tip 7, operator ruling 2026-12-09, issue 1347): each level
+ * has a 1px contact layer, every layer takes the slate hue (the primary's inner top line is white),
+ * and the light comes from above, so no layer has a negative y offset.
+ */
+describe('the layered shadows (issue 1347)', () => {
+  const value = (name: string): string => {
+    const v = tokensCss.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]
+    if (!v) throw new Error(`--${name} is missing from tokens.css`)
+    return v.replace(/\s+/g, ' ').trim()
+  }
+  /** split on the commas between layers, not on those inside rgb() or drop-shadow() */
+  const layers = (v: string): string[] => {
+    const out: string[] = []
+    let depth = 0
+    let cur = ''
+    for (const ch of v) {
+      if (ch === '(') depth++
+      if (ch === ')') depth--
+      if (ch === ',' && depth === 0) {
+        out.push(cur.trim())
+        cur = ''
+      } else cur += ch
+    }
+    return [...out, cur.trim()]
+  }
+  const BOX = ['shadow', 'shadow-overlay', 'dd-shadow', 'control-edge', 'shadow-primary']
+  const SLATE = /^rgb\(22 35 47 \/ \d+%\)$/
+
+  it.each(BOX)('--%s takes only the slate hue, with the light from above', (name) => {
+    for (const layer of layers(value(name))) {
+      const color = /rgb\([^)]*\)/.exec(layer)?.[0] ?? ''
+      const inset = layer.startsWith('inset ')
+      if (inset) expect(color).toBe('rgb(255 255 255 / 14%)')
+      else expect(color, `${name}: ${layer}`).toMatch(SLATE)
+      const y = Number.parseFloat(layer.replace(/^inset /, '').split(' ')[1] ?? 'NaN')
+      expect(y, `${name}: ${layer}`).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it.each(['shadow', 'shadow-overlay', 'dd-shadow'])('--%s starts with a 1px contact ring', (name) => {
+    expect(layers(value(name))[0]).toMatch(/^0 0 0 1px rgb\(22 35 47 \/ \d+%\)$/)
+  })
+
+  it.each(['shadow', 'shadow-overlay', 'dd-shadow'])('--%s has more than one layer, each further out than the one before', (name) => {
+    const blurs = layers(value(name)).map((l) => Number.parseFloat(l.split(' ')[2] ?? 'NaN'))
+    expect(blurs.length).toBeGreaterThan(2)
+    for (let i = 1; i < blurs.length; i++) expect(blurs[i]!).toBeGreaterThan(blurs[i - 1]!)
+  })
+
+  it('the overlay sits higher than the resting level', () => {
+    const reach = (name: string) => Math.max(...layers(value(name)).map((l) => Number.parseFloat(l.split(' ')[2] ?? '0')))
+    expect(reach('shadow-overlay')).toBeGreaterThan(reach('shadow'))
+  })
+
+  it('the control edge keeps its 1px contact edge first, and the primary has its light top line', () => {
+    expect(layers(value('control-edge'))[0]).toMatch(/^0 1px 0 rgb\(22 35 47 \/ \d+%\)$/)
+    expect(layers(value('shadow-primary'))[0]).toBe('inset 0 1px 0 rgb(255 255 255 / 14%)')
+  })
+
+  it('the popover edge is a 1px slate ring and drops under it, in the slate hue', () => {
+    const drops = value('pop-drop').match(/drop-shadow\([^()]*\([^)]*\)\)/g) ?? []
+    expect(drops.length).toBeGreaterThan(1)
+    expect(drops[0]).toMatch(/^drop-shadow\(0 0 1px rgb\(22 35 47 \/ \d+%\)\)$/)
+    for (const d of drops) expect(d).toMatch(/rgb\(22 35 47 \/ \d+%\)\)$/)
+  })
+
+  it('the fade at the edge of a pinned column is slate', () => {
+    expect(value('scroll-edge')).toMatch(SLATE)
+  })
+})
+
 describe('state token map', () => {
   it.each(STATES)('%s round-trips to CSS custom properties that exist', (state) => {
     for (const part of ['fg', 'bg', 'line'] as const) {
