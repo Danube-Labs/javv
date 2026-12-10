@@ -215,7 +215,7 @@ button {
   font-size: var(--text-body);
   font-weight: 600;
   cursor: default;
-  transition: background var(--dur-quick);
+  transition: background var(--dur-quick) var(--ease-out);
 }
 button:hover:not(:disabled) {
   background: var(--slate);

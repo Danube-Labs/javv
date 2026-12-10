@@ -172,8 +172,8 @@ onMounted(async () => {
   background: var(--side-control-bg);
   color: var(--side-fg);
   transition:
-    background var(--dur-quick),
-    color var(--dur-quick);
+    background var(--dur-quick) var(--ease-out),
+    color var(--dur-quick) var(--ease-out);
 }
 .side-collapse:hover {
   background: var(--side-control-hover-bg);
@@ -241,7 +241,7 @@ onMounted(async () => {
   color: var(--side-fg);
   font-size: var(--text-nav-item);
   text-decoration: none;
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
   position: relative;
   white-space: nowrap;
 }
@@ -329,8 +329,8 @@ onMounted(async () => {
   letter-spacing: 0.04em;
   text-decoration: none;
   transition:
-    background var(--dur-quick),
-    color var(--dur-quick);
+    background var(--dur-quick) var(--ease-out),
+    color var(--dur-quick) var(--ease-out);
 }
 /* the side-item grammar: the sidebar's own wash, pressed and focus ring */
 .side-version:hover {

@@ -29,7 +29,8 @@ the change touches. Three tips have rulings:
 - A button takes the font family of its parent (`button { font-family: inherit; }` in base.css).
   Do not set a font family on a button to get the UI face back.
 - A transition or an animation takes its duration from `--dur-*`, never from a number. A loop
-  (`infinite`) keeps its own time. `style-rules.spec.ts` fails a number.
+  (`infinite`) keeps its own time. Each transition takes the curve `var(--ease-out)` too, and a
+  transition with no curve fails. `style-rules.spec.ts` fails a number and another curve.
 
 **Where the grammar comes from — three sources, in this order**
 1. **The prototype** (`handoff/v4/` jsx + `handoff/docs/SCREENS.md`) is the reference point for a

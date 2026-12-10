@@ -305,7 +305,7 @@ html [class*=' p-'] {
 }
 .tbl-scroll-pin .tbl td:first-child {
   background: var(--card);
-  transition: background var(--dur-quick) ease-out;
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .tbl-scroll-pin .tbl-hover tbody tr:hover td:first-child {
   background: var(--row-hover);
@@ -438,7 +438,7 @@ html [class*=' p-'] {
   border-bottom: 0;
 }
 .tbl-hover.tbl-hover tbody tr {
-  transition: background var(--dur-quick) ease-out;
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .tbl-hover.tbl-hover tbody tr:hover {
   background: var(--row-hover);
@@ -456,7 +456,7 @@ html [class*=' p-'] {
    you can grab must light up like every other interactive control */
 .tbl-reorder.tbl-reorder thead th.th-drag {
   cursor: grab; /* the ruled exception to arrow-everywhere: drag is a different verb (DESIGN.md §5) */
-  transition: background var(--dur-quick) ease-out, color var(--dur-quick) ease-out;
+  transition: background var(--dur-quick) var(--ease-out), color var(--dur-quick) var(--ease-out);
 }
 .tbl-reorder.tbl-reorder thead th.th-drag:active {
   cursor: grabbing;
@@ -662,8 +662,8 @@ html [class*=' p-'] {
 .facet-row,
 .modal-close {
   transition:
-    background var(--dur-quick) ease-out,
-    border-color var(--dur-quick) ease-out;
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 .state-opt:hover:not(:disabled):not(.state-opt-on),
 .vex-chip:hover:not(:disabled):not(.vex-chip-on),
@@ -717,7 +717,7 @@ html [class*=' p-'] {
   border-radius: 4px;
   border: 1.5px solid var(--facet-check-line);
   flex: none;
-  transition: var(--dur-quick);
+  transition: var(--dur-quick) var(--ease-out);
 }
 .facet-on .facet-check {
   background: var(--coral);
@@ -757,7 +757,7 @@ html [class*=' p-'] {
   border-left: 1px solid var(--line2);
 }
 button.stat-cell {
-  transition: background var(--dur-quick);
+  transition: background var(--dur-quick) var(--ease-out);
 }
 button.stat-cell:hover {
   background: var(--control-hover-bg);
@@ -827,7 +827,7 @@ button.stat-cell:focus-visible {
 .cell-go {
   color: var(--dash-muted);
   margin-left: 4px;
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 button.stat-cell:hover .cell-go,
 .tbl-hover tbody tr:hover .cell-go {
@@ -881,8 +881,8 @@ button.stat-cell:hover .cell-go,
 .tbl tbody td:has(.val-act) {
   position: relative;
   transition:
-    background-color var(--dur-quick),
-    box-shadow var(--dur-quick);
+    background-color var(--dur-quick) var(--ease-out),
+    box-shadow var(--dur-quick) var(--ease-out);
 }
 /* wash + hairline, never border-only (§2). The bar alone was not enough — with nothing lit
    until it appeared there was no cue that a cell was actionable at all. Inset shadow rather
@@ -993,9 +993,9 @@ button.stat-cell:hover .cell-go,
   border: 1px solid var(--slate3);
   color: var(--table-head-fg);
   transition:
-    color var(--dur-quick),
-    background-color var(--dur-quick),
-    border-color var(--dur-quick);
+    color var(--dur-quick) var(--ease-out),
+    background-color var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 /* wash + border together — a border shift alone is invisible (DESIGN.md §2) */
 .val-act-btn:hover {

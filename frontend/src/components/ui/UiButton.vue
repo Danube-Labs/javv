@@ -43,8 +43,8 @@ withDefaults(
   color: var(--ink);
   cursor: default;
   transition:
-    background var(--dur-quick) ease,
-    border-color var(--dur-quick) ease;
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 .ui-btn:hover:not(:disabled) {
   background: var(--control-hover-bg);
@@ -98,8 +98,8 @@ withDefaults(
   background: var(--slate2);
   color: var(--kev-fg);
   transition:
-    background var(--dur-quick) ease,
-    border-color var(--dur-quick) ease,
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out),
     transform var(--dur-quick) var(--ease-out);
 }
 .ui-btn--primary::after {

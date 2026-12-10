@@ -159,7 +159,7 @@ function revoke(row: ApprovalRow) {
 }
 /* link affordance on the identifier, the findings-grid grammar */
 :deep(.cve-link) {
-  transition: color var(--dur-quick) ease-out;
+  transition: color var(--dur-quick) var(--ease-out);
 }
 .tbl-hover tbody tr:hover :deep(.cve-link) {
   color: var(--coral-text);

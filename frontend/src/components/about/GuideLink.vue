@@ -59,8 +59,8 @@ const open = ref(false)
   text-underline-offset: 2px;
   white-space: nowrap;
   transition:
-    background var(--dur-quick),
-    border-color var(--dur-quick);
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 .gl-text:hover {
   background: var(--control-hover-bg);
@@ -84,8 +84,8 @@ const open = ref(false)
   background: transparent;
   color: var(--soft);
   transition:
-    background var(--dur-quick),
-    border-color var(--dur-quick);
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 .gl-icon:hover,
 .gl-icon[aria-expanded='true'] {
@@ -133,8 +133,8 @@ const open = ref(false)
   font-weight: 600;
   text-decoration: none;
   transition:
-    background var(--dur-quick),
-    border-color var(--dur-quick);
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 .gl-pop-link:hover {
   background: var(--control-hover-bg);

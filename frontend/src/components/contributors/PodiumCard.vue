@@ -55,8 +55,8 @@ const sla = computed(() =>
   color: inherit;
   text-decoration: none;
   transition:
-    background var(--dur-quick),
-    border-color var(--dur-quick);
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
   background: var(--panel);
   position: relative;
 }

@@ -820,3 +820,50 @@ describe('style rules: each duration is a motion token', () => {
     ])
   })
 })
+
+/**
+ * One motion curve (DESIGN.md §4 and §5, operator ruling Q2 B of 2026-12-10, issue 1347): each
+ * part of a transition takes `var(--ease-out)`. A transition that names no curve gets the `ease`
+ * of the browser, so it fails too. Animations keep their own curves: the scroll-driven edge of a
+ * pinned column is `linear`, and the loops keep theirs.
+ */
+const curvesOff = (rel: string, source: string): string[] => {
+  const css = rel.endsWith('.vue') ? [...source.matchAll(/<style[\s\S]*?<\/style>/g)].map((m) => m[0]).join('\n') : source
+  const hits: string[] = []
+  for (const m of css.matchAll(/(?<![\w-])transition\s*:([^;{}]*);/g)) {
+    const value = m[1]!.replace(/\s+/g, ' ').trim()
+    if (value === 'none') continue
+    let depth = 0
+    let cur = ''
+    const parts: string[] = []
+    for (const ch of value) {
+      if (ch === '(') depth++
+      if (ch === ')') depth--
+      if (ch === ',' && depth === 0) {
+        parts.push(cur.trim())
+        cur = ''
+      } else cur += ch
+    }
+    parts.push(cur.trim())
+    for (const part of parts) if (!part.includes('var(--ease-out)')) hits.push(`${rel}: ${part}`)
+  }
+  return hits
+}
+
+describe('style rules: each transition takes the curve token', () => {
+  it('no transition in src has a curve other than var(--ease-out)', () => {
+    const files = walk(SRC).filter((p) => /\.(vue|css)$/.test(p))
+    const hits = files.flatMap((p) => curvesOff(relative(SRC, p).split('\\').join('/'), readFileSync(p, 'utf8')))
+    expect(hits).toEqual([])
+  })
+
+  it('the check finds a keyword curve and a missing curve, and lets the token and none pass', () => {
+    expect(curvesOff('x.css', '.a { transition: color var(--dur-quick) ease-out; }')).toEqual(['x.css: color var(--dur-quick) ease-out'])
+    expect(curvesOff('x.css', '.a { transition: var(--dur-quick); }')).toEqual(['x.css: var(--dur-quick)'])
+    expect(
+      curvesOff('x.vue', '<style>\n.a {\n  transition:\n    color var(--dur-quick) var(--ease-out),\n    background var(--dur-quick) ease;\n}\n</style>'),
+    ).toEqual(['x.vue: background var(--dur-quick) ease'])
+    expect(curvesOff('x.css', '.a { transition: none; }')).toEqual([])
+    expect(curvesOff('x.css', '.a { animation: tbl-pin-edge linear both; }')).toEqual([])
+  })
+})

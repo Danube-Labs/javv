@@ -259,7 +259,7 @@ const nsLabel = (r: ImageRow) =>
 }
 /* the affordance carrier — identifier takes the link treatment on row hover (ruled) */
 .img-link {
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 :deep(.tbl-hover tbody tr:hover) .img-link {
   color: var(--coral-text);
@@ -269,7 +269,7 @@ const nsLabel = (r: ImageRow) =>
 .cell-go {
   color: var(--dash-muted);
   margin-left: 4px;
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 :deep(.tbl-hover tbody tr:hover) .cell-go {
   color: var(--coral-text);

@@ -220,8 +220,10 @@ every outside host unanswered. Neither face is on the vendored detector's overus
   the only durations/curves (see §5 "Motion"), except `var(--dur-pour)` (380ms), the open of the
   genie motion of the four popovers (§9, issue 1240). A transition or an animation takes its
   duration from these tokens, never from a number (operator ruling 2026-12-10, issue 1347). A loop
-  (`infinite`) keeps its own time: the loading pulse and the job sweeps. `style-rules.spec.ts`
-  fails a number.
+  (`infinite`) keeps its own time: the loading pulse and the job sweeps. Each transition also takes
+  the curve `var(--ease-out)`, and a transition with no curve fails too, because the browser then
+  uses `ease` (operator ruling Q2 B, 2026-12-10). An animation keeps its own curve: the scroll-driven
+  edge of a pinned column is `linear`. `style-rules.spec.ts` fails a number and another curve.
 - Content: max `var(--screen-max-w)` (1380px) centered, padding `var(--content-pad)`; grid gap `var(--grid-gap)`.
   **Data-dense table screens opt out via route `meta: { wide: true }`** (full viewport width —
   operator ruling 2026-07-09: an internal table scrollbar beside dead margin is worse than a

@@ -113,7 +113,7 @@ function goFindings(query: Record<string, string>) {
 }
 /* the affordance carrier — same convention as the grid's cve-link */
 .ns-link {
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 .tbl-hover tbody tr:hover .ns-link {
   color: var(--coral-text);
