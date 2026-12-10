@@ -21,8 +21,10 @@
   --bg: #efeadf; /* one step deeper than the cards — the canvas recedes, surfaces lift */
   --card: #ffffff;
   --panel: #fbfaf6;
-  --line: #e7e0d3;
-  --line2: #f0ebe0;
+  /* the lines take the slate hue at their old lightness (DESIGN.md §12 tip 4, operator ruling
+     2026-12-10, issue 1347): OKLCH chroma 0.006, hue 247. The surfaces and the meter track stay warm */
+  --line: #dee1e5;
+  --line2: #e8ecef;
   --ink: #1b2935;
   --soft: #5d6a74; /* AA (≥4.5:1) on card/panel/bg/line2 — the floor for any text */
   --muted: #9aa3aa; /* decorative/disabled ONLY (dashes, gauge fills) — never text (fails AA) */
@@ -114,13 +116,13 @@
   --text-chip-sm: 9.5px; /* KEV tag, package-type tag */
 
   /* -- filter chrome — promoted from the prototype's filters CSS --------- */
-  --facet-check-line: #cfc8ba;
-  --fpill-line: #e0d2c5;
+  --facet-check-line: #c6c9cc;
+  --fpill-line: #d2d5d8;
   --fpill-x-hover-bg: #f3e2d9;
   /* NOT-pill op words (issue 349, ruled 2026-07-17): the one red accent on the hollow
      exclude pill — same hue as the critical ramp, semantic role of its own */
   --fpill-not-op: #b5231a;
-  --add-filter-line: #b0a48c; /* darkened 2026-07-16: the dashed ghost was invisible on the canvas */
+  --add-filter-line: #a2a6a9; /* darkened 2026-07-16: the dashed ghost was invisible on the canvas */
   --add-filter-hover-bg: #fdf4ef;
   /* the hover STATE LAYER on a filterable cell (issue 349 §2, ruled 2026-07-28). A translucent
      layer of our own on-surface slate — NOT a solid tint and NOT a complementary hue, which is
@@ -151,7 +153,7 @@
   --pop-drop:
     drop-shadow(0 0 1px rgb(22 35 47 / 30%)) drop-shadow(0 2px 3px rgb(22 35 47 / 8%))
     drop-shadow(0 12px 18px rgb(22 35 47 / 14%));
-  --control-hover-line: #d8cfc0;
+  --control-hover-line: #cdd1d4;
   --control-hover-bg: #f4eee2; /* the visible hover wash — border-shift alone is invisible */
   --control-active-bg: #ece4d3; /* pressed */
 

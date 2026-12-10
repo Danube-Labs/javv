@@ -75,8 +75,8 @@ export const CHART_ACCENT = '#21384a'
 /** Chart chrome literals — same hexes as the named tokens (pinned by the tokens test).
  * ECharts canvas can't resolve CSS vars, so charts read these instead of raw hexes. */
 export const CHART_UI = {
-  axisLine: '#e7e0d3', // --line
-  splitLine: '#f0ebe0', // --line2
+  axisLine: '#dee1e5', // --line
+  splitLine: '#e8ecef', // --line2
   label: '#5d6a74', // --soft
   tooltipBg: '#16232f', // --slate
   tooltipFg: '#f3eee6', // --side-brand-fg

@@ -209,6 +209,61 @@ describe('the layered shadows (issue 1347)', () => {
   })
 })
 
+/**
+ * Tip 4, the blue grays (DESIGN.md §12, operator rulings 2026-12-09 and 2026-12-10, issue 1347):
+ * the lines take the slate hue at their old lightness. The text and icon grays were already at the
+ * slate hue. The warm paper surfaces and the meter track stay warm.
+ */
+describe('the lines take the slate hue (issue 1347)', () => {
+  const hex = (name: string): string => {
+    const v = tokensCss.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))?.[1]
+    if (!v) throw new Error(`--${name} is not a hex token in tokens.css`)
+    return v.toLowerCase()
+  }
+  /** OKLCH chroma and hue of a hex */
+  const ch = (h: string): { c: number; h: number } => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(h.slice(i, i + 2), 16) / 255
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+    }) as [number, number, number]
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+    const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+    return { c: Math.hypot(A, B), h: ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360 }
+  }
+  const LINES = {
+    line: '#dee1e5',
+    line2: '#e8ecef',
+    'control-hover-line': '#cdd1d4',
+    'facet-check-line': '#c6c9cc',
+    'fpill-line': '#d2d5d8',
+    'add-filter-line': '#a2a6a9',
+  }
+
+  it.each(Object.entries(LINES))('--%s is %s, on the slate hue', (name, value) => {
+    expect(hex(name)).toBe(value)
+    const { c, h } = ch(value)
+    expect(c).toBeLessThan(0.01)
+    // at chroma 0.006 the rounding to 8-bit hex moves the hue by up to 8 degrees (240 to 255.5)
+    expect(Math.abs(h - 247)).toBeLessThan(10)
+  })
+
+  it.each(['bg', 'panel', 'meter-track'])('--%s stays warm', (name) => {
+    const { c, h } = ch(hex(name))
+    expect(c).toBeGreaterThan(0.004)
+    expect(h).toBeGreaterThan(40)
+    expect(h).toBeLessThan(110)
+  })
+
+  it('the PrimeVue surface scale keeps the two lines of tokens.css', () => {
+    const preset = readFileSync(resolve(process.cwd(), 'src/theme/preset.ts'), 'utf8')
+    expect(preset).toContain(`200: '${LINES.line2}' /* --line2 */`)
+    expect(preset).toContain(`300: '${LINES.line}' /* --line */`)
+  })
+})
+
 describe('state token map', () => {
   it.each(STATES)('%s round-trips to CSS custom properties that exist', (state) => {
     for (const part of ['fg', 'bg', 'line'] as const) {
