@@ -119,6 +119,23 @@ sweep dot      var(--health-ok-dot) + ring var(--sweep-ok-ring)          version
 Icons in chrome: `<AppIcon name="…">` — the javv stroke set ported verbatim from the prototype.
 Never an icon font / emoji / other icon library in app chrome.
 
+### Top bar chrome (the slate bar, issue 1347, operator rulings 2026-12-09 and 2026-12-10 on the live page)
+```
+bar            var(--slate), 57px with its line var(--side-foot-line)
+wide control   .bar-control (base.css): fill var(--slate3), rim var(--bar-control-line),
+               edge var(--bar-control-edge); hover var(--bar-control-hover-bg) +
+               var(--bar-control-hover-line); press translateY(1px) + var(--bar-control-press-edge)
+control text   var(--side-fg-hover)   cluster name var(--side-brand-fg)
+dim text       cluster ID, chevron, key hint: var(--side-fg), hover var(--side-fg-hover) (AA)
+past time      rim var(--amber), text var(--hist-bg), icon var(--amber)
+bell           no fill at rest; hover var(--side-control-hover-bg) + var(--bar-icon-hover-line);
+               press translateY(1px) + var(--bar-control-press-edge)
+avatar         var(--slate3), press var(--slate2), hover ring var(--slate) + var(--side-label)
+cluster glyph  ClusterGlyph: 28px, var(--r-sm), var(--text-glyph) bold, own layer
+state dot      6px before the cluster name (system/clusterDot.ts): ok var(--health-ok-dot),
+               silent var(--bar-dot-down), retiring var(--bar-dot-degraded), none var(--health-none-dot)
+```
+
 ### Filter chrome (promoted from the prototype's filters CSS)
 ```
 facet checkbox   var(--facet-check-line)      pill border   var(--fpill-line)
@@ -185,6 +202,7 @@ IDs. No third family, no ad-hoc sizes — the scale tokens:
 --text-table-header 10.5px mono UPPERCASE   --text-facet-label 10px mono/700 UPPERCASE
 --text-sm 11px               --text-mono-cell 12.5px mono
 --text-brand-word 21px       --text-nav-item 13.5px       --text-sweep-strong 11.5px
+--text-glyph 15px/700 (the letter of the cluster glyph)
 --text-control 12px (facet rows, pills, add-filter)       --text-facet-count 10.5px mono
 --text-dd-item 12.5px        --text-dd-head 9.5px mono UPPERCASE
 --text-quiet-action 11.5px (clear-all/clear-field text buttons)
@@ -220,6 +238,16 @@ every outside host unanswered. Neither face is on the vendored detector's overus
 - Sidebar `var(--sidebar-w)` (226px, slate) collapsible to `var(--sidebar-w-rail)` (64px);
   facet rail `var(--facet-rail-w)` (218px); section menu `var(--section-nav-w)` (198px,
   `SectionNav`: Settings' sub-pages and the Guide's sections).
+- **The top bar and the sidebar head** (operator rulings 2026-12-09 and 2026-12-10 on the live
+  page, issue 1347). The two are 57px with their 1px line. So the two lines sit on one pixel row,
+  and a 40px control of the bar starts on a whole pixel (y = 8). The bar is a grid of three columns:
+  - the cluster switcher and the time picker at the left
+  - the search in the middle column (320px at most)
+  - the bell and the avatar at the right
+
+  The search sits at the center when the side groups leave room. At the 1024 floor, the cluster ID
+  and the search hint get shorter first, so the bell and the avatar stay in the bar. The bar does
+  not name the page: the title card names it (the ruling of 2026-07-15 stays).
 - Motion: `var(--ease-out)` with `var(--dur-quick)` (120ms) / `var(--dur-panel)` (200ms) —
   the only durations/curves (see §5 "Motion"), except `var(--dur-pour)` (380ms), the open of the
   genie motion of the four popovers (§9, issue 1240). The operator ruled the rules below on
@@ -350,6 +378,59 @@ shadcn/ui and Tailwind, and it read as a generic template. The kit owns the rule
 slot (for example the Users card on Users and roles) is not a screen head. Outside a head, the
 bordered and control buttons stand on the same edge. The primary button keeps its bevel
 (`--shadow-primary`) in a head too.
+
+**The slate top bar (operator rulings 2026-12-09 and 2026-12-10 on the live page, issue 1347).**
+The cluster switcher, the time picker and the search wear the `.bar-control` skin of base.css:
+"Lighter" controls with the weight "Raised" (§2, top bar chrome). A component adds its layout and
+never sets a value of the skin again, also not in a state rule (`top-bar.spec.ts`). A named variant
+of another class can set its own rim and text, as `.time-range-hist` does at a past time.
+- Hover makes the fill one step lighter and the rim clearly lighter, in `--dur-quick`.
+- A press sinks the control 1px and takes its drop away. A bar control does not shrink, because
+  97% of the wide search is a jump of 10px.
+- Focus is the coral ring of the app. Under reduced motion nothing moves, and a press is the
+  darker fill `--slate2`.
+- At a past time, the time picker keeps the slate fill and gets an amber rim and light amber text
+  ("amber rim"). The hover keeps the rim and the text readable. The history line under the bar stays.
+- The bell has no fill at rest. The avatar is `--slate3`.
+
+**The cluster glyph ("Clean 15px", operator ruling 2026-12-10).** One kit piece,
+`components/chrome/ClusterGlyph.vue`, for the cluster switcher and the table of All clusters: 28px,
+`--r-sm`, a bold letter in `--text-glyph`, on its own layer (`will-change: transform`). The size and
+the radius fall on whole screen pixels at 1x to 2x.
+
+With its own layer, the browser smooths the white letter in gray. With subpixel smoothing, the letter showed red and blue edges, and these
+looked pixelated at 1x to 1.5x. The menu of the switcher keeps its small glyph.
+
+**The state dot of the selected cluster ("Inline", operator ruling 2026-12-10).** A 6px dot stands
+before the cluster name in the switcher. It reads the data of the two banners (`system/clusterDot.ts`):
+- gray after the retirement
+- amber while the cluster retires soon or is past its date
+- red when a scanner is silent past the freshness window
+- green in the other cases
+
+Amber wins over red: the retirement line under the bar already says that the cluster is silent.
+On the bar fill, the status red and amber are under the 3 to 1 floor of a mark. So the dot takes
+two light tokens of the bar, `--bar-dot-down` and `--bar-dot-degraded` (review finding 2).
+
+It is gray while the freshness read is not back, and after a failed read. After a failed read, a
+silent scanner in the rows of the last good read still turns it red. So it never shows green with
+no data. It follows the clock of the retirement line, so it turns amber with that line.
+
+The freshness banner keeps its read and its poll and puts its result in `stores/freshness.ts`, so the dot sends
+no second request. The dot is hidden from a screen reader: the banners give the same state in
+words.
+
+**The sidebar head, option C (operator ruling 2026-12-10).** The collapse button is the first item
+of the head in the two states. It keeps the top-left corner on the axis of the menu icons (center
+x = 32) and does not move during the width motion. Open, the logo and the name come after it.
+Collapsed, the head holds the button only.
+
+The brand comes and goes with `t-fade`, in step with the width motion. Option A (the button in the
+foot) LOST: the operator found the foot hard to reach.
+
+The collapsed sidebar draws no divider under its head, because the line of the head already parts
+it from the menu (`side-nav-collapse.spec.ts`). In the open sidebar, the foot sits on the same axis
+(Q2 B). The health dot has its center at x = 32, and the version lines start under the health text.
 
 ### Motion (#319) — the one scale, applied through the kit
 

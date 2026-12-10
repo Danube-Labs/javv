@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * Global chrome (SCREENS / prototype fidelity): the slate sidebar (extracted to
- * components/chrome/SideNav.vue, issue 384) and the 56px topbar (cluster switcher · global
- * time picker · search/bell slots (M9f, disabled) · avatar), plus the health/freshness/history
+ * components/chrome/SideNav.vue, issue 384) and the 57px slate top bar (cluster switcher and
+ * global time picker · the search in the middle · bell and avatar, issue 1347), plus the health/freshness/history
  * banners and the routed content column. Owns the global range ⇄ URL sync and the
  * health-polling lifecycle.
  */
@@ -101,16 +101,18 @@ onUnmounted(() => {
 
     <div class="main">
       <header class="topbar">
-        <ClusterSwitcher />
-        <div class="topbar-mid">
+        <div class="topbar-left">
+          <ClusterSwitcher />
           <GlobalTimePicker />
         </div>
-        <div class="topbar-right">
-          <button type="button" class="global-search" aria-label="Global search" @click="paletteOpen = true">
+        <div class="topbar-mid">
+          <button type="button" class="global-search bar-control" aria-label="Global search" @click="paletteOpen = true">
             <AppIcon name="search" :size="14" />
             <span class="gs-hint">Search vuln, image, namespace…</span>
             <kbd>{{ metaKeyLabel }}K</kbd>
           </button>
+        </div>
+        <div class="topbar-right">
           <NotificationBell />
           <UserMenu />
         </div>
@@ -175,62 +177,55 @@ onUnmounted(() => {
   flex-direction: column;
   min-width: 0;
 }
+/* the slate bar (issue 1347, operator rulings 2026-12-09 and 2026-12-10 on the live page): no
+   page name, the cluster and the time at the left, the search in the middle, the bell and the
+   avatar at the right. It is 57px with its line, as the sidebar head, so the two lines sit on one
+   pixel row and a 40px control starts on a whole pixel (y = 8) */
 .topbar {
   position: relative;
-  height: 56px;
+  height: 57px;
   flex: none;
-  background: var(--card);
-  border-bottom: 1px solid var(--line);
-  display: flex;
+  background: var(--slate);
+  border-bottom: 1px solid var(--side-foot-line);
+  /* the middle column holds the search at 320px at most, so it sits at the center when the side
+     groups leave room, and moves right of the center at narrower widths */
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) minmax(180px, 320px) minmax(min-content, 1fr);
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   padding: 0 22px;
 }
-.topbar-mid {
-  flex: 1;
+.topbar-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
+  min-width: 0;
+}
+.topbar-mid {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
 }
 .topbar-right {
   display: flex;
-  flex: 0 1 auto;
+  justify-self: end;
   min-width: 0;
   align-items: center;
   gap: 14px;
 }
-/* topbar control register (operator, 2026-07-17): one 40px height across cluster switcher /
-   time picker / search; --panel on the white topbar read as "old" and its row-hover wash was
-   invisible — the search sits on the warm canvas (--bg) with the REAL control wash on hover */
+/* the look is the .bar-control skin of base.css; at the 1024 floor the hint truncates first */
 .global-search {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  /* 2px border — the operator's ruling with keep-beige: the 1px hairline read as washy */
-  border: 2px solid var(--line);
-  background: var(--bg);
-  border-radius: 10px;
+  min-width: 0;
   padding: 0 12px;
-  color: var(--soft);
-  /* wide enough for the whole hint; gives way at the 1024 floor so the time picker keeps one
-     line (issue 647), and there the hint truncates */
-  flex: 0 1 290px;
-  min-width: 150px;
   font-family: var(--font-ui);
-  cursor: default;
-}
-.global-search:hover {
-  background: var(--control-hover-bg);
-  border-color: var(--control-hover-line);
-}
-.global-search:active {
-  background: var(--line2);
 }
 .gs-hint {
   flex: 1;
   text-align: left;
-  color: var(--ink);
   font-size: var(--text-control);
   overflow: hidden;
   white-space: nowrap;
@@ -239,11 +234,23 @@ onUnmounted(() => {
 .global-search kbd {
   font-family: var(--font-mono);
   font-size: var(--text-facet-label);
-  background: var(--card);
-  border: 1px solid var(--line2);
+  background: transparent;
+  border: 1px solid var(--table-head-line);
   border-radius: var(--r-chip);
   padding: 1px 5px;
-}.icon-btn {
+  color: var(--side-fg);
+  transition: color var(--dur-quick) var(--ease-out);
+}
+/* AA on the hover fill (operator ruling Q1 B, 2026-12-10): --side-fg is 4.19:1 there */
+.global-search:hover kbd {
+  color: var(--side-fg-hover);
+}
+@media (prefers-reduced-motion: reduce) {
+  .global-search kbd {
+    transition: none;
+  }
+}
+.icon-btn {
   display: grid;
   place-items: center;
   width: 32px;

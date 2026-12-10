@@ -83,7 +83,7 @@ function goSettings(close: () => void) {
   height: 30px;
   border: 0;
   border-radius: 50%;
-  background: var(--slate2);
+  background: var(--slate3); /* on the slate top bar (issue 1347) */
   color: var(--side-brand-fg);
   font-family: var(--font-ui);
   font-size: var(--text-sm);
@@ -92,10 +92,10 @@ function goSettings(close: () => void) {
 }
 .avatar:hover,
 .avatar-open {
-  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--line2);
+  box-shadow: 0 0 0 2px var(--slate), 0 0 0 4px var(--side-label);
 }
 .avatar:active {
-  background: var(--slate);
+  background: var(--slate2); /* the press step of the bar controls: --slate is the bar itself */
 }
 .dd-menu {
   right: 0;

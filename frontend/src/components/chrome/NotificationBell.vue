@@ -212,25 +212,51 @@ function onRowClick(item: NotificationItem) {
   position: relative;
   display: flex;
 }
+/* on the slate top bar (issue 1347, operator rulings 2026-12-09): no fill at rest, the hover
+   fill of the sidebar controls, and a press sinks the bell 1px as the other bar controls do */
 .bell-btn {
   position: relative;
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 9px;
-  background: var(--card);
-  color: var(--soft);
+  background: transparent;
+  color: var(--side-fg);
   cursor: default;
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out),
+    color var(--dur-quick) var(--ease-out),
+    box-shadow var(--dur-quick) var(--ease-out),
+    transform var(--dur-quick) var(--ease-out);
 }
 .bell-btn:hover {
-  background: var(--control-hover-bg);
-  border-color: var(--control-hover-line);
-  color: var(--ink);
+  background: var(--side-control-hover-bg);
+  border-color: var(--bar-icon-hover-line);
+  color: var(--side-fg-hover);
 }
 .bell-btn:active {
-  background: var(--line2);
+  transform: translateY(1px);
+  box-shadow: var(--bar-control-press-edge);
+}
+/* a press with no hover (the keyboard) still shows a fill */
+.bell-btn:active:not(:hover) {
+  background: var(--side-control-active-bg);
+}
+.bell-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bell-btn {
+    transition: none;
+  }
+  .bell-btn:active {
+    transform: none;
+    background: var(--slate2);
+  }
 }
 /* the UChip convention: count pill on the trigger's corner, ringed in the surface color */
 .bell-badge {
@@ -248,7 +274,7 @@ function onRowClick(item: NotificationItem) {
   font-weight: 700;
   display: grid;
   place-items: center;
-  box-shadow: 0 0 0 2px var(--card);
+  box-shadow: 0 0 0 2px var(--slate);
 }
 .bell-list {
   display: flex;

@@ -65,11 +65,10 @@ onMounted(async () => {
 
 <template>
   <nav class="sidebar" :class="{ collapsed }" aria-label="Primary">
+    <!-- option C (operator ruling 2026-12-10, issue 1347): the collapse button keeps the top-left
+         corner in both states, on the axis of the menu icons (x = 32). The brand comes and goes
+         with the in-flow fade, in step with the width of the sidebar -->
     <div class="side-top">
-      <RouterLink to="/overview" class="side-brand" :title="collapsed ? 'javv: Overview' : undefined">
-        <img :src="iconSvg" alt="" width="32" height="32" />
-        <span v-if="!collapsed" class="side-word"><b>javv</b><span>by Danube Labs</span></span>
-      </RouterLink>
       <button
         class="side-collapse"
         :aria-expanded="!collapsed"
@@ -78,11 +77,18 @@ onMounted(async () => {
       >
         <AppIcon name="sidebar" :size="16" />
       </button>
+      <Transition name="t-fade">
+        <RouterLink v-if="!collapsed" to="/overview" class="side-brand">
+          <img :src="iconSvg" alt="" width="32" height="32" />
+          <span class="side-word"><b>javv</b><span>by Danube Labs</span></span>
+        </RouterLink>
+      </Transition>
     </div>
     <div class="side-nav">
-      <div v-for="g in nav" :key="g.group" class="side-group">
+      <div v-for="(g, gi) in nav" :key="g.group" class="side-group">
         <div v-if="!collapsed" class="side-group-label"><i class="side-group-dot" :style="{ background: g.accent }" aria-hidden="true" />{{ g.group }}</div>
-        <div v-else class="side-sep" aria-hidden="true" />
+        <!-- the line of the head already parts it from the first group -->
+        <div v-else-if="gi > 0" class="side-sep" aria-hidden="true" />
         <RouterLink
           v-for="i in g.items"
           :key="i.to"
@@ -127,46 +133,51 @@ onMounted(async () => {
   color: var(--side-fg);
   display: flex;
   flex-direction: column;
-  padding: 16px 14px;
+  padding: 0 14px 16px;
   overflow: hidden;
   transition: width var(--dur-panel) var(--ease-out);
 }
 .sidebar.collapsed {
   width: var(--sidebar-w-rail);
-  padding: 16px 10px;
+  padding: 0 10px 16px;
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar {
     transition: none;
   }
 }
+/* the head is 57px with its line, as the top bar, so the two lines sit on one pixel row (issue
+   1347). It runs to the edges of the sidebar, and its line parts it from the menu in both states */
 .side-top {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  padding-bottom: 18px;
-}
-.collapsed .side-top {
-  flex-direction: column;
+  flex: none;
   align-items: center;
   gap: 8px;
+  height: 57px;
+  margin: 0 -14px 16px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--side-foot-line);
+}
+.collapsed .side-top {
+  margin: 0 -10px 16px;
+  padding: 0 10px;
 }
 .side-brand {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 6px 8px 0 8px;
+  padding: 0 8px 0 0;
   text-decoration: none;
 }
-.collapsed .side-brand {
-  padding: 0;
-}
+/* the button spans x = 18 to 46 in both states (its center on the axis of the menu icons, x = 32),
+   so it does not move while the sidebar changes its width */
 .side-collapse {
   display: grid;
+  flex: none;
   place-items: center;
   width: 28px;
   height: 28px;
-  margin-top: 6px;
+  margin-left: 4px;
   border: none;
   border-radius: 7px;
   background: var(--side-control-bg);
@@ -186,10 +197,15 @@ onMounted(async () => {
   outline: var(--focus-ring);
   outline-offset: 1px;
 }
+.collapsed .side-collapse {
+  margin-left: 8px;
+}
+/* one line while the narrowing sidebar clips the leaving brand */
 .side-word {
   display: flex;
   flex-direction: column;
   line-height: 1.1;
+  white-space: nowrap;
 }
 .side-word b {
   font-size: var(--text-brand-word);
@@ -303,6 +319,14 @@ onMounted(async () => {
   color: var(--side-foot-dim);
   font-size: var(--text-facet-label);
   font-family: var(--font-mono);
+}
+/* the foot of the open sidebar on the axis of the menu icons (operator ruling Q2 B, 2026-12-10):
+   the center of the health dot at x = 32, the version lines under the health text at x = 46 */
+.sidebar:not(.collapsed) .sweep {
+  padding-left: 14px;
+}
+.sidebar:not(.collapsed) .side-version {
+  padding-left: 32px;
 }
 .sweep-dot {
   width: 8px;
