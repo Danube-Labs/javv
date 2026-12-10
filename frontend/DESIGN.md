@@ -136,6 +136,18 @@ state dot      6px before the cluster name (system/clusterDot.ts): ok var(--heal
                silent var(--bar-dot-down), retiring var(--bar-dot-degraded), none var(--health-none-dot)
 ```
 
+### Cluster cards and Needs attention (All clusters, issue 1347, operator rulings 2026-12-10 on the live page)
+```
+cluster card     .card, edge transparent at rest, var(--control-hover-line) on hover, white fill always
+scanner box      1px dashed var(--scanner-box-line), hover var(--scanner-<name>-bg) + -line,
+                 press var(--scanner-<name>-press)
+large numbers    var(--text-card-kpi) 500, red var(--sev-critical-fg) only for a critical or KEV count above 0
+letter tags      SevLetter (components/chips): var(--sev-<level>-fg/-bg/-line), 16px
+needs attention  with an item: head var(--health-degraded-bg), line var(--attention-head-line),
+                 card edge var(--attention-edge), bell and count var(--health-degraded-dot),
+                 icon tiles var(--health-degraded-dot) / var(--kev-bg) / var(--sev-critical-solid)
+```
+
 ### Filter chrome (promoted from the prototype's filters CSS)
 ```
 facet checkbox   var(--facet-check-line)      pill border   var(--fpill-line)
@@ -203,6 +215,7 @@ IDs. No third family, no ad-hoc sizes — the scale tokens:
 --text-sm 11px               --text-mono-cell 12.5px mono
 --text-brand-word 21px       --text-nav-item 13.5px       --text-sweep-strong 11.5px
 --text-glyph 15px/700 (the letter of the cluster glyph)
+--text-card-kpi 30px/500 (the large numbers of a cluster card)
 --text-control 12px (facet rows, pills, add-filter)       --text-facet-count 10.5px mono
 --text-dd-item 12.5px        --text-dd-head 9.5px mono UPPERCASE
 --text-quiet-action 11.5px (clear-all/clear-field text buttons)
@@ -250,7 +263,9 @@ every outside host unanswered. Neither face is on the vendored detector's overus
   not name the page: the title card names it (the ruling of 2026-07-15 stays).
 - Motion: `var(--ease-out)` with `var(--dur-quick)` (120ms) / `var(--dur-panel)` (200ms) —
   the only durations/curves (see §5 "Motion"), except `var(--dur-pour)` (380ms), the open of the
-  genie motion of the four popovers (§9, issue 1240). The operator ruled the rules below on
+  genie motion of the four popovers (§9, issue 1240), and `var(--dur-count)` (700ms), the count of
+  a number on a numbers strip (`UiCountTo`, operator ruling 2026-12-10, issue 1347). The count runs
+  in script with a soft start, so the detector and the transition rules do not see it. The operator ruled the rules below on
   2026-12-10 (issue 1347):
   - A transition or an animation takes its duration from these tokens, never from a number.
   - A loop (`infinite`) keeps its own time: the loading pulse and the job sweeps.
@@ -432,6 +447,30 @@ The collapsed sidebar draws no divider under its head, because the line of the h
 it from the menu (`side-nav-collapse.spec.ts`). In the open sidebar, the foot sits on the same axis
 (Q2 B). The health dot has its center at x = 32, and the version lines start under the health text.
 
+**The cluster cards of All clusters (concept B, operator rulings 2026-12-09 and 2026-12-10 on the
+live page, issue 1347).** They replace the table of the prototype (§8.5, SCREENS.md §1). Two cards
+sit on a line, and a card under 680px stacks its two boxes. Each scanner has a dashed box with its
+own counts, never merged. The box is a group, not a card: no fill and no shadow (law 6).
+
+A card has three link layers. The name is a `RowLink`, and its `::after` covers the card. A scanner
+box sits above it, and its total covers the box. The count links sit above the box.
+
+The card keeps its white fill on hover and shows the hover by its edge. A box takes the tint of its scanner. The
+severity tags under the large numbers are `SevLetter`. A card whose read failed shows one line in
+place of its counts, never zeros.
+
+**Needs attention (operator rulings 2026-12-10, issue 1347).** One card above the strip of All
+clusters: the List at level 2, "Edge". All rows show, in the order KEV, critical, stale. The amber
+head and edge show only with an item, because people do not notice a warning that always looks the
+same.
+The card has no motion. It reads the rows of the cluster cards, so it is host-fed (§10): its numbers
+must agree with the cards to the row.
+
+**The count (operator ruling 2026-12-10, issue 1347).** A number of a numbers strip counts to its new
+value in `--dur-count` with a soft start (`UiCountTo`). It does this on All clusters, Overview, the
+image page and Contributors. It counts from the value that it shows, and up from zero when it first shows. Reduced
+motion shows the value at once. A screen reader reads the final value only.
+
 ### Motion (#319) — the one scale, applied through the kit
 
 Durations/curves come from the motion tokens (`--ease-out`, `--dur-quick` 120ms,
@@ -503,6 +542,7 @@ the raw markup/CSS they encapsulate is a review failure — extend the component
 | `UiLoadingBar` | the 2px coral loading bar on the bottom edge of its positioned parent. It shows only after 250 ms of work and grows more slowly near the end. When the work ends, it fills and fades. It has `role="progressbar"`. The parent owns `busy` | the top bar's sign that the app works, fed by `system/pendingWork.ts` (open page changes and API requests). Also a panel that needs its own sign |
 | `UiSkeleton` | the one loading pulse (`.skel` + `skel-shimmer` in base.css) and its reduced-motion off-switch; `height` is a prop because a skeleton mirrors the panel it stands in for, `label` only when it is its own loading region | every loading placeholder. The style rules test fails any view that grows its own shimmer |
 | `AppIcon` | the stroke icon set | every icon |
+| `UiCountTo` | a number that counts to its new value in `--dur-count` with a soft start, from the value that it shows. Reduced motion shows the value at once, and so does a browser that cannot tell the preference. A screen reader reads the final value while the digits move. At rest it is the plain number | each number of a numbers strip (issue 1347). The OpenSearch card of Settings shows text, so it has no count |
 | `RowLink` | the identifier of a row that opens something, as a real `<a>`: focusable, the focus ring, Enter and plain click hand off to the row's own open handler, modified clicks left to the browser | the identifier cell of every clickable row (the grids take a `rowTo` prop; hand-built rows wrap the cell) |
 | `ToastStack` + `useToastStore` | the confirmation channel: `success/error/info` from ANY component/store, auto-dismiss, capped stack, t-toast motion, ink text + hue on the icon | every action outcome the user would otherwise hunt for; inline contextual errors stay inline |
 | `UiRoleNote` | the reason next to a control that the user's role cannot use: a key icon (`--hist-fg`) and one short sentence in `--soft`, with an `id` that the disabled control names in `aria-describedby` (a browser shows no tooltip on a disabled button) | every control that a role cannot use and that stays on the screen; the five export controls (issue 243, option A on built pictures) |

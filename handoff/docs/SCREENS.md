@@ -202,7 +202,32 @@ and OIDC (#131) moves those passwords to the identity provider.
 
 ## 1. All clusters (bolt: **M9c**)
 
-Fleet landing page; layout preserved (KPI strip → cluster table with MixBar).
+Fleet landing page: Needs attention, the numbers strip, then one card for each cluster (issue
+1347). The cards replace the cluster table of the prototype (§8.5).
+
+**The cluster cards (issue 1347, operator rulings 2026-12-09 and 2026-12-10 on the live page).** Two
+cards sit on a line. A card has the glyph, the name and the inventory in its head, and the health and
+the last scan at the right.
+
+Each scanner has a dashed box with its own counts, never merged:
+Critical, High and KEV in large type, Medium, Low, Negligible and Unknown as letter tags, the
+severity bar and "Fix available". The foot gives "Triaged" and the disagreements. A card under
+680px stacks its two boxes.
+
+Each count is a link to the findings behind it, in that cluster. A box is a link to the findings of
+its scanner, with the scanner tint on hover. The name covers the card and opens the Overview. The
+card keeps its white fill on hover and shows the hover by its edge.
+
+**Needs attention (issue 1347).** One card above the strip, one row for each item, and the whole row
+is a link. The order is the KEV findings, the critical findings, then the stale clusters. Each number
+is the count of one scanner.
+
+With an item, the head is amber and the card has an amber edge (level 2,
+"Edge"). With no item, the card is white with the text "No cluster needs attention now". The card reads
+the rows of the cluster cards, so the numbers agree.
+
+**The count (issue 1347).** A number of a numbers strip counts to its new value in 700ms with a soft
+start (`UiCountTo`). It counts from the value that it shows. Reduced motion shows the value at once.
 
 **Header card (issue 902).** While the fleet loads, the note says only "The state of all clusters now".
 When the counts arrive, it adds "· 34 clusters · 33 need attention" (or "all healthy"), and the
@@ -218,13 +243,15 @@ control: 30px high, with the 1px edge under it (issue 1039, DESIGN.md §5).
   per cluster row; buckets are **per-scanner** — the MixBar renders one bar per scanner (or a
   scanner toggle), never a merged bar.
 - Health chip + Last scan: `GET /api/v1/scanners/freshness?cluster_id=<id>`.
-- Retirement countdown (issue 765): a status chip under the cluster's name, "retires in 5 days"
+- Retirement countdown (issue 765): a status chip next to the cluster's name (issue 1347), "retires in 5 days"
   (amber) or, on the last day and past its date, red ("retirement due" once past it), from the
   cluster list's `warns_at` / `retires_at`; nothing outside the warning window, and none for the
   only cluster listed. It moves on the banner's 10-minute tick, from the list the banner re-reads,
   so a cluster that scans again loses its chip without a reload.
 
-**States:** loading (skeleton rows); empty (no clusters registered — cold-start copy); degraded;
+**States:** loading (blocks in the sizes of the real parts: Needs attention, the strip and two
+cards, issue 1347); empty (no clusters registered — cold-start copy); degraded (a card whose read
+failed shows one line in place of its counts);
 **T<now → `LimitedHistoricalNotice`**: "This page cannot show a past time"
 (C-5/D39) — the current-state table is replaced by the notice, never a wrong or
 expensive query.
@@ -235,6 +262,8 @@ so its title is the page's one h1 in the page-title style (issue 829; operator r
 **Changed vs SCREENS.md**
 - Fleet KPI strip severity buckets: lowercase + `negligible` (A-1); per-scanner, never summed.
 - Historical all-clusters explicitly limited (C-5).
+- The cluster table became one card for each cluster, and Needs attention came above the strip
+  (issue 1347, §8.5).
 - Cluster name source ruled: `system-config` registry (D-5 → **M8c**).
 - "Replicas" column: fed by the **M8c** inventory read (see Running images).
 
@@ -1730,7 +1759,7 @@ grammar is the prototype's — substituting it needs a live ruling (DESIGN.md §
 | 13.8 | `schema_version: 3` | **5** (M8d ptype bump to 4, then the file paths of issue 1077) | M9e README row 9; issue 1077 |
 | 13.8 | (not in the contract) | **Cluster retirement** (issue 765): retire row in the Cluster card, a Cluster retirement window card and a Retired clusters card on the same panel (not a new Settings section); delete confirm lists what goes and what stays and needs the name typed | 2026-10-07 §8.5 A/B rulings on built specimens: placement A (Cluster panel), window card moved to the Cluster panel, delete dialog B (list + typed name) |
 | 13.8 | (not in the contract) | **Unfinished delete** (issue 778): a Retired clusters row whose delete did not finish offers only Delete, with a note under the name | 2026-10-08 §8.5 A/B ruling on built specimens: B (note) over A (Bring back hidden, no note) |
-| global · 1 | (not in the contract) | **Retirement countdown** (issue 765): its own amber line under the freshness banner, red on the last day; on All clusters a chip under the cluster's name | 2026-10-07 §8.5 A/B rulings on built specimens: B (own line) over a sentence inside the freshness banner, B (chip) over a Retires in column, which pushed the full-width table past the screen at 1440 px |
+| global · 1 | (not in the contract) | **Retirement countdown** (issue 765): its own amber line under the freshness banner, red on the last day; on All clusters a chip under the cluster's name (next to the name after issue 1347) | 2026-10-07 §8.5 A/B rulings on built specimens: B (own line) over a sentence inside the freshness banner, B (chip) over a Retires in column, which pushed the full-width table past the screen at 1440 px |
 | 14 | (not in the contract) | **Cluster retiring** bell row (issue 765): title names the event ("Cluster retiring"), the description names the cluster and its date; opens Settings › Cluster for it | 2026-10-07 §8.5 A/B ruling on built specimens: A (event title) over the cluster's name in the title |
 | global | FE freshness banner on a build-time env var | Banner + fleet chips read the **live staleness timers** (selected cluster's effective window); `VITE_FRESHNESS_BANNER_HOURS` removed | M9e README row 14 |
 | global | — | Severity everywhere is the **six-word canonical vocabulary** (D46); verbatim scanner casing is display-only | D46/#274 |
@@ -1745,6 +1774,7 @@ grammar is the prototype's — substituting it needs a live ruling (DESIGN.md §
 | 3 · 4 · 8 | (not in the contract) | **Paths column** (issue 1077; on the Findings list since issue 1205). One number of paths for each finding of a row, never added. A row with a path opens and lists them on white. The chip of the scanner leads each block, and the sentence is in ink at 13px. The chevron points down. On the image page and the Findings list the column comes after Package. | 2026-11-14 §8.5 rulings on built pictures. Option B2 won over B (a beige list, a sentence of 11px in `--soft`, a chevron to the right), B1 (one tint) and B3 (a toggle with an icon only). A row with one path opens. A row of two scanners shows two numbers. No path shows `0 paths`. |
 | global | (prototype topbar: disabled search input, text sign-out, mixed control heights) | **Topbar register**: all three controls (cluster switcher · time picker · search) at **40px** with **2px `--line` borders**, keep-beige (white-chip and slate-tint A/Bs LOST); search sits on `--bg` with ink hint + real control wash; Sign out = kit UiButton `control`; FilterBar pills/add-filter at **38px** | 2026-07-17 §8.5 rulings on built specimens (M9f slice 2) |
 | global | (the topbar register above: a white bar and 40px controls with 2px `--line` borders. Collapsed, the sidebar head had the logo above the collapse button.) | **The slate top bar** (issue 1347). It is 57px with its line and names no page. The cluster switcher and the time picker sit at the left, and the search sits in the middle (320px at most). The bell and the avatar sit at the right. The wide controls are "Lighter" with the weight "Raised" (`.bar-control`). At a past time, the time picker gets an amber rim. The cluster glyph is 28px on its own layer, in the bar and on All clusters. A 6px dot before the cluster name gives its state. The sidebar head is 57px too, and its collapse button keeps the top-left corner (option C). | 2026-12-09 and 2026-12-10 §8.5 rulings on the live page. The bar: C+B (the slate bar of C with the order of B), then no page name, the corner "One line" and the centered search. The past time: the amber rim won over a light box, a dark amber fill and an amber label. The glyph: "Clean 15px". The dot: "Inline" won over "Small". The collapse button: option C won. Option A (in the foot) was hard to reach. The foot of the open sidebar sits on the axis of the icons (Q2 B). |
+| 1 | The fleet table: one row for each cluster, with a mix bar for each scanner and a note under it. | **One card for each cluster** (issue 1347), two on a line. Each scanner has a dashed box with its own counts, and each count is a link to its findings. **Needs attention** above the strip lists the KEV, critical and stale items. The numbers of each numbers strip count to a new value in 700ms (`--dur-count`). The note under the table is gone. | 2026-12-09 and 2026-12-10 §8.5 rulings on the live page. The cards: concept B won over a lean table (A) and compact rows (C). The frame of a scanner: the dashed box won over a gap and a line. The box is a link with its scanner tint. The retirement chip sits next to the name. Needs attention: the List at level 2, "Edge", all rows, in the order KEV, critical, stale, after the brief row was out. The count: 700ms with a soft start (B) won over 380ms and 1,000ms. |
 | global | (prototype primary button: gloss — inset highlight + drop shadow) | **Flat solid coral** (solid-button grammar): hue kept, gloss removed; hover/active = `--coral-dd` (a full step — `--coral-d` was too small). Muted-terracotta and soft-wash variants built and LOST | 2026-07-17 §8.5 ruling (M9f slice 3) |
 | global | (issue 1004: a soft lift on the Dashboards head buttons. Other heads: a 34px primary or ghost, 30px buttons and a 36px switch.) | **One 30px height for every screen head control, with a 1px edge and no blur.** The token is `--control-edge`, set by `head` on UiButton and UiSegControl. The soft shadow (C) LOST: it is the generic look of shadcn/ui. No shadow (E) LOST. | 2026-10-29 §8.5 ruling on built specimens, option D (issue 1039) |
 | global | (the flat coral primary above) | **Flat solid slate** (`--slate2`, hover and press `--slate`, press ring `--slate-drop`), on every primary button and the sign-in button. Coral sits in the red-orange of critical, KEV and "down". A deep teal specimen LOST, because teal means info and Trivy | 2026-10-29 §8.5 ruling on built specimens (issue 1004) |
