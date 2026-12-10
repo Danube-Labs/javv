@@ -231,6 +231,12 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-12-10 | The warm text of the slate sidebar (`--side-brand-fg`, `--side-on-fg`) stays, as a part of the chrome. | 1347 |
 | 2026-12-10 | A button takes the font family of its parent. Text in a button with no font of its own showed in Arial on every page. | 1347 |
 | 2026-12-10 | A transition takes its duration from a motion token, never from a number. The side panel moves from 160 and 180 ms to 200 ms. A loop keeps its own time. | 1347 |
+| 2026-12-09 | The top bar is the slate, 57px with its line, as the sidebar head. The cluster switcher and the time picker sit at the left, and the search sits in the middle (320px at most). The bell and the avatar sit at the right. The bar does not name the page (2026-12-10): the title card names it. | 1347 |
+| 2026-12-09 | The wide controls of the bar are "Lighter" with the weight "Raised", on the `.bar-control` skin of base.css. Hover makes the fill one step lighter and the rim clearly lighter. A press sinks the control 1px and takes its drop away. Under reduced motion a press is a darker fill. | 1347 |
+| 2026-12-09 | At a past time, the time picker on the slate bar keeps the slate fill. It gets an amber rim and light amber text ("amber rim"). | 1347 |
+| 2026-12-10 | The cluster glyph is "Clean 15px": 28px, `--r-sm`, a bold letter, on its own layer. One kit piece (`ClusterGlyph`) for the cluster switcher and the table of All clusters. | 1347 |
+| 2026-12-10 | A 6px dot before the name of the selected cluster gives its state from the data of the two banners ("Inline"). It is gray while the freshness read is not back. | 1347 |
+| 2026-12-10 | The collapse button of the sidebar is the first item of its head (option C). It keeps the top-left corner in the two states. The brand comes and goes with `t-fade`. Option A (the button in the foot) is out: the operator found it hard to reach. | 1347 |
 | 2026-12-10 | Each transition takes the curve `--ease-out` (Q2 B). A transition with no curve got the `ease` of the browser, so 44 transitions in 26 files changed. Animations keep their own curves. | 1347 |
 | 2026-12-10 | The quiet text on the press fill (4.39 to 1) is issue 1353. Issue 1347 does not change it. | 1353 |
 

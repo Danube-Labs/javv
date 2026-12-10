@@ -32,6 +32,17 @@ the change touches. Three tips have rulings:
   (`infinite`) keeps its own time. Each transition takes the curve `var(--ease-out)` too. A
   transition with no curve fails. `style-rules.spec.ts` fails a number and another curve.
 
+**The shell of issue 1347 (operator rulings 2026-12-09 and 2026-12-10, DESIGN.md §4 and §5)**
+- The top bar is the slate, 57px with its line, as the sidebar head. The cluster and the time sit
+  at the left, and the search sits in the middle (320px at most). The bell and the avatar sit at the
+  right. The bar names no page.
+- The cluster switcher, the time picker and the search wear `.bar-control` (base.css). A component
+  adds its layout and never sets a value of the skin again (`top-bar.spec.ts`).
+- A cluster glyph is `components/chrome/ClusterGlyph.vue`. Never draw a glyph of your own.
+- The state dot of the cluster reads `stores/freshness.ts`, which the freshness banner fills. Do not
+  send a second freshness read for it.
+- The collapse button of the sidebar is the first item of its head in the two states (option C).
+
 **Where the grammar comes from — three sources, in this order**
 1. **The prototype** (`handoff/v4/` jsx + `handoff/docs/SCREENS.md`) is the reference point for a
    screen's composition. Build with it open; a screen's grammar is the prototype's (§8). It is a

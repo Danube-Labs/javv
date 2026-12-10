@@ -31,8 +31,16 @@ Conventions used below:
 
 ## Global chrome (bolt: **M9a**)
 
-Layout unchanged from v4: sidebar (226px slate, lockup → All clusters, grouped nav, footer health
+Layout from v4: sidebar (226px slate, lockup → All clusters, grouped nav, footer health
 chip + version line) + topbar (cluster switcher · time picker · global search · bell · avatar).
+
+**The slate top bar and the sidebar head (issue 1347, operator rulings 2026-12-09 and 2026-12-10
+on the live page).** The bar is the slate, 57px with its line, as the sidebar head, so the two lines
+sit on one pixel row. The cluster switcher and the time picker sit at the left, the search in the
+middle (320px at most), the bell and the avatar at the right. The bar does not name the page. A 6px
+dot before the cluster name gives the state of the selected cluster. At a past time, the time
+picker gets an amber rim. The collapse button of the sidebar is the first item of its head. It
+keeps the top-left corner in the two states. The rules are in DESIGN.md §4 and §5.
 Place the real brand SVGs (`brand/lockup.svg`, dark variants in dark chrome) — never approximated.
 
 **Time range, an absolute range (issue 984):** the two date fields take no date after today.
@@ -1734,6 +1742,7 @@ grammar is the prototype's — substituting it needs a live ruling (DESIGN.md §
 | 6 | — | Cards additionally show the schema-v2 **workbench capture** (columns/density/sort/relative window; cluster-agnostic by shape) and page through the kit GridPager (operator ask); apply = deep-link round-trip incl. `!`-negation grammar | 2026-07-17, M9f slice 4 |
 | 3 · 4 · 8 | (not in the contract) | **Paths column** (issue 1077; on the Findings list since issue 1205). One number of paths for each finding of a row, never added. A row with a path opens and lists them on white. The chip of the scanner leads each block, and the sentence is in ink at 13px. The chevron points down. On the image page and the Findings list the column comes after Package. | 2026-11-14 §8.5 rulings on built pictures. Option B2 won over B (a beige list, a sentence of 11px in `--soft`, a chevron to the right), B1 (one tint) and B3 (a toggle with an icon only). A row with one path opens. A row of two scanners shows two numbers. No path shows `0 paths`. |
 | global | (prototype topbar: disabled search input, text sign-out, mixed control heights) | **Topbar register**: all three controls (cluster switcher · time picker · search) at **40px** with **2px `--line` borders**, keep-beige (white-chip and slate-tint A/Bs LOST); search sits on `--bg` with ink hint + real control wash; Sign out = kit UiButton `control`; FilterBar pills/add-filter at **38px** | 2026-07-17 §8.5 rulings on built specimens (M9f slice 2) |
+| global | (the topbar register above: a white bar and 40px controls with 2px `--line` borders. Collapsed, the sidebar head had the logo above the collapse button.) | **The slate top bar** (issue 1347). It is 57px with its line and names no page. The cluster switcher and the time picker sit at the left, and the search sits in the middle (320px at most). The bell and the avatar sit at the right. The wide controls are "Lighter" with the weight "Raised" (`.bar-control`). At a past time, the time picker gets an amber rim. The cluster glyph is 28px on its own layer, in the bar and on All clusters. A 6px dot before the cluster name gives its state. The sidebar head is 57px too, and its collapse button keeps the top-left corner (option C). | 2026-12-09 and 2026-12-10 §8.5 rulings on the live page. The bar: C+B (the slate bar of C with the order of B), then no page name, the corner "One line" and the centered search. The past time: the amber rim won over a light box, a dark amber fill and an amber label. The glyph: "Clean 15px". The dot: "Inline" won over "Small". The collapse button: option C won over A (in the foot, hard to reach) and D (in the bar). |
 | global | (prototype primary button: gloss — inset highlight + drop shadow) | **Flat solid coral** (solid-button grammar): hue kept, gloss removed; hover/active = `--coral-dd` (a full step — `--coral-d` was too small). Muted-terracotta and soft-wash variants built and LOST | 2026-07-17 §8.5 ruling (M9f slice 3) |
 | global | (issue 1004: a soft lift on the Dashboards head buttons. Other heads: a 34px primary or ghost, 30px buttons and a 36px switch.) | **One 30px height for every screen head control, with a 1px edge and no blur.** The token is `--control-edge`, set by `head` on UiButton and UiSegControl. The soft shadow (C) LOST: it is the generic look of shadcn/ui. No shadow (E) LOST. | 2026-10-29 §8.5 ruling on built specimens, option D (issue 1039) |
 | global | (the flat coral primary above) | **Flat solid slate** (`--slate2`, hover and press `--slate`, press ring `--slate-drop`), on every primary button and the sign-in button. Coral sits in the red-orange of critical, KEV and "down". A deep teal specimen LOST, because teal means info and Trivy | 2026-10-29 §8.5 ruling on built specimens (issue 1004) |
