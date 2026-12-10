@@ -106,7 +106,7 @@ const open = ref(false)
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  box-shadow: var(--shadow);
+  box-shadow: var(--dd-shadow);
   color: var(--ink);
   font-size: var(--text-body);
   text-align: left;

@@ -14,6 +14,8 @@ import {
   STATES,
 } from '@/styles/tokens'
 
+import { splitTopLevel } from './helpers/topLevel'
+
 const tokensCss = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
 
 describe('severity token map (D46 vocabulary)', () => {
@@ -71,6 +73,8 @@ describe('chart literals stay pinned to the CSS tokens (M9c)', () => {
     expect(CHART_UI.tooltipBg.toLowerCase()).toBe(cssHex('--slate'))
     expect(CHART_UI.tooltipFg.toLowerCase()).toBe(cssHex('--side-brand-fg'))
     expect(CHART_UI.segBorder.toLowerCase()).toBe(cssHex('--card'))
+    // the canvas of a chart takes the UI face from here (issue 1347)
+    expect(CHART_UI.font).toBe(tokensCss.match(/--font-ui:\s*([^;]+);/)?.[1]?.trim())
   })
 
   it('the ptype ramp anchors on --teal (brand-info categorical, never severity)', () => {
@@ -148,21 +152,7 @@ describe('the layered shadows (issue 1347)', () => {
     if (!v) throw new Error(`--${name} is missing from tokens.css`)
     return v.replace(/\s+/g, ' ').trim()
   }
-  /** split on the commas between layers, not on those inside rgb() or drop-shadow() */
-  const layers = (v: string): string[] => {
-    const out: string[] = []
-    let depth = 0
-    let cur = ''
-    for (const ch of v) {
-      if (ch === '(') depth++
-      if (ch === ')') depth--
-      if (ch === ',' && depth === 0) {
-        out.push(cur.trim())
-        cur = ''
-      } else cur += ch
-    }
-    return [...out, cur.trim()]
-  }
+  const layers = splitTopLevel
   const BOX = ['shadow', 'shadow-overlay', 'dd-shadow', 'control-edge', 'shadow-primary']
   const SLATE = /^rgb\(22 35 47 \/ \d+%\)$/
 

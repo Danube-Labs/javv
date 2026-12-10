@@ -81,6 +81,8 @@ export const CHART_UI = {
   tooltipBg: '#16232f', // --slate
   tooltipFg: '#f3eee6', // --side-brand-fg
   segBorder: '#ffffff', // --card — pie-segment separator on the card surface
+  // the canvas cannot read --font-ui, so the charts take its family from here (issue 1347)
+  font: "'Hanken Grotesk', sans-serif", // --font-ui
 } as const
 
 /** Categorical palette for the package-type donut — hue-ALTERNATING so adjacent segments stay

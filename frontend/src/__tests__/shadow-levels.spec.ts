@@ -5,13 +5,18 @@
  * their edge or bevel, and the pinned column of a scrolled table fades at its edge.
  */
 import { mount } from '@vue/test-utils'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import UiButton from '@/components/ui/UiButton.vue'
 
 const SRC = join(__dirname, '..')
+const walk = (dir: string): string[] =>
+  readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n)
+    return statSync(p).isDirectory() ? walk(p) : [p]
+  })
 const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8')
 const base = read('styles/base.css')
 const button = read('components/ui/UiButton.vue')
@@ -56,12 +61,51 @@ describe('the button level', () => {
     expect(bevel).toBeGreaterThan(head)
   })
 
-  it('a ghost, mini or quiet button outside a head has no shadow class', () => {
+  it('a ghost, mini or quiet button outside a head has no shadow class and no shadow rule', () => {
     for (const variant of ['ghost', 'mini', 'quiet'] as const) {
       const cls = mount(UiButton, { props: { variant }, slots: { default: 'Go' } }).classes()
       expect(cls).not.toContain('ui-btn--bordered')
       expect(cls).not.toContain('ui-btn--head')
+      for (const m of button.matchAll(new RegExp(`(?:^|\\n)([^{}\\n]*\\.ui-btn--${variant}[^{}]*)\\{([^}]*)\\}`, 'g'))) {
+        expect(m[2], m[1]).not.toMatch(/box-shadow/)
+      }
     }
+  })
+
+  it('the sign-in button is a primary too, with the bevel', () => {
+    expect(read('views/LoginView.vue')).toMatch(/\nbutton \{[^}]*box-shadow: var\(--shadow-primary\);/)
+  })
+})
+
+describe('the floating level outside the kit', () => {
+  it.each([
+    ['components/chrome/ClusterSwitcher.vue', '.menu'],
+    ['components/about/GuideLink.vue', '.gl-pop'],
+  ])('%s floats on --dd-shadow', (file, selector) => {
+    expect(rule(read(file), selector)).toContain('box-shadow: var(--dd-shadow);')
+  })
+
+  it('the command palette sits over a backdrop, on --shadow-overlay', () => {
+    expect(rule(read('components/chrome/CommandPalette.vue'), '.cp')).toContain('box-shadow: var(--shadow-overlay);')
+  })
+
+  it('the chart tooltip floats on --dd-shadow, not on the black default of ECharts', () => {
+    const tip = read('charts/chartTooltip.ts')
+    expect(tip).toContain("shadowColor: 'transparent'")
+    expect(tip).toContain("extraCssText: 'box-shadow: var(--dd-shadow);'")
+  })
+
+  // a box placed over other content (absolute or fixed) floats: it never rests on the card level
+  it('no box with position absolute or fixed rests on --shadow', () => {
+    const hits: string[] = []
+    for (const file of walk(SRC).filter((p) => /\.(vue|css)$/.test(p))) {
+      const src = readFileSync(file, 'utf8')
+      const css = file.endsWith('.vue') ? [...src.matchAll(/<style[\s\S]*?<\/style>/g)].map((m) => m[0]).join('\n') : src
+      for (const m of css.matchAll(/(?:^|\n)([^{}\n]+)\{([^}]*)\}/g)) {
+        if (/position:\s*(absolute|fixed)/.test(m[2]!) && /box-shadow:\s*var\(--shadow\)/.test(m[2]!)) hits.push(`${relative(SRC, file)} ${m[1]!.trim()}`)
+      }
+    }
+    expect(hits).toEqual([])
   })
 })
 
@@ -74,5 +118,13 @@ describe('the scroll level', () => {
     expect(block).toContain('color-mix(in srgb, var(--scroll-edge) var(--tbl-pin-edge), transparent)')
     // a box-shadow on a pinned cell makes Chrome drop the subpixel text of the column
     expect(block).not.toMatch(/box-shadow/)
+  })
+})
+
+describe('the text of a chart', () => {
+  it('the chart shell gives every chart the UI face, and a builder can still set its own', () => {
+    const shell = read('components/charts/EChart.vue')
+    expect(shell).toContain('textStyle: { fontFamily: CHART_UI.font, ...(option.textStyle as object | undefined) }')
+    expect(shell).toContain('markRaw(withFont(props.option))')
   })
 })

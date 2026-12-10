@@ -75,6 +75,11 @@ export function chartTooltip(trigger: 'axis' | 'item', unit?: string): TooltipCo
     trigger,
     backgroundColor: CHART_UI.tooltipBg,
     borderWidth: 0,
+    // the floating level of the layered shadows (issue 1347): ECharts draws a black side shadow by
+    // default. The box takes --dd-shadow through CSSOM, which the style policy of the server allows
+    shadowBlur: 0,
+    shadowColor: 'transparent',
+    extraCssText: 'box-shadow: var(--dd-shadow);',
     textStyle: { color: CHART_UI.tooltipFg, fontSize: 11 },
     formatter: formatter as unknown as TooltipComponentOption['formatter'],
   }

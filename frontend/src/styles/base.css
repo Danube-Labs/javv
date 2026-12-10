@@ -1451,6 +1451,12 @@ textarea.set-input {
   color: var(--hist-fg);
 }
 
+/* the sort icon of the PrimeVue table: its theme writes color 0.2s with no curve. One motion scale
+   for the app (issue 1347, Q2 B) */
+.p-datatable .p-datatable-sort-icon {
+  transition: color var(--dur-quick) var(--ease-out);
+}
+
 /* with reduced motion, these controls change at once: a rule above that adds a transition gets a
    line here (style-rules.spec.ts fails a transition that has none) */
 @media (prefers-reduced-motion: reduce) {
@@ -1460,7 +1466,8 @@ textarea.set-input {
   .facet-check,
   .tbl tbody td:has(.val-act),
   .set-input,
-  .set-select {
+  .set-select,
+  .p-datatable .p-datatable-sort-icon {
     transition: none;
   }
 }

@@ -13,6 +13,8 @@ import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { parse as parseSfc } from 'vue/compiler-sfc'
 
+import { splitTopLevel } from './helpers/topLevel'
+
 const SRC = resolve(process.cwd(), 'src')
 
 /** Files allowed to carry color literals — the token sources themselves. */
@@ -776,19 +778,7 @@ const literalTimes = (rel: string, source: string): string[] => {
   for (const m of css.matchAll(/(?<![\w-])(?:transition|animation)(?:-duration|-delay)?\s*:([^;{}]*);/g)) {
     const value = m[1]!.replace(/\s+/g, ' ').trim()
     // split on the commas between transitions, not on those inside cubic-bezier()
-    const parts: string[] = []
-    let depth = 0
-    let cur = ''
-    for (const ch of value) {
-      if (ch === '(') depth++
-      if (ch === ')') depth--
-      if (ch === ',' && depth === 0) {
-        parts.push(cur)
-        cur = ''
-      } else cur += ch
-    }
-    parts.push(cur)
-    for (const part of parts) {
+    for (const part of splitTopLevel(value)) {
       if (/\binfinite\b/.test(part)) continue
       for (const t of part.matchAll(/(?<![\w.-])(\d*\.?\d+)(ms|s)\b/g)) {
         if (Number.parseFloat(t[1]!) !== 0) hits.push(`${rel}: ${part.trim()}`)
@@ -830,22 +820,10 @@ describe('style rules: each duration is a motion token', () => {
 const curvesOff = (rel: string, source: string): string[] => {
   const css = rel.endsWith('.vue') ? [...source.matchAll(/<style[\s\S]*?<\/style>/g)].map((m) => m[0]).join('\n') : source
   const hits: string[] = []
-  for (const m of css.matchAll(/(?<![\w-])transition\s*:([^;{}]*);/g)) {
-    const value = m[1]!.replace(/\s+/g, ' ').trim()
+  for (const m of css.matchAll(/(?<![\w-])transition(-timing-function)?\s*:([^;{}]*);/g)) {
+    const value = m[2]!.replace(/\s+/g, ' ').trim()
     if (value === 'none') continue
-    let depth = 0
-    let cur = ''
-    const parts: string[] = []
-    for (const ch of value) {
-      if (ch === '(') depth++
-      if (ch === ')') depth--
-      if (ch === ',' && depth === 0) {
-        parts.push(cur.trim())
-        cur = ''
-      } else cur += ch
-    }
-    parts.push(cur.trim())
-    for (const part of parts) if (!part.includes('var(--ease-out)')) hits.push(`${rel}: ${part}`)
+    for (const part of splitTopLevel(value)) if (!part.includes('var(--ease-out)')) hits.push(`${rel}: ${part}`)
   }
   return hits
 }
@@ -864,6 +842,8 @@ describe('style rules: each transition takes the curve token', () => {
       curvesOff('x.vue', '<style>\n.a {\n  transition:\n    color var(--dur-quick) var(--ease-out),\n    background var(--dur-quick) ease;\n}\n</style>'),
     ).toEqual(['x.vue: background var(--dur-quick) ease'])
     expect(curvesOff('x.css', '.a { transition: none; }')).toEqual([])
-    expect(curvesOff('x.css', '.a { animation: tbl-pin-edge linear both; }')).toEqual([])
+    // the long form of the curve counts too
+    expect(curvesOff('x.css', '.a { transition-timing-function: ease; }')).toEqual(['x.css: ease'])
+    expect(curvesOff('x.css', '.a { transition-timing-function: var(--ease-out); }')).toEqual([])
   })
 })

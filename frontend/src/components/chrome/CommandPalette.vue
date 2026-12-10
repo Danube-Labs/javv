@@ -181,7 +181,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--r);
-  box-shadow: var(--dd-shadow);
+  box-shadow: var(--shadow-overlay);
   overflow: hidden;
 }
 .cp-input-row {
