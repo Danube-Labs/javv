@@ -240,6 +240,10 @@ onUnmounted(() => {
   padding: 1px 5px;
   color: var(--side-fg);
 }
+/* AA on the hover fill (operator ruling Q1 B, 2026-12-10): --side-fg is 4.19:1 there */
+.global-search:hover kbd {
+  color: var(--side-fg-hover);
+}
 .icon-btn {
   display: grid;
   place-items: center;

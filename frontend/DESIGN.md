@@ -126,6 +126,7 @@ wide control   .bar-control (base.css): fill var(--slate3), rim var(--bar-contro
                edge var(--bar-control-edge); hover var(--bar-control-hover-bg) +
                var(--bar-control-hover-line); press translateY(1px) + var(--bar-control-press-edge)
 control text   var(--side-fg-hover)   cluster name var(--side-brand-fg)
+dim text       cluster ID, chevron, key hint: var(--side-fg), hover var(--side-fg-hover) (AA)
 past time      rim var(--amber), text var(--hist-bg), icon var(--amber)
 bell           no fill at rest; hover var(--side-control-hover-bg) + var(--bar-icon-hover-line)
 avatar         var(--slate3), hover ring var(--slate) + var(--side-label)

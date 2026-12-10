@@ -77,7 +77,12 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 }
 .cluster-btn .id,
 .cluster-btn .chev {
-  color: var(--side-label);
+  color: var(--side-fg);
+}
+/* AA on the hover fill too (operator ruling Q1 B, 2026-12-10): --side-label was 3.33:1 at rest */
+.cluster-btn:hover .id,
+.cluster-btn:hover .chev {
+  color: var(--side-fg-hover);
 }
 .cluster-btn .cluster-glyph {
   background: var(--slate2);

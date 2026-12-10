@@ -94,6 +94,17 @@ describe('the wide controls wear the bar skin', () => {
   })
 })
 
+describe('the dim text of the bar keeps AA on each fill (operator ruling Q1 B, 2026-12-10)', () => {
+  it('the cluster ID, the chevron and the key hint are --side-fg at rest and --side-fg-hover on hover', () => {
+    const sw = styles('components/chrome/ClusterSwitcher.vue')
+    expect(rule(sw, '.cluster-btn .id,\n.cluster-btn .chev')).toContain('color: var(--side-fg);')
+    expect(rule(sw, '.cluster-btn:hover .id,\n.cluster-btn:hover .chev')).toContain('color: var(--side-fg-hover);')
+    const shell = styles('layouts/AppShell.vue')
+    expect(rule(shell, '.global-search kbd')).toContain('color: var(--side-fg);')
+    expect(rule(shell, '.global-search:hover kbd')).toContain('color: var(--side-fg-hover);')
+  })
+})
+
 describe('the time picker at a past time', () => {
   beforeEach(() => setActivePinia(createPinia()))
 

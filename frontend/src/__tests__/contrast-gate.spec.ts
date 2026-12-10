@@ -255,6 +255,8 @@ describe('contrast gate — every text pair computed ≥4.5:1 (AA)', () => {
       expect.soft(ratio('amber', fill), `past-time icon on --${fill}`).toBeGreaterThanOrEqual(NON_TEXT)
     }
     expect.soft(ratio('amber', 'slate'), 'past-time rim on the bar').toBeGreaterThanOrEqual(NON_TEXT)
+    // the cluster ID, the chevron and the key hint: --side-fg at rest, --side-fg-hover on hover (Q1 B)
+    expect.soft(ratio('side-fg', 'slate3'), 'cluster ID and key hint at rest').toBeGreaterThanOrEqual(AA)
     // the bell has no fill at rest, and the sidebar control fill on hover
     expect.soft(ratio('side-fg', 'slate'), 'bell at rest').toBeGreaterThanOrEqual(AA)
     expect.soft(ratio('side-fg-hover', 'side-control-hover-bg', tokens['slate']), 'bell on hover').toBeGreaterThanOrEqual(AA)
