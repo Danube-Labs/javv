@@ -1,24 +1,29 @@
 # Active context
 
-As of: 2026-12-07
+As of: 2026-12-10
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
 
 ## Where the project is
 
-- The last release is 0.9.15 (2026-11-26). It holds two issues from a 0.9.14 deployment:
-  - Issue 1317 (closed): the Image and Tag groups of the filter list of Findings, and a Tag column.
-  - Issue 1318 (open), slice 1: each read at a past time logs the time of each of its steps.
+- The last release is 0.9.15 (2026-11-26). The release PR 1343 (0.9.16) is open.
+- Issue 1318 closed on 2026-12-09. The reads at a past time now read the present rows of the
+  latest scans, not the whole scan history. PRs 1324, 1336, 1342, 1348 and 1351 hold its work.
+  The Findings screen at a past time went from about 7 s to 2.6 to 3.0 s on the dev store.
+  Comment 7567666558 on the issue has the full report.
+- Only two reads still rebuild the history: the gone findings and the findings trend (Q5).
+- PR 1350 put the 20 design laws and the 20 practical tips into `frontend/DESIGN.md` §12.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
 
-- Issue 1318: a read at a past time takes 3 to 12 s. PRs 1324 and 1336 merged slices 1 and 2.
-  Slice 2 gives a CI parity test and an A/B rig. The first full run of the rig on the dev store
-  started on 2026-12-07, and its result goes on the issue.
-- Slices 3 to 6 of issue 1318 change the reader. They wait for Q6, the design of the new reader
-  (comment 7184018192). Q4 and Q5 are also open.
+- Issue 1347: a full pass of the UI. It holds the top bar, the layered shadows, the blue grays
+  and the cards of All clusters. The operator rules on pictures of the real shell first. The
+  plan comes after these rulings, and the build starts on a go.
+- Issue 1349: the rebuild of a past-time read takes at most 1,000 runs of a scanner and an
+  image. It waits.
+- Issue 1344: the history indices made before mapping v20 do not index `kev`.
 - Issue 1263 closes after a new scan of the deployment that reported the 1,360 findings, on 0.9.12.
 
 Apart from this, the operator chooses the next step from the tables below.
