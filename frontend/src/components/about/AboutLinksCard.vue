@@ -42,8 +42,8 @@ import AppIcon from '@/components/ui/AppIcon.vue'
   color: var(--ink);
   text-decoration: none;
   transition:
-    background var(--dur-quick),
-    border-color var(--dur-quick);
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 .about-link:hover {
   background: var(--control-hover-bg);

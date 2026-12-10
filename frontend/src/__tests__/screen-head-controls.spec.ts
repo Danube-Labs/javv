@@ -74,9 +74,12 @@ describe('the controls of a screen head (issue 1039)', () => {
     expect(read('components/ui/UiSegControl.vue')).toMatch(/\.ui-seg--head \{\s*box-shadow: var\(--control-edge\);/)
   })
 
-  it('the edge is 1px with no blur, and the soft shadow of issue 1004 is gone', () => {
+  // the layered shadows (operator 2026-12-09, issue 1347) replace the no-blur clause of issue 1039:
+  // the 1px edge stays the contact layer, with one close layer under it
+  it('the edge is the 1px contact layer and one close layer, and the soft shadow of issue 1004 is gone', () => {
     const tokens = read('styles/tokens.css')
-    expect(/--control-edge: ([^;]+);/.exec(tokens)?.[1]).toBe('0 1px 0 rgb(22 35 47 / 6%)')
+    const edge = /--control-edge:\s*([^;]+);/.exec(tokens)?.[1]?.replace(/\s+/g, ' ').trim()
+    expect(edge).toBe('0 1px 0 rgb(22 35 47 / 7%), 0 1px 2px rgb(22 35 47 / 6%)')
     expect(tokens).not.toContain('--control-lift')
   })
 

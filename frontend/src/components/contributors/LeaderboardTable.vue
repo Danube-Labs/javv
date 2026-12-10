@@ -90,7 +90,7 @@ const atCap = computed(() => props.rows.length >= props.cap)
   text-decoration: none;
   border-radius: var(--r-sm);
   padding: 2px 6px 2px 2px;
-  transition: background var(--dur-quick);
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .lb-link:hover {
   background: var(--control-hover-bg);

@@ -189,7 +189,7 @@ const slaTier = computed(() => {
 }
 .fact-link {
   text-decoration: none;
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 .fact-link:hover {
   color: var(--coral-text);

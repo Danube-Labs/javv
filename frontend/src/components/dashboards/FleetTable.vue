@@ -258,7 +258,7 @@ const overviewRoute = (row: ClusterRow) => ({ path: '/overview', query: { cluste
 }
 .tbl-hover tbody tr {
   cursor: default; /* arrow, not the I-beam — text stays selectable */
-  transition: background var(--dur-quick);
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .tbl-hover tbody tr:hover {
   background: var(--row-hover);
@@ -301,7 +301,7 @@ const overviewRoute = (row: ClusterRow) => ({ path: '/overview', query: { cluste
 }
 /* the affordance carrier — same convention as the grid's cve-link */
 .cl-link {
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 .tbl-hover tbody tr:hover .cl-link {
   color: var(--coral-text);

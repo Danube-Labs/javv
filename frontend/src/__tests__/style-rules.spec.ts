@@ -13,6 +13,8 @@ import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { parse as parseSfc } from 'vue/compiler-sfc'
 
+import { splitTopLevel } from './helpers/topLevel'
+
 const SRC = resolve(process.cwd(), 'src')
 
 /** Files allowed to carry color literals — the token sources themselves. */
@@ -747,5 +749,101 @@ describe('base.css: reduced motion stops every transition', () => {
     rules(blocks(css), false)
     expect(moving.size).toBeGreaterThan(10)
     expect([...moving].filter((s) => !calm.has(s))).toEqual([])
+  })
+})
+
+/**
+ * The font of a button (operator ruling 2026-12-10, issue 1347): a browser gives a button its own
+ * default font, so text in a button with no font of its own showed in Arial (the cluster switcher,
+ * the filter rows, the numbers strip). base.css gives every button the family of its parent, and
+ * only the family, so each component keeps its own size and weight.
+ */
+describe('base.css: a button takes the font family of its parent', () => {
+  const css = readFileSync(join(SRC, 'styles/base.css'), 'utf8')
+  const buttonRules = [...css.matchAll(/(?:^|\n)button \{([^}]*)\}/g)].map((m) => m[1]!.trim())
+
+  it('has one rule for the element, with the family only', () => {
+    expect(buttonRules).toEqual(['font-family: inherit;'])
+  })
+})
+
+/**
+ * One motion scale (DESIGN.md §4 and §5, operator ruling 2026-12-10, issue 1347): the duration of
+ * a transition or an animation is a `--dur-*` token, never a number. A loop (`infinite`), such as
+ * the loading pulse and the job sweeps, keeps its own time, and a zero delay is no duration.
+ */
+const literalTimes = (rel: string, source: string): string[] => {
+  const css = rel.endsWith('.vue') ? [...source.matchAll(/<style[\s\S]*?<\/style>/g)].map((m) => m[0]).join('\n') : source
+  const hits: string[] = []
+  for (const m of css.matchAll(/(?<![\w-])(?:transition|animation)(?:-duration|-delay)?\s*:([^;{}]*);/g)) {
+    const value = m[1]!.replace(/\s+/g, ' ').trim()
+    // split on the commas between transitions, not on those inside cubic-bezier()
+    for (const part of splitTopLevel(value)) {
+      if (/\binfinite\b/.test(part)) continue
+      for (const t of part.matchAll(/(?<![\w.-])(\d*\.?\d+)(ms|s)\b/g)) {
+        if (Number.parseFloat(t[1]!) !== 0) hits.push(`${rel}: ${part.trim()}`)
+      }
+    }
+  }
+  return hits
+}
+
+describe('style rules: each duration is a motion token', () => {
+  it('no transition or animation in src writes its duration as a number', () => {
+    const files = walk(SRC).filter((p) => /\.(vue|css)$/.test(p))
+    const hits = files.flatMap((p) => literalTimes(relative(SRC, p).split('\\').join('/'), readFileSync(p, 'utf8')))
+    expect(hits).toEqual([])
+  })
+
+  it('the check finds a planted number and lets a token, a loop and a zero delay pass', () => {
+    expect(literalTimes('x.css', '.a { transition: color 0.12s ease-out; }')).toEqual(['x.css: color 0.12s ease-out'])
+    expect(literalTimes('x.vue', '<style scoped>\n.a {\n  transition:\n    background 120ms ease,\n    color var(--dur-quick);\n}\n</style>')).toEqual([
+      'x.vue: background 120ms ease',
+    ])
+    expect(literalTimes('x.css', '.a { transition: 0.1s; }')).toEqual(['x.css: 0.1s'])
+    expect(literalTimes('x.css', '.a { transition: opacity var(--dur-panel) var(--ease-out); }')).toEqual([])
+    expect(literalTimes('x.css', '.a { animation: skel 1.4s ease-in-out infinite; }')).toEqual([])
+    expect(literalTimes('x.css', '.a { transition-delay: 0s; }')).toEqual([])
+    expect(literalTimes('x.css', '.a { animation: sweep 1.1s cubic-bezier(0.4, 0, 0.6, 1) infinite; }')).toEqual([])
+    expect(literalTimes('x.css', '.a { transition: transform 0.2s cubic-bezier(0.4, 0, 0.6, 1); }')).toEqual([
+      'x.css: transform 0.2s cubic-bezier(0.4, 0, 0.6, 1)',
+    ])
+  })
+})
+
+/**
+ * One motion curve (DESIGN.md §4 and §5, operator ruling Q2 B of 2026-12-10, issue 1347): each
+ * part of a transition takes `var(--ease-out)`. A transition that names no curve gets the `ease`
+ * of the browser, so it fails too. Animations keep their own curves: the scroll-driven edge of a
+ * pinned column is `linear`, and the loops keep theirs.
+ */
+const curvesOff = (rel: string, source: string): string[] => {
+  const css = rel.endsWith('.vue') ? [...source.matchAll(/<style[\s\S]*?<\/style>/g)].map((m) => m[0]).join('\n') : source
+  const hits: string[] = []
+  for (const m of css.matchAll(/(?<![\w-])transition(-timing-function)?\s*:([^;{}]*);/g)) {
+    const value = m[2]!.replace(/\s+/g, ' ').trim()
+    if (value === 'none') continue
+    for (const part of splitTopLevel(value)) if (!part.includes('var(--ease-out)')) hits.push(`${rel}: ${part}`)
+  }
+  return hits
+}
+
+describe('style rules: each transition takes the curve token', () => {
+  it('no transition in src has a curve other than var(--ease-out)', () => {
+    const files = walk(SRC).filter((p) => /\.(vue|css)$/.test(p))
+    const hits = files.flatMap((p) => curvesOff(relative(SRC, p).split('\\').join('/'), readFileSync(p, 'utf8')))
+    expect(hits).toEqual([])
+  })
+
+  it('the check finds a keyword curve and a missing curve, and lets the token and none pass', () => {
+    expect(curvesOff('x.css', '.a { transition: color var(--dur-quick) ease-out; }')).toEqual(['x.css: color var(--dur-quick) ease-out'])
+    expect(curvesOff('x.css', '.a { transition: var(--dur-quick); }')).toEqual(['x.css: var(--dur-quick)'])
+    expect(
+      curvesOff('x.vue', '<style>\n.a {\n  transition:\n    color var(--dur-quick) var(--ease-out),\n    background var(--dur-quick) ease;\n}\n</style>'),
+    ).toEqual(['x.vue: background var(--dur-quick) ease'])
+    expect(curvesOff('x.css', '.a { transition: none; }')).toEqual([])
+    // the long form of the curve counts too
+    expect(curvesOff('x.css', '.a { transition-timing-function: ease; }')).toEqual(['x.css: ease'])
+    expect(curvesOff('x.css', '.a { transition-timing-function: var(--ease-out); }')).toEqual([])
   })
 })

@@ -204,7 +204,7 @@ function onRowClick(row: AuditEvent) {
 /* the affordance carrier, same grammar as the findings grid: the identifier lights up on a
    live row (only decorated finding rows navigate) */
 :deep(.cve-link) {
-  transition: color 0.12s ease-out;
+  transition: color var(--dur-quick) var(--ease-out);
 }
 :deep(.tbl-hover tbody tr:hover .cve-link) {
   color: var(--coral-text);

@@ -15,6 +15,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* a button takes the font family of its parent, not the default font of the browser (Arial on
+   the cluster switcher, the filter rows and the numbers strip before; operator ruling 2026-12-10,
+   issue 1347). Only the family: each component keeps its own size and weight */
+button {
+  font-family: inherit;
+}
+
 h1 {
   font-size: var(--text-page-title);
   font-weight: 600;
@@ -298,7 +305,7 @@ html [class*=' p-'] {
 }
 .tbl-scroll-pin .tbl td:first-child {
   background: var(--card);
-  transition: background 0.12s ease-out;
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .tbl-scroll-pin .tbl-hover tbody tr:hover td:first-child {
   background: var(--row-hover);
@@ -313,10 +320,11 @@ html [class*=' p-'] {
 }
 /* the pinned column's edge appears only once the table is scrolled: cells sliding under it
    would otherwise show their cut text right against it. A scroll-driven animation on the
-   scroller sets how strong the line is, in CSS alone. The line is a 1px pseudo-element inside the
-   cell, not a box-shadow: any shadow on a pinned cell, even a transparent one, makes Chrome drop
-   the column's subpixel text, so it would render differently at rest. A table that fits has no
-   scroll timeline and keeps no line; browsers without scroll timelines (Firefox today) skip the
+   scroller sets how strong the edge is, in CSS alone. The edge is a 10px fade (the scroll level
+   of the layered shadows, issue 1347) on a pseudo-element just outside the cell, not a
+   box-shadow: any shadow on a pinned cell, even a transparent one, makes Chrome drop the
+   column's subpixel text, so it would render differently at rest. A table that fits has no
+   scroll timeline and keeps no edge; browsers without scroll timelines (Firefox today) skip the
    whole block. */
 @property --tbl-pin-edge {
   syntax: '<percentage>';
@@ -333,13 +341,14 @@ html [class*=' p-'] {
   .tbl-scroll-pin .tbl td:first-child::after {
     content: '';
     position: absolute;
-    inset: 0 0 0 auto;
-    width: 1px;
-    background: color-mix(in srgb, var(--line) var(--tbl-pin-edge), transparent);
+    inset: 0 -10px 0 auto;
+    width: 10px;
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--scroll-edge) var(--tbl-pin-edge), transparent),
+      transparent
+    );
     pointer-events: none;
-  }
-  .tbl-scroll-pin .tbl th:first-child::after {
-    background: color-mix(in srgb, var(--table-head-line) var(--tbl-pin-edge), transparent);
   }
 }
 @keyframes tbl-pin-edge {
@@ -429,7 +438,7 @@ html [class*=' p-'] {
   border-bottom: 0;
 }
 .tbl-hover.tbl-hover tbody tr {
-  transition: background 0.12s ease-out;
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .tbl-hover.tbl-hover tbody tr:hover {
   background: var(--row-hover);
@@ -447,7 +456,7 @@ html [class*=' p-'] {
    you can grab must light up like every other interactive control */
 .tbl-reorder.tbl-reorder thead th.th-drag {
   cursor: grab; /* the ruled exception to arrow-everywhere: drag is a different verb (DESIGN.md §5) */
-  transition: background 0.12s ease-out, color 0.12s ease-out;
+  transition: background var(--dur-quick) var(--ease-out), color var(--dur-quick) var(--ease-out);
 }
 .tbl-reorder.tbl-reorder thead th.th-drag:active {
   cursor: grabbing;
@@ -653,8 +662,8 @@ html [class*=' p-'] {
 .facet-row,
 .modal-close {
   transition:
-    background 0.12s ease-out,
-    border-color 0.12s ease-out;
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 .state-opt:hover:not(:disabled):not(.state-opt-on),
 .vex-chip:hover:not(:disabled):not(.vex-chip-on),
@@ -708,7 +717,7 @@ html [class*=' p-'] {
   border-radius: 4px;
   border: 1.5px solid var(--facet-check-line);
   flex: none;
-  transition: 0.1s;
+  transition: var(--dur-quick) var(--ease-out);
 }
 .facet-on .facet-check {
   background: var(--coral);
@@ -748,7 +757,7 @@ html [class*=' p-'] {
   border-left: 1px solid var(--line2);
 }
 button.stat-cell {
-  transition: background var(--dur-quick);
+  transition: background var(--dur-quick) var(--ease-out);
 }
 button.stat-cell:hover {
   background: var(--control-hover-bg);
@@ -818,7 +827,7 @@ button.stat-cell:focus-visible {
 .cell-go {
   color: var(--dash-muted);
   margin-left: 4px;
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 button.stat-cell:hover .cell-go,
 .tbl-hover tbody tr:hover .cell-go {
@@ -872,8 +881,8 @@ button.stat-cell:hover .cell-go,
 .tbl tbody td:has(.val-act) {
   position: relative;
   transition:
-    background-color var(--dur-quick),
-    box-shadow var(--dur-quick);
+    background-color var(--dur-quick) var(--ease-out),
+    box-shadow var(--dur-quick) var(--ease-out);
 }
 /* wash + hairline, never border-only (§2). The bar alone was not enough — with nothing lit
    until it appeared there was no cue that a cell was actionable at all. Inset shadow rather
@@ -984,9 +993,9 @@ button.stat-cell:hover .cell-go,
   border: 1px solid var(--slate3);
   color: var(--table-head-fg);
   transition:
-    color var(--dur-quick),
-    background-color var(--dur-quick),
-    border-color var(--dur-quick);
+    color var(--dur-quick) var(--ease-out),
+    background-color var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 /* wash + border together — a border shift alone is invisible (DESIGN.md §2) */
 .val-act-btn:hover {
@@ -1442,6 +1451,12 @@ textarea.set-input {
   color: var(--hist-fg);
 }
 
+/* the sort icon of the PrimeVue table: its theme writes color 0.2s with no curve. One motion scale
+   for the app (issue 1347, Q2 B) */
+.p-datatable .p-datatable-sort-icon {
+  transition: color var(--dur-quick) var(--ease-out);
+}
+
 /* with reduced motion, these controls change at once: a rule above that adds a transition gets a
    line here (style-rules.spec.ts fails a transition that has none) */
 @media (prefers-reduced-motion: reduce) {
@@ -1451,7 +1466,8 @@ textarea.set-input {
   .facet-check,
   .tbl tbody td:has(.val-act),
   .set-input,
-  .set-select {
+  .set-select,
+  .p-datatable .p-datatable-sort-icon {
     transition: none;
   }
 }

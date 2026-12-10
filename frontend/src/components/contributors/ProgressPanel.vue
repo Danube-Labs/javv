@@ -149,7 +149,7 @@ function openLeft(severity: string) {
   font: inherit;
   text-align: left;
   border-radius: var(--r-sm);
-  transition: background var(--dur-quick);
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .prog-row:hover {
   background: var(--control-hover-bg);
@@ -181,7 +181,7 @@ function openLeft(severity: string) {
   height: 100%;
   background: var(--state-resolved-solid);
   border-radius: 4px;
-  transition: transform var(--dur-quick);
+  transition: transform var(--dur-quick) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   .prog-fill {

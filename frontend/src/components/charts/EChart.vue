@@ -12,14 +12,22 @@ import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
 import VChart from 'vue-echarts'
 
+import { CHART_UI } from '@/styles/tokens'
+
 use([LineChart, BarChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
 
 const props = defineProps<{ option: EChartsOption; height?: number }>()
 const emit = defineEmits<{ 'point-click': [params: { dataIndex: number; seriesName?: string }] }>()
 
-const raw = shallowRef(markRaw(props.option))
+/** Each chart draws its text in the UI face: the canvas has no CSS, and the default of ECharts is
+ * sans-serif (issue 1347). A builder that sets its own text style keeps it. */
+const withFont = (option: EChartsOption): EChartsOption => ({
+  ...option,
+  textStyle: { fontFamily: CHART_UI.font, ...(option.textStyle as object | undefined) },
+})
+const raw = shallowRef(markRaw(withFont(props.option)))
 watchEffect(() => {
-  raw.value = markRaw(props.option)
+  raw.value = markRaw(withFont(props.option))
 })
 </script>
 

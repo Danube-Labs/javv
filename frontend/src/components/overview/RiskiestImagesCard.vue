@@ -239,7 +239,7 @@ function open(row: ImageRow) {
 }
 /* the affordance carrier — same convention as the grid's cve-link */
 .img-link {
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 .tbl-hover tbody tr:hover .img-link {
   color: var(--coral-text);

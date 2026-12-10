@@ -235,8 +235,8 @@ async function copyDiagnostics() {
   color: var(--coral-text);
   text-decoration: none;
   transition:
-    background var(--dur-quick),
-    border-color var(--dur-quick);
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out);
 }
 .stack-link:hover {
   background: var(--control-hover-bg);

@@ -182,7 +182,7 @@ function goFindings(pkg: string) {
 }
 /* the affordance carrier — same convention as the grid's cve-link */
 .pkg-link {
-  transition: color var(--dur-quick);
+  transition: color var(--dur-quick) var(--ease-out);
 }
 .tbl-hover tbody tr:hover .pkg-link {
   color: var(--coral-text);

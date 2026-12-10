@@ -62,7 +62,8 @@ describe('the window head (issue 1049)', () => {
   it('has no border line on the window, only its shadow, and the head takes the card corner (issue 1127)', () => {
     const card = rule(shell, '.modal')
     expect(card).not.toMatch(/\bborder\s*:/)
-    expect(card).toContain('box-shadow: var(--shadow);')
+    // the overlay level of the layered shadows (issue 1347): a window sits highest
+    expect(card).toContain('box-shadow: var(--shadow-overlay);')
     const head = rule(shell, '.modal-head')
     expect(head).toContain('border-top-left-radius: var(--r);')
     expect(head).toContain('border-top-right-radius: var(--r);')

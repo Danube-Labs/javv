@@ -138,7 +138,7 @@ function openFinding(row: AuditEvent) {
   color: inherit;
 }
 .feed-linked {
-  transition: background var(--dur-quick);
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .feed-linked:hover {
   background: var(--control-hover-bg);
@@ -189,7 +189,7 @@ function openFinding(row: AuditEvent) {
   align-self: flex-start;
   padding: 4px 6px;
   border-radius: var(--r-sm);
-  transition: background var(--dur-quick);
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .feed-all:hover {
   background: var(--control-hover-bg);

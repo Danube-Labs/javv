@@ -210,12 +210,13 @@ button {
   border: none;
   border-radius: var(--r-sm);
   background: var(--slate2); /* the primary fill of UiButton (issue 1004) */
+  box-shadow: var(--shadow-primary); /* and its bevel (issue 1347) */
   color: var(--card);
   font-family: var(--font-ui);
   font-size: var(--text-body);
   font-weight: 600;
   cursor: default;
-  transition: background 0.12s;
+  transition: background var(--dur-quick) var(--ease-out);
 }
 button:hover:not(:disabled) {
   background: var(--slate);

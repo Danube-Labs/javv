@@ -14,6 +14,8 @@ import {
   STATES,
 } from '@/styles/tokens'
 
+import { splitTopLevel } from './helpers/topLevel'
+
 const tokensCss = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
 
 describe('severity token map (D46 vocabulary)', () => {
@@ -71,6 +73,8 @@ describe('chart literals stay pinned to the CSS tokens (M9c)', () => {
     expect(CHART_UI.tooltipBg.toLowerCase()).toBe(cssHex('--slate'))
     expect(CHART_UI.tooltipFg.toLowerCase()).toBe(cssHex('--side-brand-fg'))
     expect(CHART_UI.segBorder.toLowerCase()).toBe(cssHex('--card'))
+    // the canvas of a chart takes the UI face from here (issue 1347)
+    expect(CHART_UI.font).toBe(tokensCss.match(/--font-ui:\s*([^;]+);/)?.[1]?.trim())
   })
 
   it('the ptype ramp anchors on --teal (brand-info categorical, never severity)', () => {
@@ -134,6 +138,119 @@ describe('colours that must differ without hue (issue 659)', () => {
     expect(cssHex('health-degraded-fg')).toBe(cssHex('hist-fg'))
     expect(cssHex('health-degraded-bg')).toBe(cssHex('hist-bg'))
     expect(cssHex('sla-tight-fg')).toBe(cssHex('hist-fg'))
+  })
+})
+
+/**
+ * The layered shadows (DESIGN.md §12 tip 7, operator ruling 2026-12-09, issue 1347): each level
+ * has a 1px contact layer, every layer takes the slate hue (the primary's inner top line is white),
+ * and the light comes from above, so no layer has a negative y offset.
+ */
+describe('the layered shadows (issue 1347)', () => {
+  const value = (name: string): string => {
+    const v = tokensCss.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]
+    if (!v) throw new Error(`--${name} is missing from tokens.css`)
+    return v.replace(/\s+/g, ' ').trim()
+  }
+  const layers = splitTopLevel
+  const BOX = ['shadow', 'shadow-overlay', 'dd-shadow', 'control-edge', 'shadow-primary']
+  const SLATE = /^rgb\(22 35 47 \/ \d+%\)$/
+
+  it.each(BOX)('--%s takes only the slate hue, with the light from above', (name) => {
+    for (const layer of layers(value(name))) {
+      const color = /rgb\([^)]*\)/.exec(layer)?.[0] ?? ''
+      const inset = layer.startsWith('inset ')
+      // the one inset layer is the light top line of the primary; every other layer is slate
+      expect(color, `${name}: ${layer}`).toMatch(inset ? /^rgb\(255 255 255 \/ 14%\)$/ : SLATE)
+      const y = Number.parseFloat(layer.replace(/^inset /, '').split(' ')[1] ?? 'NaN')
+      expect(y, `${name}: ${layer}`).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it.each(['shadow', 'shadow-overlay', 'dd-shadow'])('--%s starts with a 1px contact ring', (name) => {
+    expect(layers(value(name))[0]).toMatch(/^0 0 0 1px rgb\(22 35 47 \/ \d+%\)$/)
+  })
+
+  it.each(['shadow', 'shadow-overlay', 'dd-shadow'])('--%s has more than one layer, each further out than the one before', (name) => {
+    const blurs = layers(value(name)).map((l) => Number.parseFloat(l.split(' ')[2] ?? 'NaN'))
+    expect(blurs.length).toBeGreaterThan(2)
+    for (let i = 1; i < blurs.length; i++) expect(blurs[i]!).toBeGreaterThan(blurs[i - 1]!)
+  })
+
+  it('the overlay sits higher than the resting level', () => {
+    const reach = (name: string) => Math.max(...layers(value(name)).map((l) => Number.parseFloat(l.split(' ')[2] ?? '0')))
+    expect(reach('shadow-overlay')).toBeGreaterThan(reach('shadow'))
+  })
+
+  it('the control edge keeps its 1px contact edge first, and the primary has its light top line', () => {
+    expect(layers(value('control-edge'))[0]).toMatch(/^0 1px 0 rgb\(22 35 47 \/ \d+%\)$/)
+    expect(layers(value('shadow-primary'))[0]).toBe('inset 0 1px 0 rgb(255 255 255 / 14%)')
+  })
+
+  it('the popover edge is a 1px slate ring and drops under it, in the slate hue', () => {
+    const drops = value('pop-drop').match(/drop-shadow\([^()]*\([^)]*\)\)/g) ?? []
+    expect(drops.length).toBeGreaterThan(1)
+    expect(drops[0]).toMatch(/^drop-shadow\(0 0 1px rgb\(22 35 47 \/ \d+%\)\)$/)
+    for (const d of drops) expect(d).toMatch(/rgb\(22 35 47 \/ \d+%\)\)$/)
+  })
+
+  it('the fade at the edge of a pinned column is slate', () => {
+    expect(value('scroll-edge')).toMatch(SLATE)
+  })
+})
+
+/**
+ * Tip 4, the blue grays (DESIGN.md §12, operator rulings 2026-12-09 and 2026-12-10, issue 1347):
+ * the lines take the slate hue at their old lightness. The text and icon grays were already at the
+ * slate hue. The warm paper surfaces and the meter track stay warm.
+ */
+describe('the lines take the slate hue (issue 1347)', () => {
+  const hex = (name: string): string => {
+    const v = tokensCss.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))?.[1]
+    if (!v) throw new Error(`--${name} is not a hex token in tokens.css`)
+    return v.toLowerCase()
+  }
+  /** OKLCH chroma and hue of a hex */
+  const ch = (h: string): { c: number; h: number } => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(h.slice(i, i + 2), 16) / 255
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+    }) as [number, number, number]
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+    const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+    return { c: Math.hypot(A, B), h: ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360 }
+  }
+  const LINES = {
+    line: '#dee1e5',
+    line2: '#e8ecef',
+    'control-hover-line': '#cdd1d4',
+    'facet-check-line': '#c6c9cc',
+    'fpill-line': '#d2d5d8',
+    'add-filter-line': '#a2a6a9',
+  }
+
+  it.each(Object.entries(LINES))('--%s is %s, on the slate hue', (name, value) => {
+    expect(hex(name)).toBe(value)
+    const { c, h } = ch(value)
+    expect(c).toBeLessThan(0.01)
+    // at chroma 0.006 the rounding to 8-bit hex moves the hue by up to 8 degrees (240 to 255.5)
+    expect(Math.abs(h - 247)).toBeLessThan(10)
+  })
+
+  it.each(['bg', 'panel', 'meter-track'])('--%s stays warm', (name) => {
+    const { c, h } = ch(hex(name))
+    expect(c).toBeGreaterThan(0.004)
+    expect(h).toBeGreaterThan(40)
+    expect(h).toBeLessThan(110)
+  })
+
+  it('the PrimeVue surface scale keeps the two lines of tokens.css', () => {
+    const preset = readFileSync(resolve(process.cwd(), 'src/theme/preset.ts'), 'utf8')
+    expect(preset).toContain(`200: '${LINES.line2}' /* --line2 */`)
+    expect(preset).toContain(`300: '${LINES.line}' /* --line */`)
   })
 })
 

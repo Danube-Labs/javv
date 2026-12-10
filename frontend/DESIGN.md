@@ -16,14 +16,15 @@ chips are the listed exception).
 Warm, editorial, data-dense. Warm-paper background (`--bg`) with white cards, **dark-slate
 chrome** (sidebar/brand marks on `#16232F`), coral as the single brand accent. Single light theme
 by contract — no dark mode, no `prefers-color-scheme` styling (the slate sidebar is chrome, not a
-theme). High information density: subtle borders and panel tints, almost no decorative shadow.
+theme). The density of information is high. Subtle borders, panel tints and quiet layered
+shadows in the slate hue (§4, §12 tip 7) set the parts apart. The app has no decorative glow.
 
 ## 2. Color — pick from the right bucket (wrong bucket = bug)
 
 | Bucket | Tokens | Rule |
 |---|---|---|
 | **Brand** | `--coral` `--coral-d` `--amber` `--teal` `--slate*` | Chrome, active nav, focus, links. **The primary button is slate (`--slate2`, hover `--slate`), not coral** (operator ruling 2026-10-29 on built specimens, issue 1004). Coral shares the red-orange of critical, KEV and "down". **The slate accent (`--slate2`) also marks a lead that is not an alarm** (operator ruling 2026-11-08 on built pictures, issue 1140, R8): first place on the Contributors podium (line and badge), the "SLA met" dot, and the one-series activity charts (`CHART_ACCENT`: Contributors, Audit log, Approval list, the Triage activity panel). The coral hover line of a clickable card stays. Coral/amber must **never** encode severity. Teal = info only. |
-| **Severity** | `--sev-<severity>-{fg,bg,line,solid}` | **DATA ONLY.** Six D46 canonicals: `critical high medium low negligible unknown`. `negligible` is muted, never red (A-1). From script use `SEV_COLOR` / `CHART_SEV` (`@/styles/tokens`). **Chip language A (operator 2026-07-11):** `-bg`/`-line` are DERIVED from the level's `-solid` (10% / 30% flattened on white — never hand-picked pastels); weight ESCALATES: critical renders solid + inner highlight (`--chip-hi`), high the heavy `--sev-high-ring`, tails near-neutral. State pills = soft 9% tint + `--state-*-solid` dot, no ring (workflow reads quieter than severity). Alarms (KEV `--kev-grad`, SLA overdue) carry the ONE depth treatment: `inset 0 1px 0 var(--chip-hi)` + a soft drop (`--chip-crit-drop`/`--kev-drop`). Primary buttons are flat (operator 2026-07-17). **Chart ramp (issue 659):** `CHART_SEV` also steps lighter at every level, critical to unknown, so mix bars and charts keep their bands in grayscale; critical and high stay the full solids. |
+| **Severity** | `--sev-<severity>-{fg,bg,line,solid}` | **DATA ONLY.** Six D46 canonicals: `critical high medium low negligible unknown`. `negligible` is muted, never red (A-1). From script use `SEV_COLOR` / `CHART_SEV` (`@/styles/tokens`). **Chip language A (operator 2026-07-11):** `-bg`/`-line` are DERIVED from the level's `-solid` (10% / 30% flattened on white — never hand-picked pastels); weight ESCALATES: critical renders solid + inner highlight (`--chip-hi`), high the heavy `--sev-high-ring`, tails near-neutral. State pills = soft 9% tint + `--state-*-solid` dot, no ring (workflow reads quieter than severity). Alarms (KEV `--kev-grad`, SLA overdue) carry the ONE depth treatment: `inset 0 1px 0 var(--chip-hi)` + a soft drop (`--chip-crit-drop`/`--kev-drop`). The primary button has a bevel, `--shadow-primary`: a light line inside its top edge and a close drop. It is the button level of the layered shadows (operator ruling 2026-12-09 on A/B pictures, issue 1347). It replaces the flat fill of 2026-07-17. **Chart ramp (issue 659):** `CHART_SEV` also steps lighter at every level, critical to unknown, so mix bars and charts keep their bands in grayscale; critical and high stay the full solids. |
 | **Status** | `--state-<open\|stale\|ack\|resolved>-*` · `--health-{ok,degraded,down}-*` · `--kev-*` · `--scanner-{trivy,grype}-*` · `--scope-{cluster,scanner,org}` | Finding state pills, health ramp (the same ramp as the degraded banner), KEV tag, scanner tags, settings scope dots/badges (M9e — darkened from the prototype so the white badge label computes AA). **Status has its own hues (operator rulings 2026-10-02 on built specimens, issue 659):** open is rose, acknowledged is indigo; a status token is never a copy of a severity token (`tokens.spec.ts` fails one; `--health-down-fg` is the one listed leftover). **One caution amber:** `--hist-*` (viewing history, picker and banner alike), `--health-degraded-fg/-bg` and `--sla-tight-fg` share one set of values. **Overdue** is `--sla-over-bg`, the KEV maroon, not critical's red. **Lightness carries it too:** the triage bar (`--triage-seg-handled`, `--state-open-solid`, `--triage-seg-ack`, `--state-stale-line`) and the health dots (`--health-ok-dot` / `--health-degraded-dot`) are a lightness step apart, so they read in grayscale. |
 
 ### Surfaces & text
@@ -189,6 +190,15 @@ IDs. No third family, no ad-hoc sizes — the scale tokens:
 --text-quiet-action 11.5px (clear-all/clear-field text buttons)
 ```
 
+**A button takes the font family of its parent** (operator ruling 2026-12-10, issue 1347):
+`button { font-family: inherit; }` in base.css. A browser gives a button its own default font, so
+text in a button with no font of its own showed in Arial. Only the family: each component keeps its
+own size and weight. `style-rules.spec.ts` holds the rule.
+
+**A chart takes the UI face too** (issue 1347). A chart draws on a canvas, and a canvas reads no CSS.
+So `EChart.vue` gives each chart the family of `--font-ui` (`CHART_UI.font` in `tokens.ts`). A chart
+builder can still set its own text style.
+
 **Heading level follows the page's outline, not the look.** A page has one `h1`. A card or strip
 title that sits straight under it is an `h2`, styled by its own class (`.card-head h2` sets
 `--text-card-title`); a title nested inside such a section is an `h3`. Never pick the tag for
@@ -212,7 +222,17 @@ every outside host unanswered. Neither face is on the vendored detector's overus
   `SectionNav`: Settings' sub-pages and the Guide's sections).
 - Motion: `var(--ease-out)` with `var(--dur-quick)` (120ms) / `var(--dur-panel)` (200ms) —
   the only durations/curves (see §5 "Motion"), except `var(--dur-pour)` (380ms), the open of the
-  genie motion of the four popovers (§9, issue 1240).
+  genie motion of the four popovers (§9, issue 1240). The operator ruled the rules below on
+  2026-12-10 (issue 1347):
+  - A transition or an animation takes its duration from these tokens, never from a number.
+  - A loop (`infinite`) keeps its own time: the loading pulse and the job sweeps.
+  - Each transition takes the curve `var(--ease-out)` (ruling Q2 B). A transition with no curve
+    fails too, because the browser then uses `ease`.
+  - An animation keeps its own curve. The scroll-driven edge of a pinned column is `linear`.
+  - `style-rules.spec.ts` fails a number and another curve, also in `transition-timing-function`.
+  - The theme of PrimeVue writes 0.2s with no curve on the sort icon of its table. So base.css gives
+    that icon the tokens.
+  - The animations that ECharts draws on a canvas keep the timing of ECharts.
 - Content: max `var(--screen-max-w)` (1380px) centered, padding `var(--content-pad)`; grid gap `var(--grid-gap)`.
   **Data-dense table screens opt out via route `meta: { wide: true }`** (full viewport width —
   operator ruling 2026-07-09: an internal table scrollbar beside dead margin is worse than a
@@ -220,8 +240,29 @@ every outside host unanswered. Neither face is on the vendored detector's overus
   superseding the earlier "not dashboards" clause). Settings is the narrow exception, and
   `route-width.spec.ts` fails any new screen that forgets the flag.
 - Radius: cards `var(--r)` (12px), controls `var(--r-sm)` (8px), chips `var(--r-chip)` (6px), pills/avatars full.
-- Shadow: `var(--shadow)` on cards — nothing heavier. Ruled on 2026-12-09 (§12, tip 7): layered
-  shadows at every level. The new values land in `tokens.css` with the build of issue 1347.
+- Shadow: the app uses layered shadows (§12 tip 7, operator ruling 2026-12-09 on A/B pictures,
+  issue 1347). Each level has a 1px contact layer. Its other layers double their offset and blur.
+  All layers take the slate hue, and the light comes from above. Each level has one token:
+
+  | Level | Token | Surfaces |
+  |---|---|---|
+  | Resting | `--shadow` | cards, panels, the table card, the filter pills |
+  | Floating | `--dd-shadow` | the menus of `UiDropdown`, the cluster menu, the Guide popover, the chart tooltip |
+  | Floating with an arrow | `--pop-drop` (a `filter`) | the popovers, the menu with a dark head |
+  | Overlay | `--shadow-overlay` | windows (`ModalShell`), the side panel, the toasts, the command palette |
+  | Controls | `--control-edge` | the bordered and control buttons, each control of a screen head |
+  | Primary button | `--shadow-primary` | the primary button, in a screen head too, and the sign-in button |
+  | Scroll areas | `--scroll-edge` | a 10px fade at the edge of a pinned column, once the table scrolls |
+
+  `tokens.spec.ts` holds the values, and `shadow-levels.spec.ts` holds the surfaces. Outside the
+  levels, only these ruled marks of depth stay:
+  - the chip depth (§2)
+  - the halo of a status dot
+  - the inset line of a cell or a selected control
+  - the accent bar of a head card
+
+  A box that floats over content (`position: absolute` or `fixed`) never rests on `--shadow`.
+  `shadow-levels.spec.ts` fails such a box.
 - Tables: compact density default (~7px row padding); **one head register everywhere** —
   mono uppercase parchment on the solid slate band (`--table-head-bg`/`--table-head-fg`,
   operator B2 ruling 2026-07-16; supersedes both the `--panel` head and the short-lived
@@ -239,8 +280,8 @@ every outside host unanswered. Neither face is on the vendored detector's overus
   ramp (`--side-control-bg` / `-hover-bg` / `-active-bg`, a `--table-head-line` edge that turns
   `--side-label` on hover). No window restyles the head (`window-head.spec.ts`).
 - **A window has no border line** (operator ruling 2026-11-07 on built pictures, issue 1127, D3
-  option G): `--shadow` alone sets it off the backdrop, as Primer does, and its head takes the card
-  radius. The `--line` border read as a beige frame on the dark backdrop, and a thin border with a
+  option G). Its shadow alone sets it off the backdrop, as Primer does. The shadow is
+  `--shadow-overlay`, the overlay level of §4. The head of the window takes the card radius. The `--line` border read as a beige frame on the dark backdrop, and a thin border with a
   wide shadow is a known template tell. The token window puts its primary Copy button next to the
   token (`CopyValue` with `primary`) and keeps only Done in the footer. The beige box of a value to
   copy stays: it says that the value is read-only, and the MCP endpoint address uses it too.
@@ -256,9 +297,11 @@ every outside host unanswered. Neither face is on the vendored detector's overus
   scrolls sideways inside the card and its first, identity column stays pinned (All clusters,
   Approvals). Put it on the card, or on a wrapper around the table alone when the card also
   holds a pager that must stay put (Approvals). `overflow: hidden` clipping the table is the bug
-  it replaces. Once the table is scrolled, a 1px line marks the pinned column's edge so the
-  columns sliding under it don't read as part of it; at rest, or when the table fits, there is no
-  line (operator ruling 2026-10-01: CSS only, so browsers without scroll timelines show none).
+  it replaces. Once the table scrolls, a 10px fade in `--scroll-edge` marks the edge of the
+  pinned column, so the columns that slide under it do not read as a part of it. It was a 1px line
+  until issue 1347 made it the scroll level of the layered shadows. At rest, or when the table fits,
+  there is no fade (operator ruling 2026-10-01: CSS only, so browsers without scroll timelines show
+  none).
 - Desktop-first. The shared breakpoint is ~1100 to 1120px (KPI strips 2-up, grids stack, facet
   rail stacks above the table).
 - **A component may add its own breakpoint** (operator ruling 2026-10-01) when its content stops
@@ -296,15 +339,17 @@ moves; the darker fill and the ring still show the press. Owned by `UiButton`.
 **Screen head controls (operator ruling 2026-10-29 on built specimens, issue 1039, option D):**
 every control in a screen head is one height, 30px: the buttons and the scanner switch. A primary
 or ghost button in a head takes the padding of the `control` variant. The head sits on the page
-paper, so a head button has the darker line (`--control-hover-line`) and a 1px edge under it with
-no blur (`--control-edge`, as the default button of GitHub's Primer). The soft blurred shadow of
+paper, so a head button has the darker line (`--control-hover-line`) and the control edge under it
+(`--control-edge`). Its contact layer is the 1px edge of the default button of GitHub Primer. One
+close layer sits under it. The layered shadows of §12 (tip 7, ruled 2026-12-09, issue 1347) replace
+the no-blur clause of issue 1039. The soft blurred shadow of
 issue 1004 (`--control-lift`) LOST: a soft shadow under every outline control is the default of
 shadcn/ui and Tailwind, and it read as a generic template. The kit owns the rule: `head` on
 `UiButton` and `UiSegControl`, off by default. A view does not restyle its head controls with
 `:deep`. `screen-head-controls.spec.ts` fails a screen head control without `head`. A card's action
-slot (for example the Users card on Users and roles) is not a screen head. For the bordered buttons,
-the layered shadows of §12 (tip 7, ruled 2026-12-09) replace the no-blur clause. They land with
-the build of issue 1347.
+slot (for example the Users card on Users and roles) is not a screen head. Outside a head, the
+bordered and control buttons stand on the same edge. The primary button keeps its bevel
+(`--shadow-primary`) in a head too.
 
 ### Motion (#319) — the one scale, applied through the kit
 
@@ -372,7 +417,7 @@ the raw markup/CSS they encapsulate is a review failure — extend the component
 | `UiField` | mono uppercase micro-label + parenthesized `hint`, 14px band / 6px label gap (`first` zeroes the top) | any labeled control |
 | `UiDropdown` | open state + outside-mousedown + document Escape + relative anchor; `trigger`/default slots (menu markup stays yours); `t-pop` motion, or `t-pour` with `motion="t-pour"` for a menu with the dark head of a window (issue 1240) | any popover menu |
 | `UiCloseButton` | the one "✕" (issue 1140, R2, operator ruling on built pictures): at rest no fill and no line; on hover the kit wash and line with coral text; the press fill and the focus ring. A required `label` is the name for a screen reader and the hover text. `dark` is the look on a slate head (the colors of the sidebar collapse button, issue 1049); `small` fits a chip or a filter pill. `close-buttons-guard.spec.ts` fails a "×" in any template and a "✕" outside this piece | every control that closes something (a window, the side panel, a popover, a toast, a banner, a notification) or clears one value (a chip, a filter). A text button that clears takes the `close` icon of `AppIcon` (Clear all in the bell) |
-| `ModalShell` | backdrop + card + head/✕/actions, Escape + outside-click dismiss. The head is the slate band of the table heads (issue 1049); the card has no border line, only `--shadow` (issue 1127) | every dialog |
+| `ModalShell` | backdrop + card + head/✕/actions, Escape + outside-click dismiss. The head is the slate band of the table heads (issue 1049). The card has no border line, only `--shadow-overlay` (issues 1127 and 1347). | every dialog |
 | `PopoverShell` | a card with an arrow next to the element it belongs to (`lib/placeBeside.ts`: right, else left, else over its top edge, else above the trigger), no backdrop, head/✕, Escape + outside-mousedown dismiss (a mousedown on its trigger leaves the decision to the trigger), focus in on open and back to the trigger on close, the genie motion `t-pour` from the tip of its arrow (issue 1240); no border line, the edge is `--pop-drop` and the card sits on whole pixels (issue 1240); `band` gives it the dark head of a window, and the arrow takes the head color when it points from the head (`arrowOnHead`, issue 1205); `under` sends it under the whole element when no side has room, centred on its trigger, else above the element | a few settings for one thing on the page that must stay in view while the user changes it (the panel settings of a dashboard; the Triage form of a finding, with `band`) |
 | `UiLoadingBar` | the 2px coral loading bar on the bottom edge of its positioned parent. It shows only after 250 ms of work and grows more slowly near the end. When the work ends, it fills and fades. It has `role="progressbar"`. The parent owns `busy` | the top bar's sign that the app works, fed by `system/pendingWork.ts` (open page changes and API requests). Also a panel that needs its own sign |
 | `UiSkeleton` | the one loading pulse (`.skel` + `skel-shimmer` in base.css) and its reduced-motion off-switch; `height` is a prop because a skeleton mirrors the panel it stands in for, `label` only when it is its own loading region | every loading placeholder. The style rules test fails any view that grows its own shimmer |
@@ -760,10 +805,10 @@ comments 7558351793 and 7559700743). The rulings are in the tables.
 | 1 | Left-align long text | Text of more than two lines aligns left. Only a short title or an empty state can be centered. |
 | 2 | Text fills half the button | The text of a button is about half the height of the button. A 30px head button takes 12 to 13px text. |
 | 3 | Keep body text regular | Body text is weight 400. Bold is for titles and for one word or number that must stand out. |
-| 4 | Tint your grays blue | **Ruled: text and lines only.** Each gray of text, lines and icons tints toward the slate blue. The warm paper surfaces (`--bg`, `--panel`) stay warm (§1, §9). |
+| 4 | Tint your grays blue | **Ruled: text and lines only.** Each gray of text, lines and icons tints toward the slate blue. The warm paper surfaces (`--bg`, `--panel`) stay warm (§1, §9). Built 2026-12-10 (issue 1347): the text and icon grays were already at the slate hue. Six lines moved to it at their old lightness: `--line`, `--line2`, `--control-hover-line`, `--facet-check-line`, `--fpill-line` and `--add-filter-line`. The meter track and the status colors stay. The warm text of the slate sidebar (`--side-brand-fg`, `--side-on-fg`) stays, as a part of the chrome (operator, 2026-12-10). |
 | 5 | Keep Delete far from Save | A destructive action never sits next to the main action. It asks for a confirmation. |
 | 6 | Tight headline line height | A heading takes a line height of 1.1 to 1.25. Body text takes about 1.5. |
-| 7 | Layer your shadows | **Ruled: layered shadows at every level.** The levels are cards and lenses, menus and popovers, windows and toasts, buttons, and the edges of scroll areas. Each level has a hairline contact layer. Its other layers double their offset and blur. They take the slate hue, and the light comes from above. This replaces "nothing heavier" (§4) and "no shadow stacking" (§6). For the bordered buttons, it also replaces the no-blur clause of issue 1039 (§5). The new values land in `tokens.css` with the build of issue 1347. Until then, `tokens.css` holds the values that §4 describes. |
+| 7 | Layer your shadows | **Ruled: layered shadows at every level.** The levels are cards and lenses, menus and popovers, windows and toasts, buttons, and the edges of scroll areas. Each level has a hairline contact layer. Its other layers double their offset and blur. They take the slate hue, and the light comes from above. This replaces "nothing heavier" (§4) and "no shadow stacking" (§6). For the bordered buttons, it also replaces the no-blur clause of issue 1039 (§5). For the primary button, it replaces the flat fill of 2026-07-17 (§2). Issue 1347 put the values in `tokens.css`, with one token for each level (§4). |
 | 8 | Use sentence case | **Ruled: words only.** Titles, buttons, menu items, labels and messages use sentence case. The small uppercase mono labels stay, because they are a type style: table heads (ruling B2), filter labels, sidebar group labels and menu heads (§3). |
 | 9 | Tint text on color | Text on a colored fill takes a dark tone of that hue, not a gray (the `-fg` tokens of the chips, §2). |
 | 10 | Align on the baseline | Items of different sizes in one row align on the baseline of their text, not on their centers. |

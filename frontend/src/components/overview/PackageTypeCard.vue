@@ -115,7 +115,7 @@ function onDonutClick(e: { name?: string }) {
   border-radius: 5px;
   cursor: default;
   text-align: left;
-  transition: background var(--dur-quick);
+  transition: background var(--dur-quick) var(--ease-out);
 }
 .donut-row:hover {
   background: var(--control-hover-bg);

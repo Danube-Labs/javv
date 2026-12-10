@@ -385,7 +385,7 @@ const plural = (n: number, one: string) => `${fmt(n)} ${one}${n === 1 ? '' : 's'
 /* the chevron of the Build history column points down while the card is open */
 .hist-go {
   transition:
-    color var(--dur-quick),
+    color var(--dur-quick) var(--ease-out),
     transform var(--dur-quick) var(--ease-out);
 }
 .hist-go--open {
