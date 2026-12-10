@@ -25,6 +25,7 @@ import LeaderboardTable from '@/components/contributors/LeaderboardTable.vue'
 import PodiumCard from '@/components/contributors/PodiumCard.vue'
 import ProgressPanel from '@/components/contributors/ProgressPanel.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import UiCountTo from '@/components/ui/UiCountTo.vue'
 import UiRoleNote from '@/components/ui/UiRoleNote.vue'
 import { useApi } from '@/composables/useApi'
 import { useCsvExport } from '@/composables/useCsvExport'
@@ -35,7 +36,6 @@ import {
   type BoardRow,
   type TeamTotals,
 } from '@/contributors/viewModel'
-import { fmt } from '@/lib/format'
 import { logger } from '@/lib/logger'
 import { readFailureCopy } from '@/findings/failureCopy'
 import { NO_EXPORT_NOTE, useAuthStore } from '@/stores/auth'
@@ -140,9 +140,6 @@ async function exportCsv() {
   await runExport(q)
 }
 
-const teamSla = computed(() =>
-  totals.value?.sla_hit_pct == null ? '-' : `${Math.round(totals.value.sla_hit_pct)}%`,
-)
 const windowLabel = computed(() => timeTravel.windowLabel.toLowerCase())
 </script>
 
@@ -183,12 +180,12 @@ const windowLabel = computed(() => timeTravel.windowLabel.toLowerCase())
       <div v-if="totals" class="stat-band stat-band--stat">
         <button class="stat-cell" title="Open the resolve actions in the audit log" @click="goAudit('resolve')">
           <span class="stat-label"><i class="stat-dot" style="background: var(--state-resolved-solid)" />resolved<AppIcon class="cell-go" name="chevron" :size="11" /></span>
-          <span class="stat-num">{{ fmt(totals.by_action['resolve'] ?? 0) }}</span>
+          <span class="stat-num"><UiCountTo :value="totals.by_action['resolve'] ?? 0" /></span>
           <span class="stat-sub">{{ windowLabel }}</span>
         </button>
         <button class="stat-cell" title="Open the acknowledge actions in the audit log" @click="goAudit('acknowledge')">
           <span class="stat-label"><i class="stat-dot" style="background: var(--state-ack-solid)" />acknowledged<AppIcon class="cell-go" name="chevron" :size="11" /></span>
-          <span class="stat-num">{{ fmt(totals.by_action['acknowledge'] ?? 0) }}</span>
+          <span class="stat-num"><UiCountTo :value="totals.by_action['acknowledge'] ?? 0" /></span>
           <span class="stat-sub">{{ windowLabel }}</span>
         </button>
         <div class="stat-cell">
@@ -198,12 +195,12 @@ const windowLabel = computed(() => timeTravel.windowLabel.toLowerCase())
         </div>
         <div class="stat-cell">
           <span class="stat-label"><i class="stat-dot" style="background: var(--slate2)" />SLA met</span>
-          <span class="stat-num">{{ teamSla }}</span>
+          <span class="stat-num"><template v-if="totals.sla_hit_pct == null">-</template><UiCountTo v-else :value="Math.round(totals.sla_hit_pct)" suffix="%" /></span>
           <span class="stat-sub">of the handled findings with an SLA</span>
         </div>
         <button class="stat-cell" title="Open the resolve actions in the audit log, of all severities. This number counts the critical findings only." @click="goAudit('resolve')">
           <span class="stat-label"><i class="stat-dot" style="background: var(--sev-critical-solid)" />critical cleared<AppIcon class="cell-go" name="chevron" :size="11" /></span>
-          <span class="stat-num">{{ fmt(totals.critical_cleared) }}</span>
+          <span class="stat-num"><UiCountTo :value="totals.critical_cleared" /></span>
           <span class="stat-sub">{{ windowLabel }}</span>
         </button>
       </div>

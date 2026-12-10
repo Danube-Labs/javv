@@ -17,11 +17,12 @@ import { useAllClustersStore } from '@/stores/allClusters'
 import { useStalenessStore } from '@/stores/staleness'
 import { useTimeTravelStore } from '@/stores/timeTravel'
 import UiSegControl from '@/components/ui/UiSegControl.vue'
+import UiCountTo from '@/components/ui/UiCountTo.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { useStretchWidth } from '@/composables/useStretchWidth'
 import { CHART_SEV, type Severity } from '@/styles/tokens'
 import { freshnessStatus } from '@/system/freshness'
-import { facetCount, fmt, SCANNER_SWITCH_OPTS, type ScannerLens } from '@/lib/scannerLens'
+import { facetCount, SCANNER_SWITCH_OPTS, type ScannerLens } from '@/lib/scannerLens'
 
 const KPI_SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'negligible']
 const timeTravel = useTimeTravelStore()
@@ -106,11 +107,11 @@ const needAttention = computed(
       <div class="stat-band fleet-band">
         <div class="stat-cell">
           <span class="stat-label"><i class="stat-dot" style="background: var(--slate)" />clusters</span>
-          <span class="stat-num">{{ fmt(fleet.rows.length) }}</span>
+          <span class="stat-num"><UiCountTo :value="fleet.rows.length" /></span>
         </div>
         <div v-for="s in KPI_SEVERITIES" :key="s" class="stat-cell">
           <span class="stat-label"><i class="stat-dot" :style="{ background: CHART_SEV[s] }" />{{ s }}</span>
-          <span class="stat-num">{{ fmt(fleetSev(s)) }}</span>
+          <span class="stat-num"><UiCountTo :value="fleetSev(s)" /></span>
         </div>
       </div>
 

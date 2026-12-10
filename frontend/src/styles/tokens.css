@@ -362,6 +362,9 @@
   /* the open of the genie motion t-pour of the four popovers, a ruled exception to the two
      durations above (operator 2026-11-17, issue 1240, decision 5) */
   --dur-pour: 380ms;
+  /* the count of a number on a numbers strip (UiCountTo), with a soft start; it runs in script,
+     not in a transition (operator 2026-12-10, issue 1347) */
+  --dur-count: 700ms;
 
   /* -- layout ------------------------------------------------------------ */
   --sidebar-w: 226px;

@@ -86,3 +86,20 @@ describe('the genie motion t-pour', () => {
     expect(off).toContain('animation: none;')
   })
 })
+
+/**
+ * The count of a number on a numbers strip (issue 1347, operator 2026-12-10): 700 ms with a soft
+ * start, a token of its own next to --dur-pour. It runs in script, so the kit piece reads the
+ * token and stops for reduced motion itself (ui-count-to.spec.ts runs it).
+ */
+describe('the count of a numbers strip', () => {
+  const tokens = readFileSync(join(SRC, 'styles/tokens.css'), 'utf8')
+  const kit = readFileSync(join(SRC, 'components/ui/UiCountTo.vue'), 'utf8')
+  it('its duration is --dur-count, 700 ms, a token of its own', () => {
+    expect(tokens).toMatch(/--dur-count: 700ms;/)
+    expect(kit).toMatch(/motionToken\('--dur-count', '700ms'\)/)
+  })
+  it('reduced motion switches it off', () => {
+    expect(kit).toContain("matchMedia?.('(prefers-reduced-motion: reduce)')")
+  })
+})
