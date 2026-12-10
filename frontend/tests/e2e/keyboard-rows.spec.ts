@@ -82,7 +82,7 @@ test('Running images, and the findings panel on an image: Enter opens the row', 
 
 test('All clusters: Enter on a cluster name opens its Overview with that cluster', async ({ page }) => {
   await page.goto(`${BASE}/clusters`)
-  const link = page.locator('.fleet-card tbody a.row-link').last()
+  const link = page.locator('.fc-card a.fc-title').last()
   await expect(link).toBeVisible({ timeout: 20_000 })
   const cluster = new URL((await link.getAttribute('href'))!, BASE).searchParams.get('cluster')!
   await link.focus()
