@@ -63,7 +63,7 @@ describe('Needs attention', () => {
     expect(texts(w)).toEqual([
       'grype reports 53 findings on known-exploited vulnerabilities (KEV) in alpha.',
       'alpha has the most critical findings: 735 from grype and 478 from trivy.',
-      '1 of 2 clusters is stale. Its scanners sent no data for 38 days or more.',
+      '1 of 2 clusters is stale. One or more of its scanners sent no data for 38 days or more.',
     ])
     expect(hrefs(w)).toEqual([
       ['/findings', { cluster: 'c-alpha', scanner: 'grype', attr: 'kev' }],
@@ -78,6 +78,15 @@ describe('Needs attention', () => {
     expect(w.get('.att-count').attributes('aria-label')).toBe('3 items')
   })
 
+  it('a cluster with one silent scanner of two is stale, and the text does not say that both are silent', () => {
+    const one = row('beta', { freshness: [
+      { scanner: 'trivy', last_ingest_at: '2026-12-10T00:00:00Z', silent_for_seconds: 600 },
+      { scanner: 'grype', last_ingest_at: '2026-11-02T00:00:00Z', silent_for_seconds: 38 * DAY },
+    ] })
+    const w = mountList([row('alpha'), one])
+    expect(texts(w)).toEqual(['1 of 2 clusters is stale. One or more of its scanners sent no data for 38 days or more.'])
+  })
+
   it('no sentence adds the two scanners', () => {
     const w = mountList([ALPHA, BETA])
     expect(w.text()).not.toContain('1,213') // 478 + 735
@@ -89,7 +98,7 @@ describe('Needs attention', () => {
     const failed = row('delta', { failed: true })
     const beta = row('beta', { freshness: fresh(38 * DAY) })
     const w = mountList([row('alpha'), beta, gamma, failed])
-    expect(texts(w)).toEqual(['2 of 4 clusters are stale. Their scanners sent no data for 12 days or more.'])
+    expect(texts(w)).toEqual(['2 of 4 clusters are stale. In each, one or more scanners sent no data for 12 days or more.'])
     // the link opens the scanner status of the cluster that is silent for the longest time
     expect(hrefs(w)).toEqual([['/scanner-status', { cluster: 'c-beta' }]])
   })
@@ -98,7 +107,7 @@ describe('Needs attention', () => {
     const w = mountList([ALPHA, BETA], 'trivy')
     expect(texts(w)).toEqual([
       'alpha has the most critical findings: 478 from trivy.',
-      '1 of 2 clusters is stale. Its scanners sent no data for 38 days or more.',
+      '1 of 2 clusters is stale. One or more of its scanners sent no data for 38 days or more.',
     ])
     expect(hrefs(w)[0]).toEqual(['/findings', { cluster: 'c-alpha', severity: 'critical', scanner: 'trivy' }])
   })

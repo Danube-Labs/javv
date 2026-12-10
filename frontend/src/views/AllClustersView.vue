@@ -9,7 +9,7 @@
  * The cluster cards live in components/dashboards/FleetCards.vue (issue 1347; the table of issue
  * 384 before); the scanner-lens bucket math is the shared pure helper lib/scannerLens.ts.
  */
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 
 import FleetAttention from '@/components/dashboards/FleetAttention.vue'
 import FleetCards from '@/components/dashboards/FleetCards.vue'
@@ -22,7 +22,6 @@ import UiCountTo from '@/components/ui/UiCountTo.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { useStretchWidth } from '@/composables/useStretchWidth'
 import { CHART_SEV, type Severity } from '@/styles/tokens'
-import { freshnessStatus } from '@/system/freshness'
 import { facetCount, SCANNER_SWITCH_OPTS, type ScannerLens } from '@/lib/scannerLens'
 
 const KPI_SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'negligible']
@@ -49,12 +48,6 @@ watch(
 const fleetSev = (sev: Severity) =>
   fleet.rows.reduce((n, r) => n + facetCount(r.facets, 'severity', sev, scanner.value), 0)
 
-const needAttention = computed(
-  () =>
-    fleet.rows.filter(
-      (r) => r.failed || freshnessStatus(r.freshness, staleness.fleetThresholdS) !== 'ok',
-    ).length,
-)
 </script>
 
 <template>
@@ -70,10 +63,8 @@ const needAttention = computed(
             <template v-if="!fleet.loading">
               · <b class="mono-cell">{{ fleet.rows.length }}</b>
               cluster{{ fleet.rows.length === 1 ? '' : 's' }}
-              <template v-if="fleet.rows.length">
-                · <span v-if="needAttention" class="deg-note">{{ needAttention }} need{{ needAttention === 1 ? 's' : '' }} attention</span>
-                <template v-else>all healthy</template>
-              </template>
+              <!-- no health word here: Needs attention gives each cause with a link, and the card of
+                   each cluster gives its health (operator ruling Q2 B, 2026-12-11, issue 1347) -->
             </template>
           </template>
         </p>
@@ -170,11 +161,6 @@ const needAttention = computed(
 /* the joined stat-band SKIN lives in base.css (issue 368) — only this screen's layout here */
 .fleet-band {
   grid-template-columns: repeat(6, 1fr);
-}
-
-.deg-note {
-  color: var(--health-degraded-fg);
-  font-weight: 600;
 }
 
 .skel-stack > * + * {

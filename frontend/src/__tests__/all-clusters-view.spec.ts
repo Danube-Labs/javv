@@ -117,7 +117,9 @@ describe('AllClustersView (M9c slice 2)', () => {
     expect(note()).toBe('The state of all clusters now')
     answer(ok({ facets: {} }))
     await flushPromises()
-    expect(note()).toMatch(/^The state of all clusters now · 1 cluster · /)
+    // the note counts the clusters and gives no health word: Needs attention gives the causes
+    // (operator ruling Q2 B, 2026-12-11, issue 1347)
+    expect(note()).toBe('The state of all clusters now · 1 cluster')
   })
 
   it('while the fleet loads, one busy region stands in for Needs attention, the strip and two cards (issue 1347)', async () => {

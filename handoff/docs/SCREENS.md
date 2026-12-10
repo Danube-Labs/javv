@@ -230,8 +230,9 @@ the rows of the cluster cards, so the numbers agree.
 start (`UiCountTo`). It counts from the value that it shows. Reduced motion shows the value at once.
 
 **Header card (issue 902).** While the fleet loads, the note says only "The state of all clusters now".
-When the counts arrive, it adds "· 34 clusters · 33 need attention" (or "all healthy"), and the
-card stretches to the right. Before, it showed "0 clusters" while it loaded. Overview's card
+When the counts arrive, it adds "· 34 clusters", and the card stretches to the right. The note gives
+no health word: Needs attention gives each cause, and each card gives the health of its cluster
+(operator ruling Q2 B, 2026-12-11, issue 1347). Before, it showed "0 clusters" while it loaded. Overview's card
 stretches the same way when "The last scan arrived at" arrives. The scanner switch in the head is a screen head
 control: 30px high, with the 1px edge under it (issue 1039, DESIGN.md §5).
 

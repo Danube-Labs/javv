@@ -67,7 +67,9 @@ const items = computed<Item[]>(() => {
         { n: `${stale.length}`, t: ' of ' },
         {
           n: `${all}`,
-          t: ` ${plural(all, 'cluster', 'clusters')} ${plural(stale.length, 'is', 'are')} stale. ${plural(stale.length, 'Its', 'Their')} scanners sent no data for `,
+          // a cluster is stale when ONE of its scanners is silent, so the text does not say that
+          // all of them are (operator ruling Q3 B, 2026-12-11, issue 1347)
+          t: ` ${plural(all, 'cluster', 'clusters')} ${plural(stale.length, 'is', 'are')} stale. ${plural(stale.length, 'One or more of its scanners sent', 'In each, one or more scanners sent')} no data for `,
         },
         { n: `${days}`, t: ` ${plural(days, 'day', 'days')} or more.` },
       ],

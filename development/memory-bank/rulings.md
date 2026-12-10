@@ -244,6 +244,10 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-12-10 | A scanner box of a cluster card is a link to the findings of its scanner. On hover, it takes the tint of its scanner. The card keeps its white fill on hover. The retirement chip sits next to the cluster name. The note under the table goes. | 1347 |
 | 2026-12-10 | Needs attention above the strip of All clusters: the List at level 2, "Edge". All rows show, in the order KEV, critical, stale. The amber shows only with an item. The brief row of three sentence cards is out. | 1347 |
 | 2026-12-10 | A number of a numbers strip counts to its new value in 700 ms with a soft start (`--dur-count`). This applies on All clusters, Overview, the image page and Contributors. Reduced motion shows the value at once. | 1347 |
+| 2026-12-11 | A cluster card whose read failed keeps its head. One line takes the place of its counts, and the card never shows zeros (Q1 B). | 1347 |
+| 2026-12-11 | The head note of All clusters gives the count of clusters only. Needs attention gives each cause, and each card gives the health of its cluster (Q2 B). | 1347 |
+| 2026-12-11 | The stale row of Needs attention says that one or more of its scanners sent no data. A cluster is stale when one of its scanners is silent (Q3 B). | 1347 |
+| 2026-12-11 | The count of a numbers strip runs on a dashboard too, because the panel is the same strip (Q4 A). | 1347 |
 | 2026-12-10 | In the open sidebar, the foot sits on the axis of the menu icons (Q2 B). The health dot has its center at x = 32. The version lines start under the health text. | 1347 |
 | 2026-12-10 | Each transition takes the curve `--ease-out` (Q2 B). A transition with no curve got the `ease` of the browser, so 44 transitions in 26 files changed. Animations keep their own curves. | 1347 |
 | 2026-12-10 | The quiet text on the press fill (4.39 to 1) is issue 1353. Issue 1347 does not change it. | 1353 |
