@@ -75,8 +75,9 @@ describe('contrast gate — every text pair computed ≥4.5:1 (AA)', () => {
   })
 
   it('prose on tinted panels/banners: --ink passes on every tint bg', () => {
-    // solid-dark chips carry white text, not ink prose — asserted separately below
-    const WHITE_TEXT_BGS = new Set(['kev-bg', 'sla-over-bg'])
+    // solid-dark chips carry white text, not ink prose — asserted separately below; so does the
+    // hover fill of the slate top bar (issue 1347)
+    const WHITE_TEXT_BGS = new Set(['kev-bg', 'sla-over-bg', 'bar-control-hover-bg'])
     const tints = Object.keys(tokens).filter((t) => /-(bg)$/.test(t) && !WHITE_TEXT_BGS.has(t))
     for (const t of tints) {
       expect.soft(ratio('ink', t), `ink on --${t}`).toBeGreaterThanOrEqual(AA)
@@ -241,6 +242,23 @@ describe('contrast gate — every text pair computed ≥4.5:1 (AA)', () => {
     for (const t of ['side-fg', 'side-label', 'side-credit', 'side-foot-fg', 'side-foot-dim', 'side-version', 'side-brand-fg', 'side-fg-hover', 'side-foot-strong']) {
       expect.soft(ratio(t, 'slate'), `${t} on slate`).toBeGreaterThanOrEqual(AA)
     }
+  })
+
+  it('the slate top bar (issue 1347): the text of the wide controls on the rest, hover and press fills', () => {
+    // the rest fill is --slate3 and the press fill under reduced motion is --slate2; the hover fill
+    // is a token of its own
+    for (const fill of ['slate3', 'bar-control-hover-bg', 'slate2']) {
+      expect.soft(ratio('side-brand-fg', fill), `cluster name on --${fill}`).toBeGreaterThanOrEqual(AA)
+      expect.soft(ratio('side-fg-hover', fill), `control text on --${fill}`).toBeGreaterThanOrEqual(AA)
+      expect.soft(ratio('hist-bg', fill), `past-time text on --${fill}`).toBeGreaterThanOrEqual(AA)
+      // the amber of a past time is the rim and the icon: marks, so the 3:1 floor
+      expect.soft(ratio('amber', fill), `past-time icon on --${fill}`).toBeGreaterThanOrEqual(NON_TEXT)
+    }
+    expect.soft(ratio('amber', 'slate'), 'past-time rim on the bar').toBeGreaterThanOrEqual(NON_TEXT)
+    // the bell has no fill at rest, and the sidebar control fill on hover
+    expect.soft(ratio('side-fg', 'slate'), 'bell at rest').toBeGreaterThanOrEqual(AA)
+    expect.soft(ratio('side-fg-hover', 'side-control-hover-bg', tokens['slate']), 'bell on hover').toBeGreaterThanOrEqual(AA)
+    expect.soft(ratio('side-brand-fg', 'slate3'), 'avatar letters').toBeGreaterThanOrEqual(AA)
   })
 
   it('dark chrome: the collapse toggle icon on its resting and hover fills (issue 659)', () => {

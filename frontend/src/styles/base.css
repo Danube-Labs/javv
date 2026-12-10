@@ -1417,6 +1417,48 @@ textarea.set-input {
   cursor: not-allowed;
 }
 
+/* ---- the wide controls of the slate top bar (issue 1347, operator rulings 2026-12-09 on the
+   live page): the cluster switcher, the time picker and the search. They are "Lighter" with the
+   weight "Raised". Hover makes the fill one step lighter and the rim clearly lighter. A press
+   sinks the control 1px and takes its drop away; it does not shrink, because 97% of the wide
+   search is a jump of 10px. Under reduced motion nothing moves, and a press is a darker fill.
+   A component adds its layout (padding, gap, width) and never sets these values again. */
+.bar-control {
+  height: 40px;
+  border: 1px solid var(--bar-control-line);
+  border-radius: 10px;
+  background: var(--slate3);
+  color: var(--side-fg-hover);
+  box-shadow: var(--bar-control-edge);
+  cursor: default;
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    border-color var(--dur-quick) var(--ease-out),
+    box-shadow var(--dur-quick) var(--ease-out),
+    transform var(--dur-quick) var(--ease-out);
+}
+.bar-control:hover {
+  background: var(--bar-control-hover-bg);
+  border-color: var(--bar-control-hover-line);
+}
+.bar-control:active {
+  transform: translateY(1px);
+  box-shadow: var(--bar-control-press-edge);
+}
+.bar-control:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-control {
+    transition: none;
+  }
+  .bar-control:active {
+    transform: none;
+    background: var(--slate2);
+  }
+}
+
 /* ---- system lines (issue 765): the one-line notices under the top bar, the backend-down line,
    the scanner-freshness line and its check line, the retirement countdown, and the history line
    while time-travelling. Prose is ink: the hue lives in the wash, the border and the icon, never

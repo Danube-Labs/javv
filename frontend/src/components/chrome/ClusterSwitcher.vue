@@ -15,7 +15,7 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 <template>
   <UiDropdown v-if="selected" class="cluster-dd">
     <template #trigger="{ toggle, open }">
-      <button class="cluster-btn" @click="toggle">
+      <button class="cluster-btn bar-control" @click="toggle">
         <span class="glyph">{{ glyph(selected.cluster_name) }}</span>
         <span class="info">
           <span class="name">{{ selected.cluster_name }}</span>
@@ -46,30 +46,30 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 </template>
 
 <style scoped>
-/* the switcher gives way at the 1024 floor (its name and id truncate) so the time picker keeps
-   one line, issue 647 */
+/* the switcher gives way first at the 1024 floor (its name and id truncate), so the time picker
+   keeps one line (issue 647) and the bell and the avatar stay in the bar (issue 1347) */
 .cluster-dd {
-  flex: 0 1 auto;
-  min-width: 180px;
+  flex: 0 1 260px;
+  min-width: 0;
 }
+/* the look of a bar control is the .bar-control skin of base.css (issue 1347) */
 .cluster-btn {
   width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
-  /* topbar control register (operator, 2026-07-17): the 40px height the other controls match */
-  height: 40px;
-  border: 2px solid var(--line); /* topbar register: 2px per the keep-beige ruling */
-  background: var(--panel);
-  border-radius: 10px;
   padding: 0 10px;
-  color: var(--ink);
-  cursor: default;
   max-width: 320px;
 }
-.cluster-btn:hover {
-  background: var(--control-hover-bg);
-  border-color: var(--control-hover-line);
+.cluster-btn .name {
+  color: var(--side-brand-fg);
+}
+.cluster-btn .id,
+.cluster-btn .chev {
+  color: var(--side-label);
+}
+.cluster-btn .glyph {
+  background: var(--slate2);
 }
 .glyph {
   width: 26px;

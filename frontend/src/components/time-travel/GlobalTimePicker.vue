@@ -139,7 +139,7 @@ function backToNow() {
   <UiDropdown v-model:open="open">
     <template #trigger="{ toggle }">
       <button
-        class="time-range"
+        class="time-range bar-control"
         :class="{ 'time-range-hist': !timeTravel.isNow }"
         aria-label="Time range"
         :title="buttonTitle"
@@ -223,22 +223,16 @@ function backToNow() {
 </template>
 
 <style scoped>
+/* the look of a bar control is the .bar-control skin of base.css (issue 1347) */
 .time-range {
   display: flex;
   flex: none;
   align-items: center;
   gap: 7px;
   white-space: nowrap;
-  /* topbar control register (operator, 2026-07-17): same 40px height as the cluster switcher */
-  height: 40px;
-  border: 2px solid var(--line); /* topbar register: 2px per the keep-beige ruling */
-  border-radius: 10px;
   padding: 0 12px;
-  color: var(--ink); /* primary control text — never washy soft-on-panel */
   font-size: var(--text-dd-item);
-  background: var(--panel);
   font-family: var(--font-ui);
-  cursor: default;
 }
 /* one line always (issue 647); only a long custom range reaches the cap, and its full text is
    in the button's title */
@@ -250,18 +244,18 @@ function backToNow() {
 .time-range svg {
   flex: none;
 }
-.time-range:hover {
-  background: var(--control-hover-bg); /* wash + border — border-only hover is invisible */
-  border-color: var(--control-hover-line);
-}
-.time-range:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 1px;
-}
+/* a past time on the slate bar (operator ruling 2026-12-09, "amber rim"): the slate fill of the
+   other controls, an amber rim (7.8:1 on the bar) and light amber text (9.2:1 on the fill). The
+   hover keeps both readable */
 .time-range-hist {
-  background: var(--hist-bg);
+  border-color: var(--amber);
+  color: var(--hist-bg);
+}
+.time-range-hist svg {
+  color: var(--amber);
+}
+.time-range-hist:hover {
   border-color: var(--hist-line);
-  color: var(--hist-fg);
 }
 .dd-menu {
   left: 0;
