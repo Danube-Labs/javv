@@ -402,7 +402,7 @@ const cellActive = (key: string, value: string): FilterMode | null =>
 /* the affordance carrier: the identifier reads as a link once the row is live (research: link
    cells > loud row hovers on dense tables) */
 :deep(.cve-link) {
-  transition: color 0.12s ease-out;
+  transition: color var(--dur-quick) ease-out;
 }
 :deep(.tbl-hover tbody tr:hover .cve-link) {
   color: var(--coral-text);

@@ -111,7 +111,7 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 }
 .chev {
   color: var(--soft);
-  transition: transform 0.12s;
+  transition: transform var(--dur-quick);
 }
 .chev.open {
   transform: rotate(90deg);

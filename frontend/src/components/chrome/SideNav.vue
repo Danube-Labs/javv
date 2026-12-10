@@ -241,7 +241,7 @@ onMounted(async () => {
   color: var(--side-fg);
   font-size: var(--text-nav-item);
   text-decoration: none;
-  transition: color 0.12s;
+  transition: color var(--dur-quick);
   position: relative;
   white-space: nowrap;
 }

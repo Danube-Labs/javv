@@ -764,3 +764,59 @@ describe('base.css: a button takes the font family of its parent', () => {
     expect(buttonRules).toEqual(['font-family: inherit;'])
   })
 })
+
+/**
+ * One motion scale (DESIGN.md §4 and §5, operator ruling 2026-12-10, issue 1347): the duration of
+ * a transition or an animation is a `--dur-*` token, never a number. A loop (`infinite`), such as
+ * the loading pulse and the job sweeps, keeps its own time, and a zero delay is no duration.
+ */
+const literalTimes = (rel: string, source: string): string[] => {
+  const css = rel.endsWith('.vue') ? [...source.matchAll(/<style[\s\S]*?<\/style>/g)].map((m) => m[0]).join('\n') : source
+  const hits: string[] = []
+  for (const m of css.matchAll(/(?<![\w-])(?:transition|animation)(?:-duration|-delay)?\s*:([^;{}]*);/g)) {
+    const value = m[1]!.replace(/\s+/g, ' ').trim()
+    // split on the commas between transitions, not on those inside cubic-bezier()
+    const parts: string[] = []
+    let depth = 0
+    let cur = ''
+    for (const ch of value) {
+      if (ch === '(') depth++
+      if (ch === ')') depth--
+      if (ch === ',' && depth === 0) {
+        parts.push(cur)
+        cur = ''
+      } else cur += ch
+    }
+    parts.push(cur)
+    for (const part of parts) {
+      if (/\binfinite\b/.test(part)) continue
+      for (const t of part.matchAll(/(?<![\w.-])(\d*\.?\d+)(ms|s)\b/g)) {
+        if (Number.parseFloat(t[1]!) !== 0) hits.push(`${rel}: ${part.trim()}`)
+      }
+    }
+  }
+  return hits
+}
+
+describe('style rules: each duration is a motion token', () => {
+  it('no transition or animation in src writes its duration as a number', () => {
+    const files = walk(SRC).filter((p) => /\.(vue|css)$/.test(p))
+    const hits = files.flatMap((p) => literalTimes(relative(SRC, p).split('\\').join('/'), readFileSync(p, 'utf8')))
+    expect(hits).toEqual([])
+  })
+
+  it('the check finds a planted number and lets a token, a loop and a zero delay pass', () => {
+    expect(literalTimes('x.css', '.a { transition: color 0.12s ease-out; }')).toEqual(['x.css: color 0.12s ease-out'])
+    expect(literalTimes('x.vue', '<style scoped>\n.a {\n  transition:\n    background 120ms ease,\n    color var(--dur-quick);\n}\n</style>')).toEqual([
+      'x.vue: background 120ms ease',
+    ])
+    expect(literalTimes('x.css', '.a { transition: 0.1s; }')).toEqual(['x.css: 0.1s'])
+    expect(literalTimes('x.css', '.a { transition: opacity var(--dur-panel) var(--ease-out); }')).toEqual([])
+    expect(literalTimes('x.css', '.a { animation: skel 1.4s ease-in-out infinite; }')).toEqual([])
+    expect(literalTimes('x.css', '.a { transition-delay: 0s; }')).toEqual([])
+    expect(literalTimes('x.css', '.a { animation: sweep 1.1s cubic-bezier(0.4, 0, 0.6, 1) infinite; }')).toEqual([])
+    expect(literalTimes('x.css', '.a { transition: transform 0.2s cubic-bezier(0.4, 0, 0.6, 1); }')).toEqual([
+      'x.css: transform 0.2s cubic-bezier(0.4, 0, 0.6, 1)',
+    ])
+  })
+})

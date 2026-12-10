@@ -57,8 +57,8 @@ const emit = defineEmits<{ 'update:modelValue': [value: T] }>()
   padding: 7px 12px;
   color: var(--ink);
   transition:
-    background 120ms ease,
-    color 120ms ease;
+    background var(--dur-quick) ease,
+    color var(--dur-quick) ease;
 }
 /* identity dot (§8.5 specimen): scanner/category hue as a marker — the coral selection
    language (operator ruling 2026-07-11) stays untouched */

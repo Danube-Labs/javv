@@ -305,7 +305,7 @@ html [class*=' p-'] {
 }
 .tbl-scroll-pin .tbl td:first-child {
   background: var(--card);
-  transition: background 0.12s ease-out;
+  transition: background var(--dur-quick) ease-out;
 }
 .tbl-scroll-pin .tbl-hover tbody tr:hover td:first-child {
   background: var(--row-hover);
@@ -438,7 +438,7 @@ html [class*=' p-'] {
   border-bottom: 0;
 }
 .tbl-hover.tbl-hover tbody tr {
-  transition: background 0.12s ease-out;
+  transition: background var(--dur-quick) ease-out;
 }
 .tbl-hover.tbl-hover tbody tr:hover {
   background: var(--row-hover);
@@ -456,7 +456,7 @@ html [class*=' p-'] {
    you can grab must light up like every other interactive control */
 .tbl-reorder.tbl-reorder thead th.th-drag {
   cursor: grab; /* the ruled exception to arrow-everywhere: drag is a different verb (DESIGN.md §5) */
-  transition: background 0.12s ease-out, color 0.12s ease-out;
+  transition: background var(--dur-quick) ease-out, color var(--dur-quick) ease-out;
 }
 .tbl-reorder.tbl-reorder thead th.th-drag:active {
   cursor: grabbing;
@@ -662,8 +662,8 @@ html [class*=' p-'] {
 .facet-row,
 .modal-close {
   transition:
-    background 0.12s ease-out,
-    border-color 0.12s ease-out;
+    background var(--dur-quick) ease-out,
+    border-color var(--dur-quick) ease-out;
 }
 .state-opt:hover:not(:disabled):not(.state-opt-on),
 .vex-chip:hover:not(:disabled):not(.vex-chip-on),
@@ -717,7 +717,7 @@ html [class*=' p-'] {
   border-radius: 4px;
   border: 1.5px solid var(--facet-check-line);
   flex: none;
-  transition: 0.1s;
+  transition: var(--dur-quick);
 }
 .facet-on .facet-check {
   background: var(--coral);

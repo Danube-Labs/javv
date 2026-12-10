@@ -102,11 +102,11 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
 /* drawer motion: slide from the right; backdrop fades (transform/opacity only) */
 .t-slideover-enter-active,
 .t-slideover-leave-active {
-  transition: opacity 0.16s ease-out;
+  transition: opacity var(--dur-panel) ease-out;
 }
 .t-slideover-enter-active .so-panel,
 .t-slideover-leave-active .so-panel {
-  transition: transform 0.18s ease-out;
+  transition: transform var(--dur-panel) ease-out;
 }
 .t-slideover-enter-from,
 .t-slideover-leave-to {

@@ -182,7 +182,7 @@ function moveFocus(e: KeyboardEvent) {
   flex: none;
   color: var(--soft);
   transform: rotate(90deg);
-  transition: transform 0.12s;
+  transition: transform var(--dur-quick);
 }
 .pk-chev.open {
   transform: rotate(-90deg);
