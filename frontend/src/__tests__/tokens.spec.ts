@@ -170,8 +170,8 @@ describe('the layered shadows (issue 1347)', () => {
     for (const layer of layers(value(name))) {
       const color = /rgb\([^)]*\)/.exec(layer)?.[0] ?? ''
       const inset = layer.startsWith('inset ')
-      if (inset) expect(color).toBe('rgb(255 255 255 / 14%)')
-      else expect(color, `${name}: ${layer}`).toMatch(SLATE)
+      // the one inset layer is the light top line of the primary; every other layer is slate
+      expect(color, `${name}: ${layer}`).toMatch(inset ? /^rgb\(255 255 255 \/ 14%\)$/ : SLATE)
       const y = Number.parseFloat(layer.replace(/^inset /, '').split(' ')[1] ?? 'NaN')
       expect(y, `${name}: ${layer}`).toBeGreaterThanOrEqual(0)
     }
