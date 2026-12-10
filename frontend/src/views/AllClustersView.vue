@@ -11,6 +11,7 @@
  */
 import { computed, ref, watch } from 'vue'
 
+import FleetAttention from '@/components/dashboards/FleetAttention.vue'
 import FleetCards from '@/components/dashboards/FleetCards.vue'
 import LimitedHistoricalNotice from '@/components/dashboards/LimitedHistoricalNotice.vue'
 import { useAllClustersStore } from '@/stores/allClusters'
@@ -102,6 +103,7 @@ const needAttention = computed(
     </div>
 
     <template v-else>
+      <FleetAttention :scanner="scanner" :threshold-s="staleness.fleetThresholdS" />
       <!-- fleet strip: same joined grammar as Overview, read-only (a fleet severity has no
            single destination — findings are per-cluster; cards below are the drill-down) -->
       <div class="stat-band fleet-band">

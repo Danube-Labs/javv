@@ -267,6 +267,9 @@
   --health-degraded-fg: #7a5a12;
   --health-degraded-bg: #fbf0d9;
   --health-degraded-dot: #9d6400;
+  /* Needs attention with an item (issue 1347, level 2 Edge): the dot at 25% and 45% over --line */
+  --attention-head-line: #cec2ac;
+  --attention-edge: #c1a97e;
   --health-none-dot: #c4ccd2;
   --health-down-fg: #b5231a;
   --health-down-bg: #fbe7e4;
