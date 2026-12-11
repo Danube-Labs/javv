@@ -77,7 +77,7 @@ export const CHART_ACCENT = '#21384a'
 export const CHART_UI = {
   axisLine: '#dee1e5', // --line
   splitLine: '#e8ecef', // --line2
-  label: '#5d6a74', // --soft
+  label: '#5a6770', // --soft
   tooltipBg: '#16232f', // --slate
   tooltipFg: '#f3eee6', // --side-brand-fg
   segBorder: '#ffffff', // --card — pie-segment separator on the card surface

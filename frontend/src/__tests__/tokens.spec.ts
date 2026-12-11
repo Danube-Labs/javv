@@ -77,6 +77,12 @@ describe('chart literals stay pinned to the CSS tokens (M9c)', () => {
     expect(CHART_UI.font).toBe(tokensCss.match(/--font-ui:\s*([^;]+);/)?.[1]?.trim())
   })
 
+  it('the dashed line of a scanner box is --soft at 45% (issue 1347; it follows --soft, issue 1353)', () => {
+    const soft = cssHex('--soft') ?? ''
+    const rgb = [1, 3, 5].map((i) => parseInt(soft.slice(i, i + 2), 16)).join(', ')
+    expect(tokensCss).toContain(`--scanner-box-line: rgba(${rgb}, 0.45);`)
+  })
+
   it('the ptype ramp anchors on --teal (brand-info categorical, never severity)', () => {
     expect(CHART_PTYPE_RAMP[0].toLowerCase()).toBe(cssHex('--teal'))
     expect(CHART_PTYPE_RAMP.length).toBeGreaterThanOrEqual(8) // covers the 8 live ptype buckets
