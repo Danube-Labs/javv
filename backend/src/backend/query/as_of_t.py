@@ -368,7 +368,9 @@ async def _last_rows_per_key(
                 }
             )
         after = agg.get("after_key")
-        if after is None or not agg["buckets"]:
+        # the last page carries an `after_key` too: a page that is not full is the last one, so
+        # the read stops there and does not ask again for an empty page (issue 1363)
+        if after is None or len(agg["buckets"]) < _PAGE:
             return rows
 
 

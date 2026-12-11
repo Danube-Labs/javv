@@ -567,6 +567,44 @@ async def test_the_rebuild_takes_the_latest_run_past_one_page_of_runs(
 
 
 @requires_opensearch
+@pytest.mark.parametrize(("page", "searches"), [(10, 3), (29, 2)])
+async def test_the_history_read_of_a_pair_stops_at_a_short_page(
+    real_os: tuple[AsyncOpenSearch, str],
+    monkeypatch: pytest.MonkeyPatch,
+    page: int,
+    searches: int,
+) -> None:
+    """Issue 1363: a page with fewer buckets than the page size is the last page, so the read
+    of the pair stops there. A full last page still needs one more search, which comes back
+    empty. The pair has 29 findings: pages of 10 take 3 searches, and a page of 29 takes 2."""
+    import backend.query.as_of_t as as_of_t
+    from backend.query.as_of_t import _Steps
+
+    client, prefix = real_os
+    seeded = await _seed(client, prefix)
+    t = seeded["t2"]
+
+    async def _raws() -> list[dict[str, Any]]:
+        return await READER._raws(
+            client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix
+        )
+
+    want = await _raws()  # the default page of 1,000
+    real = client.search
+    history: list[str] = []
+
+    async def _spy(*a: Any, **kw: Any) -> Any:
+        if "finding-occurrences" in kw.get("index", ""):
+            history.append(kw["index"])
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(client, "search", _spy)
+    monkeypatch.setattr(as_of_t, "_PAGE", page)
+    assert await _raws() == want
+    assert len(history) == searches
+
+
+@requires_opensearch
 async def test_facets_and_groups_reconstruct_with_scanner_split(
     real_os: tuple[AsyncOpenSearch, str],
 ) -> None:
