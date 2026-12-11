@@ -215,11 +215,29 @@ On 2026-10-10 each open issue went into the 1.0.0 milestone (issue 555, phase 3)
     step. At a past time, a groups cursor with no key gets a 422 before the read starts (issue
     1318, slice 1, PR 1324).
   - These changes shipped in 0.9.15 (2026-11-26).
-- **The work after 0.9.15** (from 2026-11-26): slice 2 of issue 1318.
+- **The work for 0.10.0** (2026-11-26 to 2026-12-11): the slow reads at a past time (issue 1318)
+  and a pass over the whole UI (issue 1347). The operator ruled that this work makes a minor
+  release, 0.10.0, not 0.9.16 (PR 1367).
   - A CI test compares a reference reader and a candidate reader at a past time, on seven built
     edge cases of the scan history. A rig compares the past-time reads of `main` and of a branch
     on one store, through HTTP (PR 1336). The slices that change the reader must pass both.
-  - These changes wait for the next release.
+  - Reads with the same inputs at a past time share one rebuild. The setting
+    `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` limits the rebuilds at one time (issue 1341, PR 1342).
+  - A read of present rows at a past time reads the rows of the latest scans, not the whole
+    history (issue 1318, PR 1348). The exports at a past time do the same (PR 1351). The Findings
+    screen at a past time went from about 7 s to 2.6 to 3.0 s on the dev store.
+  - A rebuild reads all runs of an image, not only the first 1,000 (issue 1349, PR 1361). It
+    sends fewer history searches, several at one time (issue 1363, PR 1364).
+  - `frontend/DESIGN.md` §12 has the 20 design laws and the 20 practical tips (PR 1350).
+  - The tokens: layered shadows, slate lines, the button font and the motion tokens (issue 1347,
+    PR 1354). The shell: the slate top bar, the cluster glyph and the sidebar head (PR 1355). All
+    clusters: the cluster cards, Needs attention and the count of a numbers strip (PR 1356).
+  - The quiet text `--soft` passes AA on the press fill (issue 1353, PR 1359).
+  - On All clusters, a change of the scanner switch moves the page with motion, not in one frame
+    (issue 1365, PR 1366).
+  - OpenSearch 3.10.1, and a rollback keeps the newer OpenSearch (PR 1339). Grype 0.122.1 is the
+    current scanner version (PRs 1338 and 1340).
+  - These changes shipped in 0.10.0 (2026-12-11).
 
 ## 6. Releases
 
@@ -227,6 +245,7 @@ Each release in `CHANGELOG.md`, with what it brought. `CHANGELOG.md` has the ful
 
 | Release | Date | What it brought |
 |---|---|---|
+| 0.10.0 | 2026-12-11 | Issue 1347 changed the whole UI: layered shadows, slate lines and the slate top bar. All clusters has cluster cards and Needs attention, and the numbers strips count to a new value. A change of the scanner switch on All clusters moves the page with motion (issue 1365). A read of present rows at a past time reads the latest scans, not the whole history (issue 1318). Reads with the same inputs share one rebuild (issue 1341). OpenSearch 3.10.1. The database schema stays 23 |
 | 0.9.15 | 2026-11-26 | Findings has an Image group and a Tag group in its filter list, and a Tag column (issue 1317). The Tag and Assignee lists leave out the empty value. Each read at a past time logs the time of each of its steps (issue 1318). The database schema stays 23 |
 | 0.9.14 | 2026-11-25 | Findings takes a Tag filter and a No tag flag, and an image name with a tag and a digest keeps its tag (issue 1294). A New findings strip sits under Scan ingest (issue 1292). Scan ingest follows the scan filters of its screen (issue 1293). A range of 2 days or less that ends now starts at its exact time (issues 1291 and 1313). The database schema stays 23 |
 | 0.9.13 | 2026-11-23 | The frontend image, CI and the dev setup run Node.js 26, and the frontend tests run on Vitest 5 (issue 1283). The web app uses Vue 3.5.46. The database schema stays 23 |

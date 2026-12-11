@@ -7,8 +7,8 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 
 ## Where the project is
 
-- The last release is 0.9.15 (2026-11-26). The release PR 1343 is open. The next release is
-  0.10.0, not 0.9.16 (operator, 2026-12-11).
+- The last release is 0.10.0 (2026-12-11). The operator ruled it a minor release, not 0.9.16. It
+  holds the work of issues 1318 and 1347 below.
 - Issue 1318 closed on 2026-12-09. The reads at a past time now read the present rows of the
   latest scans, not the whole scan history. PRs 1324, 1336, 1342, 1348 and 1351 hold its work.
   The Findings screen at a past time went from about 7 s to 2.6 to 3.0 s on the dev store.
@@ -113,6 +113,9 @@ Small items that no issue tracks.
   (after issue 1353).
 - One run of `npm run test:ci` had a timeout (5000 ms) in `finding-detail-view.spec.ts`. The spec
   passed 3 of 3 times alone, and the next full run passed. The cause is not known (after issue 1347).
+- A scratch app of issue 1365 logged `meta_read_failed` and `overview_load_failed` when a script
+  left the Overview during its load. Nobody looked into it, so the cause is not known. It can be
+  the noise of the requests that the browser stops at a page change (after issue 1365).
 
 ## Open, in the 1.0.0 milestone
 
