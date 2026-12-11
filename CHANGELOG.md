@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.10.0](https://github.com/Danube-Labs/javv/compare/v0.9.15...v0.10.0) (2026-12-11)
+
+
+### Features
+
+* all clusters of issue 1347: the cluster cards, needs attention and the count ([#1356](https://github.com/Danube-Labs/javv/issues/1356)) ([345a66f](https://github.com/Danube-Labs/javv/commit/345a66fd93212ee4ce54861d071b84b572feccf4)), closes [#1347](https://github.com/Danube-Labs/javv/issues/1347)
+* the shell of issue 1347: the slate top bar, the cluster glyph and the sidebar head ([#1355](https://github.com/Danube-Labs/javv/issues/1355)) ([2bb777c](https://github.com/Danube-Labs/javv/commit/2bb777c1eadf35a65800d2b6808714d1abdb9998)), closes [#1347](https://github.com/Danube-Labs/javv/issues/1347)
+* the tokens of issue 1347: layered shadows, slate lines, button font, motion tokens ([#1354](https://github.com/Danube-Labs/javv/issues/1354)) ([3f9424d](https://github.com/Danube-Labs/javv/commit/3f9424dc16cbe0a76e34a4a8ab390cf9a771bd72))
+
+
+### Bug Fixes
+
+* reads at a past time share one rebuild, and a limit caps the rebuilds at one time ([#1342](https://github.com/Danube-Labs/javv/issues/1342)) ([ea7f7cc](https://github.com/Danube-Labs/javv/commit/ea7f7cc0c8ad153e0fcb79c73ec393596f4b1e54)), closes [#1341](https://github.com/Danube-Labs/javv/issues/1341)
+* reads of present rows at a past time read the latest scans, not the whole history ([#1348](https://github.com/Danube-Labs/javv/issues/1348)) ([252ee91](https://github.com/Danube-Labs/javv/commit/252ee91eaf383b28df0d6c2456d6a6d546a54666)), closes [#1318](https://github.com/Danube-Labs/javv/issues/1318)
+* the exports at a past time read the present rows, not the whole history ([#1351](https://github.com/Danube-Labs/javv/issues/1351)) ([930d95d](https://github.com/Danube-Labs/javv/commit/930d95d81f5c2b5f6680afd3e7963aad7865df51)), closes [#1318](https://github.com/Danube-Labs/javv/issues/1318)
+* the quiet text passes aa on the press fill ([#1359](https://github.com/Danube-Labs/javv/issues/1359)) ([c535e43](https://github.com/Danube-Labs/javv/commit/c535e43af7813693ad4c1bf424b20c425dc986dc)), closes [#1353](https://github.com/Danube-Labs/javv/issues/1353)
+* the rebuild of a past-time read reads all runs of an image ([#1361](https://github.com/Danube-Labs/javv/issues/1361)) ([0f6d4c6](https://github.com/Danube-Labs/javv/commit/0f6d4c60633ce3cde75147edffb767a5326f2a96)), closes [#1349](https://github.com/Danube-Labs/javv/issues/1349)
+* the rebuild of a past-time read sends fewer history searches, several at one time ([#1364](https://github.com/Danube-Labs/javv/issues/1364)) ([1560852](https://github.com/Danube-Labs/javv/commit/1560852c3908e04a7fb080814f491c23f9085273)), closes [#1363](https://github.com/Danube-Labs/javv/issues/1363)
+* the scanner switch of all clusters changes the page with motion, not in one frame ([#1366](https://github.com/Danube-Labs/javv/issues/1366)) ([d5288d9](https://github.com/Danube-Labs/javv/commit/d5288d97b639f673d509e310ec5985499d3c3da0))
+
+
+### Documentation
+
+* the next release is 0.10.0, with the new ui and the faster past-time reads ([#1367](https://github.com/Danube-Labs/javv/issues/1367)) ([da2c35c](https://github.com/Danube-Labs/javv/commit/da2c35cc9623391d3c08dadcb64c0f5979f0c1b9))
+
 ## [0.9.15](https://github.com/Danube-Labs/javv/compare/v0.9.14...v0.9.15) (2026-11-26)
 
 
