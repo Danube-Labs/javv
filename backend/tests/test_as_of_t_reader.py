@@ -1735,7 +1735,8 @@ async def test_each_step_time_holds_the_work_of_its_step(
     assert line["event"] == "past-time read"
     floor = delay * 1000 * 0.9  # a sleep can wake a little early on a coarse clock
     names = _PRESENT_STEPS if present else _REBUILD_STEPS
-    assert set(line) == _LINE_FIELDS | {"wait_ms"} | names
+    # issue 1349: only a rebuild of the history gives the count of the runs that it read
+    assert set(line) == _LINE_FIELDS | {"wait_ms"} | names | (set() if present else {"runs"})
     for step in names - {"filter_ms"}:
         assert line[step] >= floor, step
     assert line["filter_ms"] >= 2 * floor
