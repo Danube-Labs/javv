@@ -2725,6 +2725,10 @@ description.</p>
 <td>Only for a read that read its own rows: the time that the read waited for a free place (<code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code>)</td>
 </tr>
 <tr>
+<td><code>runs</code></td>
+<td>Only for a read that rebuilds the scan history: the number of scan records that the rebuild read, for all scanners and images. A long scan history gives a high number and a long step <code>runs_ms</code>.</td>
+</tr>
+<tr>
 <td><code>rss_start_mib</code>, <code>rss_end_mib</code></td>
 <td>The memory of the whole backend process at the start and at the end of the read, in MiB. Other reads use the same process, so these values are not the memory of one read.</td>
 </tr>
