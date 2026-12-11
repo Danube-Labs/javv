@@ -34,7 +34,9 @@ function count(from: number, to: number) {
   const start = performance.now()
   moving.value = from
   const step = (now: number) => {
-    const t = Math.min(1, (now - start) / ms)
+    // the time of a frame is the time at which the frame began, which can be earlier than the
+    // start: below 0, the soft start went below the start value (-62 for one frame, issue 1365)
+    const t = Math.min(1, Math.max(0, (now - start) / ms))
     moving.value = t < 1 ? Math.round(from + (to - from) * soft(t)) : null
     if (t < 1) frame = requestAnimationFrame(step)
   }

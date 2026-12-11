@@ -88,6 +88,20 @@ describe('UiCountTo', () => {
     expect(w.text()).toBe('2,000')
   })
 
+  it('a frame with a time before the start of the count shows the start value, never a negative number', async () => {
+    // the browser gives a frame the time at which the frame began, which can come before the
+    // performance.now() of the start: on All clusters a count from 0 showed -62 for one frame
+    clock = 100
+    const w = mount(UiCountTo, { props: { value: 1000 } })
+    tick(84)
+    await nextTick()
+    expect(seen(w)).toBe('0')
+    await w.setProps({ value: 0 })
+    tick(60)
+    await nextTick()
+    expect(seen(w)).toBe('0')
+  })
+
   it('a screen reader reads the final value only, while the digits move', async () => {
     const w = mount(UiCountTo, { props: { value: 1800, suffix: '%' } })
     tick(100)
