@@ -567,6 +567,148 @@ async def test_the_rebuild_takes_the_latest_run_past_one_page_of_runs(
 
 
 @requires_opensearch
+@pytest.mark.parametrize(("page", "searches"), [(10, 3), (29, 2)])
+async def test_the_history_read_of_a_pair_stops_at_a_short_page(
+    real_os: tuple[AsyncOpenSearch, str],
+    monkeypatch: pytest.MonkeyPatch,
+    page: int,
+    searches: int,
+) -> None:
+    """Issue 1363: a page with fewer buckets than the page size is the last page, so the read
+    of the pair stops there. A full last page still needs one more search, which comes back
+    empty. The pair has 29 findings: pages of 10 take 3 searches, and a page of 29 takes 2."""
+    import backend.query.as_of_t as as_of_t
+    from backend.query.as_of_t import _Steps
+
+    client, prefix = real_os
+    seeded = await _seed(client, prefix)
+    t = seeded["t2"]
+
+    async def _raws() -> list[dict[str, Any]]:
+        return await READER._raws(
+            client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix
+        )
+
+    want = await _raws()  # this read uses the default page of 1,000
+    real = client.search
+    history: list[str] = []
+
+    async def _spy(*a: Any, **kw: Any) -> Any:
+        if "finding-occurrences" in kw.get("index", ""):
+            history.append(kw["index"])
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(client, "search", _spy)
+    monkeypatch.setattr(as_of_t, "_PAGE", page)
+    assert await _raws() == want
+    assert len(history) == searches
+
+
+async def test_the_limited_works_keep_their_order_and_their_limit() -> None:
+    """Issue 1363: at most `limit` works run at one time. The results keep the order of the
+    works, also when a later work ends first."""
+    from backend.query.as_of_t import _each_limited
+
+    running = most = 0
+
+    def _work(n: int) -> Any:
+        async def _run() -> int:
+            nonlocal running, most
+            running += 1
+            most = max(most, running)
+            await asyncio.sleep(0.01 * (5 - n))  # the later works end first
+            running -= 1
+            return n
+
+        return _run
+
+    for limit in (1, 2, 5):
+        most = 0
+        assert await _each_limited([_work(n) for n in range(5)], limit) == [0, 1, 2, 3, 4]
+        assert most == limit
+
+
+async def test_a_failed_work_stops_the_others_and_keeps_its_own_error() -> None:
+    """Issue 1363: the app maps an error of the store by its type. A 429 of the store stays a
+    429. So the error of a work comes out as it is, not inside an `ExceptionGroup`. The other
+    works stop, and none of them ends. A work can take the free place of the failed work before
+    the stop reaches it. So the test does not hold which works started."""
+    from opensearchpy import TransportError
+
+    from backend.query.as_of_t import _each_limited
+
+    started: list[int] = []
+    ended: list[int] = []
+
+    def _work(n: int) -> Any:
+        async def _run() -> int:
+            started.append(n)
+            if n == 0:
+                raise TransportError(429, "busy")
+            await asyncio.sleep(0.05)
+            ended.append(n)
+            return n
+
+        return _run
+
+    with pytest.raises(TransportError) as failed:
+        await _each_limited([_work(n) for n in range(5)], 2)
+    assert failed.value.status_code == 429
+    assert ended == []
+    assert len(started) < 5
+
+
+@requires_opensearch
+async def test_the_rebuild_reads_its_pairs_at_most_n_at_a_time(
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch, guard: Any
+) -> None:
+    """Issue 1363: the rebuild reads the runs and the history of its pairs side by side, with
+    at most `JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES` pairs at one time. The rows are the
+    rows of a read with one pair at a time, in the same order."""
+    from backend.query.as_of_t import _Steps
+
+    client, prefix = real_os
+    for n in range(5):  # 5 images give 5 pairs of trivy and an image
+        e = dict(GOLDEN) | {
+            "image_digest": f"sha256:{n:064x}",
+            "scan_order": ORDER + n,
+            "scan_run_id": f"pairrun{n:04d}",
+        }
+        await ingest_envelope(client, IngestEnvelope.model_validate(e), prefix=prefix)
+    t = await _now(client, prefix)
+    real = client.search
+    running = most = 0
+
+    async def _spy(*a: Any, **kw: Any) -> Any:
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        try:
+            await asyncio.sleep(0.02)  # the wait lets the searches of other pairs start
+            return await real(*a, **kw)
+        finally:
+            running -= 1
+
+    monkeypatch.setattr(client, "search", _spy)
+
+    async def _raws(limit: int) -> tuple[list[dict[str, Any]], dict[str, int]]:
+        nonlocal most
+        monkeypatch.setenv("JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES", str(limit))
+        guard()
+        most = 0
+        steps = _Steps("test", CLUSTER, t)
+        rows = await READER._raws(client, CLUSTER, t, steps=steps, prefix=prefix)
+        return rows, {"pairs": steps.pairs, "most": most}
+
+    one, at_one = await _raws(1)
+    two, at_two = await _raws(2)
+    assert at_one == {"pairs": 5, "most": 1}
+    assert at_two == {"pairs": 5, "most": 2}
+    assert len(one) == 5 * len(GOLDEN["findings"])
+    assert two == one  # the rows and their order are the same
+
+
+@requires_opensearch
 async def test_facets_and_groups_reconstruct_with_scanner_split(
     real_os: tuple[AsyncOpenSearch, str],
 ) -> None:

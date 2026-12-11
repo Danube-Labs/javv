@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     # in one backend. A rebuild holds the rows of a whole cluster in memory, and a read over the
     # limit waits for a free place. Reads with the same inputs share one rebuild.
     max_concurrent_past_time_rebuilds: int = Field(default=3, ge=1)
+    # issue 1363: the most pairs of a scanner and an image whose searches run at one time in one
+    # rebuild. With the rebuild limit above, one backend sends at most the product of the two values
+    max_concurrent_past_time_history_searches: int = Field(default=4, ge=1)
     # client-events beacon (issue 453): per-principal cap on browser warn/error BATCHES per
     # minute, the same sliding-window shape as the ingest limiter and in-memory per pod (N
     # replicas ⇒ N× budget). It bounds log VOLUME, not correctness. Sized well above a normal

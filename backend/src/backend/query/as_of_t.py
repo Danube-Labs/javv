@@ -264,6 +264,25 @@ async def _guarded[T](key: tuple[Any, ...], work: Callable[[], Awaitable[T]], st
             steps.runs = running.steps.runs
 
 
+async def _each_limited[T](works: list[Callable[[], Awaitable[T]]], limit: int) -> list[T]:
+    """The results of `works`, in their order. At most `limit` works run at one time. When one
+    work fails, the others stop. Its own error comes out, not an `ExceptionGroup`. The app maps
+    an error of the store by its type (`core/errors.py`). Thus a 429 of the store stays a 429,
+    and an unreachable store gives a 503."""
+    places = asyncio.Semaphore(limit)
+
+    async def _one(work: Callable[[], Awaitable[T]]) -> T:
+        async with places:
+            return await work()
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(_one(work)) for work in works]
+    except ExceptionGroup as failed:
+        raise failed.exceptions[0] from None
+    return [task.result() for task in tasks]
+
+
 def _unrecorded(name: str) -> ValueError:
     return ValueError(
         f"{name} is not recorded in per-scan history — not available for a past as_of"
@@ -368,7 +387,9 @@ async def _last_rows_per_key(
                 }
             )
         after = agg.get("after_key")
-        if after is None or not agg["buckets"]:
+        # the last page also has an `after_key`. A page that is not full is the last one, so the
+        # read stops there and sends no request for an empty page (issue 1363)
+        if after is None or len(agg["buckets"]) < _PAGE:
             return rows
 
 
@@ -448,24 +469,35 @@ class AsOfTQuery:
             by_digest.setdefault((r["scanner"], r["image_digest"]), []).append(r)
         steps.pairs = len(by_digest)
 
-        raws: list[dict[str, Any]] = []
-        runs_read = 0
-        for (scanner, digest), latest_only in sorted(by_digest.items()):
-            # committed runs ≤ T for the digest (ascending) — resolved_at needs the successor
-            with steps.step("runs"):
-                committed = await self._committed_asc(
-                    client, cluster_id, t, scanner, digest, prefix=prefix
-                )
-            if not committed:
-                committed = latest_only
-            runs_read += len(committed)
-            with steps.step("history"):
-                raws.extend(
-                    await _last_rows_per_key(
-                        client, cluster_id, scanner, digest, committed, prefix, locations
+        pairs = sorted(by_digest.items())
+        limit = get_settings().max_concurrent_past_time_history_searches
+        # the pairs do not depend on each other, so their searches run side by side (issue 1363).
+        # Each phase is one step, because two pairs at one time otherwise count one time two times
+        with steps.step("runs"):
+            # the committed runs at or before T of each pair, oldest first: resolved_at needs the
+            # run after the last appearance of a finding
+            found = await _each_limited(
+                [
+                    lambda s=scanner, d=digest: self._committed_asc(
+                        client, cluster_id, t, s, d, prefix=prefix
                     )
-                )
-        steps.rows, steps.runs = len(raws), runs_read
+                    for (scanner, digest), _ in pairs
+                ],
+                limit,
+            )
+        committed = [runs or latest for runs, (_, latest) in zip(found, pairs, strict=True)]
+        with steps.step("history"):
+            rows = await _each_limited(
+                [
+                    lambda s=scanner, d=digest, c=runs: _last_rows_per_key(
+                        client, cluster_id, s, d, c, prefix, locations
+                    )
+                    for ((scanner, digest), _), runs in zip(pairs, committed, strict=True)
+                ],
+                limit,
+            )
+        raws = [row for pair_rows in rows for row in pair_rows]  # in the order of the pairs
+        steps.rows, steps.runs = len(raws), sum(len(runs) for runs in committed)
         return raws
 
     async def _reconstruct(

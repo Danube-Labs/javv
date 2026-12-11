@@ -79,6 +79,8 @@ backend:
     JAVV_MAX_CONCURRENT_PITS_PER_PRINCIPAL: "10"
     # full rebuilds of the scan history at one time, for the reads at a past time
     JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS: "3"
+    # in one rebuild, the images whose history searches run at one time
+    JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES: "4"
     # batches of browser warnings and errors that one user can send in one minute
     # (a batch holds 20 at most)
     JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE: "60"
