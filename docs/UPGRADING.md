@@ -370,7 +370,7 @@ applied it automatically on the first start.
 
 | Release | Database schema | Report formats accepted | What to do |
 |---|---|---|---|
-| 0.9.16 | 23 | 3, 4 and 5 | The note **OpenSearch 3.10.1** below |
+| 0.10.0 | 23 | 3, 4 and 5 | The note **OpenSearch 3.10.1** below |
 | 0.9.14 | 23 | 3, 4 and 5 | The note **Image names with a tag and a digest** below |
 | 0.9.12 | 23 | 3, 4 and 5 | The note **A stricter check of TLS certificates** below |
 | 0.9.10 | 23 | 3, 4 and 5 | Nothing. The backend adds two fields to the store on the first start: the files of a finding. Upgrade the backend before the scanner images, because a backend of an earlier release refuses the reports of format 5. |
@@ -397,7 +397,7 @@ chart, but not OpenSearch:
 - 0.8.7 changed the test pod of the chart (`helm test store`). The pod can now run in a namespace
   with the `restricted` level of the pod security standards.
 
-### 0.9.16: OpenSearch 3.10.1
+### 0.10.0: OpenSearch 3.10.1
 
 The compose file and the `javv-opensearch` chart run OpenSearch 3.10.1. The earlier releases ran
 OpenSearch 3.9.0.
