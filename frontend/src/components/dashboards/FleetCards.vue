@@ -27,7 +27,7 @@ import { facetCount, fmt, type ScannerLens } from '@/lib/scannerLens'
 import { useAllClustersStore, type ClusterRow } from '@/stores/allClusters'
 import { useClusterStore } from '@/stores/cluster'
 import type { Severity } from '@/styles/tokens'
-import { lastDataAt, silentFor } from '@/system/freshness'
+import { silentFor } from '@/system/freshness'
 import { RETIREMENT_TICK_MS, retirementChip, retirementStatus } from '@/system/retirement'
 
 const props = defineProps<{ scanner: ScannerLens; thresholdS: number }>()
@@ -119,7 +119,7 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
         <div class="fc-id">
           <span class="fc-name-line">
             <RowLink class="fc-title" :to="overviewRoute(row)" :title="`Open the overview of ${row.cluster_name}`" @open="open(row)">
-              <span class="fc-name" :title="row.cluster_id">{{ row.cluster_name }}<AppIcon class="cell-go" name="chevron" :size="12" /></span>
+              <span class="fc-name">{{ row.cluster_name }}<AppIcon class="cell-go" name="chevron" :size="12" /></span>
             </RowLink>
             <DotWord
               v-if="retiring.get(row.cluster_id)"
@@ -131,7 +131,7 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
         </div>
         <div class="fc-state">
           <HealthChip :rows="row.freshness" :threshold-s="thresholdS" />
-          <span class="fc-sub" :title="lastDataAt(lastIn(row)?.last_ingest_at ?? null)">Last scan: {{ lastScan(row) }}</span>
+          <span class="fc-sub">Last scan: {{ lastScan(row) }}</span>
         </div>
       </header>
 
@@ -139,7 +139,7 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
 
       <template v-else>
         <div class="fc-scanners" :class="{ one: scanners.length === 1 }">
-          <section v-for="sc in scanners" :key="sc" class="fc-sc" :class="`fc-sc-${sc}`" :aria-label="`${sc} on ${row.cluster_name}`">
+          <div v-for="sc in scanners" :key="sc" class="fc-sc" :class="`fc-sc-${sc}`" role="group" :aria-label="`${sc} on ${row.cluster_name}`">
             <div class="fc-sc-head">
               <ScannerTag :name="sc" />
               <RowLink
@@ -188,7 +188,7 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
             <RowLink :to="findingsRoute(row, { scanner: sc, attr: 'fixable' })" @open="goFindings(row, { scanner: sc, attr: 'fixable' })">
               <span class="fc-sub">Fix available: <b class="mono-cell fc-ink">{{ fmt(per(row, 'fixable', 'true', sc)) }}</b> ({{ pctOf(per(row, 'fixable', 'true', sc), total(row, sc)) }}%)</span>
             </RowLink>
-          </section>
+          </div>
         </div>
         <footer class="fc-foot">
           <RowLink :to="findingsRoute(row, { state: 'open', ...lensQuery })" @open="goFindings(row, { state: 'open', ...lensQuery })">
@@ -221,10 +221,21 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
   gap: 18px;
   padding: 22px 24px 18px;
   border-color: transparent;
-  transition: border-color var(--dur-quick) var(--ease-out);
+  transition:
+    border-color var(--dur-quick) var(--ease-out),
+    transform var(--dur-quick) var(--ease-out);
 }
 .fc-card:hover {
   border-color: var(--control-hover-line);
+}
+/* a press sinks the card 1px, as a saved-view card and the top bar controls do (operator ruling
+   2026-12-11, issue 1347). The white fill stays. */
+.fc-card:has(.fc-title:active) {
+  transform: translateY(1px);
+}
+/* the focus ring goes around the card, not around the name too */
+.fc-title:focus-visible {
+  outline: none;
 }
 .fc-card:has(.fc-title:focus-visible) {
   outline: var(--focus-ring);
@@ -366,11 +377,11 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
   outline-offset: 1px;
 }
 
-/* the three large numbers: a light weight under small uppercase mono labels */
+/* the three large numbers: a light weight under small uppercase mono labels. A number of 5 or 6
+   digits in a narrow box goes to the next line, so the row never leaves the box. */
 .fc-kpis {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  justify-content: start;
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px 28px;
   margin: 0;
 }
@@ -418,6 +429,10 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
 .fc-card :deep(.row-link:not(.fc-title, .fc-sc-main):hover) b {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+/* a press sinks a count or a foot link 1px, as it does the card */
+.fc-card :deep(.row-link:not(.fc-title, .fc-sc-main):active) {
+  top: 1px;
 }
 .fc-foot {
   display: flex;

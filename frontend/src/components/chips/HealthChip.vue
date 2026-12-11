@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Cluster health chip (All-clusters table) — ok / stale / no data, straight from the
+/** Cluster health chip (the cluster cards of All clusters) — ok / stale / no data, straight from the
  * freshness rows on the D20 banner threshold. `no data` = no scanner has EVER ingested
  * (distinct from stale: seen once, silent since). */
 import { computed } from 'vue'

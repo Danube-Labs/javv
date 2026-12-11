@@ -3,7 +3,9 @@
  * Needs attention on All clusters (issue 1347, operator rulings of 2026-12-10): one card, one row
  * for each item, and the whole row is a link. The item that needs action comes first: the KEV
  * findings (under attack now), then the critical findings, then the stale clusters (a data
- * problem). All rows show, because people miss content in a closed area. The card is amber
+ * problem), then the clusters whose counts JAVV cannot read (operator ruling 2026-12-11, issue
+ * 1347: without that row, a failed read on each cluster gave a white card that said all is well).
+ * All rows show, because people miss content in a closed area. The card is amber
  * (level 2, Edge) only when an item exists: a warning that always looks the same stops being seen.
  *
  * It reads the rows of the cluster cards and sends no request of its own. That is the host-fed
@@ -29,7 +31,7 @@ interface Part {
   t: string
 }
 interface Item {
-  key: 'kev' | 'critical' | 'stale'
+  key: 'kev' | 'critical' | 'stale' | 'failed'
   tone: Tone
   icon: IconName
   sentence: Part[]
@@ -38,7 +40,7 @@ interface Item {
   query: Record<string, string>
   cluster: string
 }
-const ORDER: Record<Item['key'], number> = { kev: 0, critical: 1, stale: 2 }
+const ORDER: Record<Item['key'], number> = { kev: 0, critical: 1, stale: 2, failed: 3 }
 
 const router = useRouter()
 const fleet = useAllClustersStore()
@@ -55,7 +57,9 @@ const items = computed<Item[]>(() => {
   const rows = fleet.rows.filter((r) => !r.failed)
   const out: Item[] = []
 
-  const stale = rows.filter((r) => freshnessStatus(r.freshness, props.thresholdS) === 'stale')
+  // the freshness read is apart from the counts read, so a cluster whose counts failed can be
+  // stale too, and its card says so
+  const stale = fleet.rows.filter((r) => freshnessStatus(r.freshness, props.thresholdS) === 'stale')
   if (stale.length > 0) {
     const days = Math.min(...stale.map(silentDays))
     const worst = [...stale].sort((a, b) => silentDays(b) - silentDays(a))[0]!
@@ -124,6 +128,23 @@ const items = computed<Item[]>(() => {
       cluster: top.cluster_id,
     })
   }
+  const failed = fleet.rows.filter((r) => r.failed)
+  if (failed.length > 0) {
+    out.push({
+      key: 'failed',
+      tone: 'stale',
+      icon: 'info',
+      sentence: [
+        { t: 'JAVV cannot read the counts of ' },
+        { n: `${failed.length}`, t: ' of ' },
+        { n: `${all}`, t: ` ${plural(all, 'cluster', 'clusters')}.` },
+      ],
+      link: `Open the overview of ${failed[0]!.cluster_name}`,
+      path: '/overview',
+      query: {},
+      cluster: failed[0]!.cluster_id,
+    })
+  }
   return out.sort((a, b) => ORDER[a.key] - ORDER[b.key])
 })
 
@@ -144,8 +165,9 @@ function go(e: MouseEvent, it: Item) {
       <span class="att-head-ico" aria-hidden="true"><AppIcon name="bell" :size="16" /></span>
       <span class="att-head-title">
         <h2 id="att-title">Needs attention</h2>
-        <span class="att-count mono-cell" :aria-label="`${items.length} ${plural(items.length, 'item', 'items')}`">
-          <span class="att-num">{{ items.length }}</span>
+        <span class="att-count mono-cell">
+          <span class="att-num" aria-hidden="true">{{ items.length }}</span>
+          <span class="att-sr">{{ items.length }} {{ plural(items.length, 'item', 'items') }}</span>
         </span>
       </span>
     </header>
@@ -221,6 +243,15 @@ function go(e: MouseEvent, it: Item) {
   display: block;
   line-height: 1;
   text-box: trim-both cap alphabetic;
+}
+/* the count as words for a screen reader: out of sight, not out of the tree */
+.att-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .att-list {
   list-style: none;

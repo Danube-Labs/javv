@@ -141,16 +141,18 @@ const page = await context.newPage()
 // for a second on each hop, which is most of what made an early cut look like a slideshow.
 await beat('all clusters', async () => {
   await page.goto(`${BASE}/clusters?cluster=${CLUSTER}`)
-  await page.waitForSelector('table tbody tr', { timeout: 20000 })
+  await page.waitForSelector('.fc-card', { timeout: 20000 })
   await sleep(1500)
 })
 
 // 2. drill into a cluster — the one the rest of the walk is about, so the numbers line up
 await beat('pick a cluster', async () => {
-  // the row shows the cluster id, so this names the same cluster as the address above
-  const row = page.locator('table tbody tr').filter({ hasText: CLUSTER }).first()
-  await row.waitFor({ timeout: 8000 })
-  await click(page, row, { settle: 1400 })
+  // the name link of a card carries the cluster id in its address, so this names the same
+  // cluster as the address above. The middle of a card is a scanner box, so the click goes on
+  // the name, which opens the Overview.
+  const name = page.locator(`.fc-card a.fc-title[href*="cluster=${CLUSTER}"]`).first()
+  await name.waitFor({ timeout: 8000 })
+  await click(page, name, { settle: 1400 })
   await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
 })
 

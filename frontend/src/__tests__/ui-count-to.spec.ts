@@ -96,6 +96,15 @@ describe('UiCountTo', () => {
     expect(heard(w)).toBe('1,800%')
   })
 
+  it('a count that leaves the page mid-way stops its frames', async () => {
+    const w = mount(UiCountTo, { props: { value: 1000 } })
+    tick(100)
+    await nextTick()
+    expect(frames.size).toBe(1)
+    w.unmount()
+    expect(frames.size).toBe(0)
+  })
+
   it('reduced motion shows the new value at once, with no frame', async () => {
     motionPreference(true)
     const w = mount(UiCountTo, { props: { value: 1163 } })

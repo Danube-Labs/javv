@@ -64,6 +64,9 @@ describe('the cluster cards', () => {
   it('one box for each scanner, with the counts of that scanner only', () => {
     const w = mountCards([row()])
     const [trivy, grype] = w.findAll('.fc-sc')
+    // a labelled group, not a landmark: a page of many clusters would have two regions for each
+    expect(trivy!.element.tagName).toBe('DIV')
+    expect(trivy!.attributes('role')).toBe('group')
     expect(trivy!.attributes('aria-label')).toBe('trivy on prod')
     expect(trivy!.get('.fc-sc-total').text()).toBe('60 findings')
     expect(grype!.get('.fc-sc-total').text()).toBe('40 findings')
@@ -141,6 +144,8 @@ describe('the cluster cards', () => {
     const w = mountCards([row()])
     expect(w.get('.fc-id').text()).toContain('27 images · 33 replicas')
     expect(w.get('.fc-state').text()).toContain('Last scan: 2 hours ago')
+    // the card link covers the head, so a title on its parts would never show
+    expect(w.find('.fc-head [title]:not(.fc-title)').exists()).toBe(false)
   })
 
   it('a cluster whose read failed shows no counts, not zeros', () => {
@@ -181,6 +186,18 @@ describe('the link layers of a card (DESIGN.md §5, clickable cards)', () => {
   it('the card keeps its white fill on hover and shows the hover by its edge', () => {
     expect(rule('.fc-card:hover')).toContain('border-color: var(--control-hover-line);')
     expect(rule('.fc-card:hover')).not.toContain('background')
+  })
+  it('a press sinks the card 1px, and a count or a foot link 1px, with the white fill kept', () => {
+    expect(rule('.fc-card:has(.fc-title:active)')).toContain('transform: translateY(1px);')
+    expect(rule('.fc-card:has(.fc-title:active)')).not.toContain('background')
+    expect(rule('.fc-card :deep(.row-link:not(.fc-title, .fc-sc-main):active)')).toContain('top: 1px;')
+  })
+  it('the focus ring goes around the card only, not around the name too', () => {
+    expect(rule('.fc-card:has(.fc-title:focus-visible)')).toContain('outline: var(--focus-ring);')
+    expect(rule('.fc-title:focus-visible')).toContain('outline: none;')
+  })
+  it('the three large numbers wrap in a narrow box, so a long number never leaves the box', () => {
+    expect(rule('.fc-kpis')).toMatch(/display: flex;\s+flex-wrap: wrap;/)
   })
   it('a box takes the tint of its scanner on hover', () => {
     expect(rule('.fc-sc-trivy:hover')).toContain('background: var(--scanner-trivy-bg);')

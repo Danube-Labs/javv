@@ -1,6 +1,6 @@
 /**
  * Needs attention on All clusters (issue 1347, operator rulings of 2026-12-10): one row for each
- * item in the order KEV, critical, stale; each number the count of one scanner; the whole row a
+ * item in the order KEV, critical, stale, then a failed read (operator ruling 2026-12-11); each number the count of one scanner; the whole row a
  * link that names its cluster; a white, calm card with no item; the amber edge (level 2) only
  * with an item, and no motion.
  */
@@ -42,7 +42,7 @@ const BETA = row('beta', { facets: { severity: [b('critical', 10, 4)] }, freshne
 
 const router = createRouter({
   history: createMemoryHistory(),
-  routes: ['/', '/findings', '/scanner-status'].map((path) => ({ path, component: { template: '<div />' } })),
+  routes: ['/', '/findings', '/scanner-status', '/overview'].map((path) => ({ path, component: { template: '<div />' } })),
 })
 function mountList(rows: ClusterRow[], scanner: ScannerLens = 'all') {
   useAllClustersStore().rows = rows
@@ -75,7 +75,10 @@ describe('Needs attention', () => {
       'Open the critical findings',
       'Open the scanner status of beta',
     ])
-    expect(w.get('.att-count').attributes('aria-label')).toBe('3 items')
+    // a screen reader hears the count as words; the digit is hidden from it
+    expect(w.get('.att-count .att-sr').text()).toBe('3 items')
+    expect(w.get('.att-count .att-sr').attributes('aria-hidden')).toBeUndefined()
+    expect(w.get('.att-num').attributes('aria-hidden')).toBe('true')
   })
 
   it('a cluster with one silent scanner of two is stale, and the text does not say that both are silent', () => {
@@ -98,9 +101,32 @@ describe('Needs attention', () => {
     const failed = row('delta', { failed: true })
     const beta = row('beta', { freshness: fresh(38 * DAY) })
     const w = mountList([row('alpha'), beta, gamma, failed])
-    expect(texts(w)).toEqual(['2 of 4 clusters are stale. In each, one or more scanners sent no data for 12 days or more.'])
+    expect(texts(w)).toEqual([
+      '2 of 4 clusters are stale. In each, one or more scanners sent no data for 12 days or more.',
+      'JAVV cannot read the counts of 1 of 4 clusters.',
+    ])
     // the link opens the scanner status of the cluster that is silent for the longest time
-    expect(hrefs(w)).toEqual([['/scanner-status', { cluster: 'c-beta' }]])
+    expect(hrefs(w)).toEqual([
+      ['/scanner-status', { cluster: 'c-beta' }],
+      ['/overview', { cluster: 'c-delta' }],
+    ])
+    expect(w.findAll('.att-go')[1]!.text()).toBe('Open the overview of delta')
+  })
+
+  it('a cluster whose counts failed is still stale when its scanners are silent, as its card says', () => {
+    const w = mountList([row('alpha', { failed: true, freshness: fresh(40 * DAY) }), BETA])
+    expect(texts(w)).toEqual([
+      'beta has critical findings: 10 from trivy and 4 from grype.',
+      '2 of 2 clusters are stale. In each, one or more scanners sent no data for 38 days or more.',
+      'JAVV cannot read the counts of 1 of 2 clusters.',
+    ])
+  })
+
+  it('when no count can be read, the card is amber and says so, never white and calm', () => {
+    const w = mountList([row('alpha', { failed: true }), row('beta', { failed: true })])
+    expect(w.get('.att').classes()).not.toContain('calm')
+    expect(texts(w)).toEqual(['JAVV cannot read the counts of 2 of 2 clusters.'])
+    expect(w.find('.att-none').exists()).toBe(false)
   })
 
   it('with one scanner on the switch, each row reads that scanner only', () => {
@@ -117,7 +143,7 @@ describe('Needs attention', () => {
     expect(w.get('.att').classes()).toContain('calm')
     expect(w.find('.att-list').exists()).toBe(false)
     expect(w.get('.att-none').text()).toBe('No cluster needs attention now.')
-    expect(w.get('.att-count').text()).toBe('0')
+    expect(w.get('.att-num').text()).toBe('0')
   })
 
   it('shows nothing when the page has no cluster', () => {

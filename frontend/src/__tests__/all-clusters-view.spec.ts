@@ -142,6 +142,11 @@ describe('AllClustersView (M9c slice 2)', () => {
     const css = readFileSync(join(__dirname, '..', 'views/AllClustersView.vue'), 'utf8')
     expect(css).toMatch(/\.skel-att \{[^}]*height: 201px;/)
     expect(css).toMatch(/\.skel-card \{[^}]*height: 561px;/)
+    // a wide card puts its boxes side by side, as the real card does above 680px of content
+    expect(css).toMatch(/\.skel-cell \{\s+container-type: inline-size;/)
+    expect(css).toMatch(/@container \(min-width: 731px\) \{\s+\.skel-card \{\s+height: 346px;/)
+    const cardCss = readFileSync(join(__dirname, '..', 'components/dashboards/FleetCards.vue'), 'utf8')
+    expect(cardCss).toMatch(/@container \(max-width: 680px\)/)
     expect(w.find('.fc-card').exists()).toBe(false)
   })
 

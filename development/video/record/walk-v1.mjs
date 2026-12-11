@@ -4,13 +4,16 @@ import { BASE, record } from './common.mjs'
 
 await record('v1', async ({ page, shot, hoverShot, settle }) => {
   await page.goto(`${BASE}/clusters`)
-  await page.waitForSelector('table tbody tr', { timeout: 20000 })
+  await page.waitForSelector('.fc-card', { timeout: 20000 })
   await settle()
-  const cluster = page.locator('table tbody tr').filter({ hasText: 'prod-eu-1' }).first()
-  await shot('clusters', { cluster, table: page.locator('table').first() })
-  await hoverShot('clusters', cluster)
+  // one card for each cluster; its name link covers the card and opens the Overview. The middle
+  // of the card is a scanner box, which opens Findings, so the walk clicks the name.
+  const cluster = page.locator('.fc-card').filter({ hasText: 'prod-eu-1' }).first()
+  const name = cluster.locator('a.fc-title')
+  await shot('clusters', { cluster, name, cards: page.locator('.fleet-cards').first() })
+  await hoverShot('clusters', name)
 
-  await cluster.click()
+  await name.click()
   await page.waitForURL(/overview/, { timeout: 15000 })
   await settle()
   await page.waitForTimeout(800)

@@ -93,27 +93,31 @@ const fleetSev = (sev: Severity) =>
       </div>
       <UiSkeleton :height="87" />
       <div class="skel-cards">
-        <div v-for="i in 2" :key="i" class="card skel-card">
-          <div class="skel-head">
-            <div class="skel-w28"><UiSkeleton :height="28" radius="sm" /></div>
-            <div class="skel-lines">
-              <div class="skel-w60"><UiSkeleton :height="12" radius="sm" /></div>
-              <div class="skel-w100"><UiSkeleton :height="10" radius="sm" /></div>
-            </div>
-          </div>
-          <div v-for="j in 2" :key="j" class="skel-box">
-            <div class="skel-w30"><UiSkeleton :height="12" radius="sm" /></div>
-            <div class="skel-nums">
-              <div v-for="k in 3" :key="k" class="skel-num">
-                <UiSkeleton :height="10" radius="sm" />
-                <UiSkeleton :height="30" radius="sm" />
+        <div v-for="i in 2" :key="i" class="skel-cell">
+          <div class="card skel-card">
+            <div class="skel-head">
+              <div class="skel-w28"><UiSkeleton :height="28" radius="sm" /></div>
+              <div class="skel-lines">
+                <div class="skel-w60"><UiSkeleton :height="12" radius="sm" /></div>
+                <div class="skel-w100"><UiSkeleton :height="10" radius="sm" /></div>
               </div>
             </div>
-            <div class="skel-w60"><UiSkeleton :height="12" radius="sm" /></div>
-            <UiSkeleton :height="8" radius="sm" />
-            <div class="skel-w40"><UiSkeleton :height="10" radius="sm" /></div>
+            <div class="skel-boxes">
+              <div v-for="j in 2" :key="j" class="skel-box">
+                <div class="skel-w30"><UiSkeleton :height="12" radius="sm" /></div>
+                <div class="skel-nums">
+                  <div v-for="k in 3" :key="k" class="skel-num">
+                    <UiSkeleton :height="10" radius="sm" />
+                    <UiSkeleton :height="30" radius="sm" />
+                  </div>
+                </div>
+                <div class="skel-w60"><UiSkeleton :height="12" radius="sm" /></div>
+                <UiSkeleton :height="8" radius="sm" />
+                <div class="skel-w40"><UiSkeleton :height="10" radius="sm" /></div>
+              </div>
+            </div>
+            <div class="skel-w70"><UiSkeleton :height="10" radius="sm" /></div>
           </div>
-          <div class="skel-w70"><UiSkeleton :height="10" radius="sm" /></div>
         </div>
       </div>
     </div>
@@ -166,11 +170,15 @@ const fleetSev = (sev: Severity) =>
 .skel-stack > * + * {
   margin-top: 16px;
 }
-/* the sizes of the real parts at 1440px: Needs attention 201px, the strip 87px, a card 561px */
+/* the sizes of the real parts at 1440px: Needs attention 201px, the strip 87px, a card 561px.
+   A wide card puts its two boxes side by side and is 346px (FleetCards.vue). */
 .skel-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 20px;
+}
+.skel-cell {
+  container-type: inline-size;
 }
 .skel-att {
   height: 201px;
@@ -202,7 +210,7 @@ const fleetSev = (sev: Severity) =>
   flex-direction: column;
   gap: 18px;
   height: 561px;
-  padding: 22px 22px 18px;
+  padding: 22px 24px 18px;
 }
 .skel-head {
   display: flex;
@@ -266,5 +274,20 @@ const fleetSev = (sev: Severity) =>
 }
 .skel-w140 {
   width: 140px;
+}
+/* the real card puts its boxes side by side above 680px of content: 680 + 2 x 24 padding + 2 x 1
+   edge = 730px of card */
+@container (min-width: 731px) {
+  .skel-card {
+    height: 346px;
+  }
+  .skel-boxes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .skel-box + .skel-box {
+    margin-top: 0;
+  }
 }
 </style>

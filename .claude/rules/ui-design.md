@@ -48,8 +48,9 @@ the change touches. Three tips have rulings:
 - All clusters shows one card for each cluster (`FleetCards.vue`), with a dashed box for each
   scanner. Never merge the two scanners in a card. A card has three link layers: the name covers the
   card, a box covers itself, and the count links sit above the box (`fleet-cards.spec.ts`).
+- A card does not lift. A press sinks the card 1px, and a count link or a foot link 1px (2026-12-11).
 - Needs attention (`FleetAttention.vue`) reads the rows of the cards (host-fed, §10). It is amber
-  only with an item.
+  only with an item. The order is KEV, critical, stale, then a failed read (2026-12-11).
 - A number of a numbers strip is `UiCountTo`, in `--dur-count`. Do not count in a view of your own.
 - A severity as a letter tag is `SevLetter` (components/chips), never a tag of your own.
 
