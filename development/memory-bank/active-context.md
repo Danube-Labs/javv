@@ -7,7 +7,8 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 
 ## Where the project is
 
-- The last release is 0.9.15 (2026-11-26). The release PR 1343 (0.9.16) is open.
+- The last release is 0.9.15 (2026-11-26). The release PR 1343 is open. The next release is
+  0.10.0, not 0.9.16 (operator, 2026-12-11).
 - Issue 1318 closed on 2026-12-09. The reads at a past time now read the present rows of the
   latest scans, not the whole scan history. PRs 1324, 1336, 1342, 1348 and 1351 hold its work.
   The Findings screen at a past time went from about 7 s to 2.6 to 3.0 s on the dev store.
@@ -23,12 +24,16 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   the press fill: 4.60 to 1, not 4.39 (PR 1359).
 - Issue 1263 closed on 2026-12-11, after the operator confirmed the fix on the deployment. The
   JAVV images run Python 3.14 since 0.9.12 (PRs 1268, 1269 and 1270).
+- Issues 1349 and 1363 closed on 2026-12-11. The rebuild of a past-time read reads all runs of
+  an image (PR 1361), and it sends fewer history searches, several at one time (PR 1364).
+- Issue 1365 closed on 2026-12-11. On All clusters, a change of the scanner switch moves the page
+  with motion, not in one frame (PR 1366).
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
 
-- Issue 1349: the rebuild of a past-time read takes at most 1,000 runs of a scanner and an
-  image. It waits.
+- Issue 1362: OpenSearch pages and counts the present rows at a past time. It changes ruling
+  Q14 B of issue 1318, so it waits for a ruling of the operator.
 - Issue 1344: the history indices made before mapping v20 do not index `kev`.
 
 Apart from this, the operator chooses the next step from the tables below.
