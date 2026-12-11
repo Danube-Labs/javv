@@ -283,6 +283,21 @@ describe('a change of the scanner switch', () => {
     ])
   })
 
+  it('the numbers of the foot change with the boxes too, after the fade out', async () => {
+    // the value that a count ends on: the final text while it moves, else its text
+    const triaged = (w: ReturnType<typeof mountCards>) => {
+      const count = w.get('.fc-foot .count-to')
+      return count.find('.count-to-final').exists() ? count.get('.count-to-final').text() : count.text()
+    }
+    const w = mountCards([row()], 'all')
+    expect(triaged(w)).toBe('20%') // 20 of the 100 findings of the two scanners are handled
+    await w.setProps({ scanner: 'trivy' })
+    expect(triaged(w)).toBe('20%')
+    ends.forEach((e) => e())
+    await flushPromises()
+    expect(triaged(w)).toBe('17%') // 10 of the 60 findings of trivy
+  })
+
   it('reduced motion shows the new boxes at once', async () => {
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,

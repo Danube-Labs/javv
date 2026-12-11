@@ -51,7 +51,7 @@ the change touches. Three tips have rulings:
 - A card does not lift. A press sinks the card 1px, and a count link or a foot link 1px (2026-12-11).
 - Needs attention (`FleetAttention.vue`) reads the rows of the cards (host-fed, §10). It is amber
   only with an item. The order is KEV, critical, stale, then a failed read (2026-12-11). A row that
-  comes or goes on a change of the scanner switch opens or closes its height in `--dur-panel`
+  comes or goes (on a change of the scanner switch, or with new data) opens or closes its height in `--dur-panel`
   (issue 1365, a ruled layout motion of §9). It does not pulse or blink.
 - A number of a numbers strip is `UiCountTo`, in `--dur-count`. Do not count in a view of your own.
 - On a change of the scanner switch, the boxes of a card fade through (`useFadeThrough`, issue

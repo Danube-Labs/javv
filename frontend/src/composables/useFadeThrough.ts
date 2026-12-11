@@ -22,6 +22,9 @@ export function useFadeThrough<T>(source: () => T, parts: () => HTMLElement[]): 
     const els = parts()
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true
     if (reduced || els.length === 0 || els.some((el) => typeof el.animate !== 'function')) {
+      // a fade out of an earlier change can still hold the parts at opacity 0 (its fill is
+      // forwards), for example when reduced motion comes on during a fade
+      for (const el of els) for (const a of el.getAnimations?.() ?? []) a.cancel()
       shown.value = value
       return
     }

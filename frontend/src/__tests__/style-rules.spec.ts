@@ -84,10 +84,12 @@ describe('style rules — no pointer cursor', () => {
 describe('style rules — nothing else animates layout', () => {
   /** No /g: a stateful regex would skip files on alternate `.test()` calls. A grid track
    * transition moves the layout as a height does, so it counts too (issue 1365). */
-  const LAYOUT_TRANSITION =
-    /transition(?:-property)?:[^;}]*\b(?:width|height|padding|margin|grid-template-rows|grid-template-columns)\b/
+  const LAYOUT_TRANSITION = /transition(?:-property)?:[^;}]*\b(?:width|height|padding|margin|grid-template)\b/
   /** The same from script: an `element.animate()` whose keyframes move a layout property. */
-  const LAYOUT_SCRIPT_ANIMATION = /\.animate\(\s*\[[^\]]*\b(?:width|height|padding|margin)\s*:/
+  const LAYOUT_SCRIPT_ANIMATION =
+    /\.animate\(\s*\[[^\]]*\b(?:width|height|padding|margin|gridTemplate(?:Rows|Columns)?)\s*:/
+  /** A box property of the first four: the ruled row of Needs attention may move a grid track only. */
+  const BOX_TRANSITION = /transition(?:-property)?:[^;}]*\b(?:width|height|padding|margin)\b/
   /** The §9-ruled layout animations: the 226↔64px sidebar collapse rail, the header card that
    * stretches to the right when its text gets longer (issue 902, operator decision D3 A), and the
    * row of Needs attention that opens and closes on a change of the scanner switch (issue 1365). */
@@ -118,7 +120,14 @@ describe('style rules — nothing else animates layout', () => {
   it('the check finds a grid track transition and lets an opacity transition pass', () => {
     expect(LAYOUT_TRANSITION.test('transition:\n    grid-template-rows var(--dur-panel) var(--ease-out);')).toBe(true)
     expect(LAYOUT_TRANSITION.test('transition: grid-template-columns 200ms;')).toBe(true)
+    expect(LAYOUT_TRANSITION.test('transition: grid-template 200ms;')).toBe(true)
     expect(LAYOUT_TRANSITION.test('transition: opacity var(--dur-panel) var(--ease-out);')).toBe(false)
+    expect(LAYOUT_SCRIPT_ANIMATION.test('el.animate([{ gridTemplateRows: "0fr" }, { gridTemplateRows: "1fr" }])')).toBe(true)
+  })
+
+  it('the row of Needs attention moves its grid track only, not a box property', () => {
+    const source = readFileSync(join(SRC, 'components/dashboards/FleetAttention.vue'), 'utf8')
+    expect(BOX_TRANSITION.test(source)).toBe(false)
   })
 
   it('the script check finds a width animation and lets a transform animation pass', () => {

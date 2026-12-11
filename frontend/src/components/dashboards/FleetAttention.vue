@@ -171,7 +171,8 @@ function go(e: MouseEvent, it: Item) {
         </span>
       </span>
     </header>
-    <TransitionGroup tag="ul" name="att-collapse" class="att-list">
+    <!-- with no item, the list holds the calm text only: a screen reader reads it as text, not as a list -->
+    <TransitionGroup tag="ul" name="att-collapse" class="att-list" :role="items.length ? undefined : 'none'">
       <li v-for="it in items" :key="it.key">
         <div class="att-clip">
           <a class="att-row" :href="href(it)" @click="go($event, it)">
@@ -182,7 +183,7 @@ function go(e: MouseEvent, it: Item) {
         </div>
       </li>
       <!-- the calm text is a row of the list too: it opens while the last rows close (issue 1365) -->
-      <li v-if="items.length === 0" key="none">
+      <li v-if="items.length === 0" key="none" role="none">
         <div class="att-clip"><p class="att-none">No cluster needs attention now.</p></div>
       </li>
     </TransitionGroup>
@@ -266,9 +267,10 @@ function go(e: MouseEvent, it: Item) {
 .att-list li + li .att-row {
   border-top: 1px solid var(--line);
 }
-/* a row that comes or goes on a change of the scanner switch opens or closes its height, so the
-   page under the card follows it and does not jump 49px (operator ruling 2026-12-11, issue 1365, a
-   ruled layout motion of DESIGN.md §9). The clip lets the padding of the row close too. */
+/* a row that comes or goes opens or closes its height, so the page under the card follows it and
+   does not jump 49px: on a change of the scanner switch, or when new data adds or removes a row
+   (operator ruling 2026-12-11, issue 1365, a ruled layout motion of DESIGN.md §9). The clip lets the
+   padding of the row close too. */
 .att-list > li {
   display: grid;
   grid-template-rows: 1fr;

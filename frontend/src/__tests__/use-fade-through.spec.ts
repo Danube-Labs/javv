@@ -3,7 +3,9 @@
  * new choice the parts fade out in --dur-quick, the shown value takes the choice, and the parts fade
  * in and grow from 96% in --dur-panel, on --ease-out. Transform and opacity only. Reduced motion,
  * an unknown motion preference or a browser with no animate() shows the new value at once. jsdom has
- * no Web Animations, so each part gets an animate() of this spec that the test ends by hand.
+ * no Web Animations, so each part gets an animate() of this spec that acts as a browser does: an
+ * animation with `fill: 'forwards'` stays on its part after it ends and holds its last frame until
+ * a cancel, and a cancel rejects its `finished`. The test ends each animation by hand.
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,9 +18,16 @@ interface Call {
   keyframes: Keyframe[]
   options: KeyframeAnimationOptions
   end: () => void
-  cancel: () => void
+  cancel: ReturnType<typeof vi.fn<() => void>>
 }
 let calls: Call[] = []
+/** the animations that each part holds now, as getAnimations() gives them */
+const held = new Map<HTMLElement, Call[]>()
+/** the opacity that a part shows: the last frame of a fade out that it still holds, else 1 */
+const opacityOf = (el: HTMLElement) => {
+  const hold = (held.get(el) ?? []).filter((c) => c.options.fill === 'forwards')
+  return hold.length ? Number(hold.at(-1)!.keyframes.at(-1)!.opacity) : 1
+}
 
 function motionPreference(reduce: boolean | null) {
   if (reduce === null) {
@@ -45,20 +54,41 @@ function host() {
   const w = mount(Comp)
   parts.value = [w.get('.a').element as HTMLElement, w.get('.b').element as HTMLElement]
   for (const el of parts.value) {
+    held.set(el, [])
     el.animate = ((keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
       let end!: () => void
-      const finished = new Promise<void>((res) => (end = res))
-      const call: Call = { el, keyframes, options, end, cancel: vi.fn<() => void>() }
+      let fail!: (e: Error) => void
+      const finished = new Promise<void>((res, rej) => {
+        end = res
+        fail = rej
+      })
+      const drop = () => held.set(el, held.get(el)!.filter((c) => c !== call))
+      const call: Call = {
+        el,
+        keyframes,
+        options,
+        // an animation with no fill leaves its part when it ends; a forwards fill stays
+        end: () => {
+          if (options.fill !== 'forwards') drop()
+          end()
+        },
+        cancel: vi.fn<() => void>(() => {
+          drop()
+          fail(new DOMException('cancelled', 'AbortError'))
+        }),
+      }
       calls.push(call)
+      held.get(el)!.push(call)
       return { finished, cancel: call.cancel } as unknown as Animation
     }) as HTMLElement['animate']
-    el.getAnimations = () => []
+    el.getAnimations = () => held.get(el)!.map((c) => ({ cancel: c.cancel }) as unknown as Animation)
   }
-  return { w, choice, shown: () => shown.value }
+  return { w, choice, parts: () => parts.value, shown: () => shown.value }
 }
 
 beforeEach(() => {
   calls = []
+  held.clear()
   motionPreference(false)
 })
 afterEach(() => {
@@ -111,6 +141,55 @@ describe('useFadeThrough', () => {
     calls.slice(2).forEach((c) => c.end())
     await flushPromises()
     expect(shown()).toBe('grype')
+  })
+
+  it('the fade in first ends the fade out that still holds each part at opacity 0', async () => {
+    const { choice, parts } = host()
+    choice.value = 'trivy'
+    await nextTick()
+    calls.forEach((c) => c.end())
+    await flushPromises()
+    // without the cancel, the held fade out would keep the parts at 0 over the fade in
+    expect(calls.slice(0, 2).every((c) => c.cancel.mock.calls.length === 1)).toBe(true)
+    calls.slice(2).forEach((c) => c.end())
+    expect(parts().map(opacityOf)).toEqual([1, 1])
+  })
+
+  it('a second choice cancels the fade out that runs, and the cancelled run ends quietly', async () => {
+    const { choice, parts, shown } = host()
+    choice.value = 'trivy'
+    await nextTick()
+    const first = calls.slice()
+    choice.value = 'grype'
+    await nextTick()
+    // the second fade out ended the first one, which rejected its finished: no error leaves the run
+    expect(first.every((c) => c.cancel.mock.calls.length === 1)).toBe(true)
+    calls.slice(2).forEach((c) => c.end())
+    await flushPromises()
+    expect(shown()).toBe('grype')
+    calls.slice(4).forEach((c) => c.end())
+    expect(parts().map(opacityOf)).toEqual([1, 1])
+  })
+
+  it('a fade out starts from the opacity that the part shows now', async () => {
+    const { choice, parts } = host()
+    parts()[0]!.style.opacity = '0.4'
+    choice.value = 'trivy'
+    await nextTick()
+    expect(calls[0]!.keyframes[0]).toEqual({ opacity: '0.4' })
+    expect(calls[1]!.keyframes[0]).toEqual({ opacity: '1' })
+  })
+
+  it('reduced motion that comes during a fade ends the held fade out, so the parts do not stay at 0', async () => {
+    const { choice, parts, shown } = host()
+    choice.value = 'trivy'
+    await nextTick()
+    calls.forEach((c) => c.end()) // the fade out ends and holds each part at opacity 0
+    motionPreference(true)
+    choice.value = 'grype'
+    await flushPromises()
+    expect(shown()).toBe('grype')
+    expect(parts().map(opacityOf)).toEqual([1, 1])
   })
 
   it('reduced motion shows the new choice at once, with no animation', async () => {

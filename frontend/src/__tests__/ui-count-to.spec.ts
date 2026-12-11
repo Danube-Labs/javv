@@ -96,10 +96,18 @@ describe('UiCountTo', () => {
     tick(84)
     await nextTick()
     expect(seen(w)).toBe('0')
-    await w.setProps({ value: 0 })
-    tick(60)
+  })
+
+  it('a count down with a frame time before its start never goes above the start value', async () => {
+    const w = mount(UiCountTo, { props: { value: 1000 } })
+    tick(700)
     await nextTick()
-    expect(seen(w)).toBe('0')
+    expect(w.text()).toBe('1,000')
+    clock = 2000
+    await w.setProps({ value: 0 })
+    tick(1990) // a frame that began 10 ms before the start of the count down
+    await nextTick()
+    expect(seen(w)).toBe('1,000') // not 1,043
   })
 
   it('a screen reader reads the final value only, while the digits move', async () => {

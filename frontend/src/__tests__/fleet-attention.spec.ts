@@ -65,6 +65,7 @@ describe('Needs attention', () => {
       'alpha has the most critical findings: 735 from grype and 478 from trivy.',
       '1 of 2 clusters is stale. One or more of its scanners sent no data for 38 days or more.',
     ])
+    expect(w.get('.att-list').attributes('role')).toBeUndefined()
     expect(hrefs(w)).toEqual([
       ['/findings', { cluster: 'c-alpha', scanner: 'grype', attr: 'kev' }],
       ['/findings', { cluster: 'c-alpha', severity: 'critical' }],
@@ -145,6 +146,9 @@ describe('Needs attention', () => {
     expect(w.findAll('.att-list > li')).toHaveLength(1)
     expect(w.find('a.att-row').exists()).toBe(false)
     expect(w.get('.att-list > li .att-none').text()).toBe('No cluster needs attention now.')
+    // a screen reader reads the calm text as text, not as a list of one item
+    expect(w.get('.att-list').attributes('role')).toBe('none')
+    expect(w.get('.att-list > li').attributes('role')).toBe('none')
     expect(w.get('.att-num').text()).toBe('0')
   })
 
