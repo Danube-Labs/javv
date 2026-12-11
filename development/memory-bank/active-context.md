@@ -1,6 +1,6 @@
 # Active context
 
-As of: 2026-12-10
+As of: 2026-12-11
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
@@ -14,17 +14,22 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   Comment 7567666558 on the issue has the full report.
 - Only two reads still rebuild the history: the gone findings and the findings trend (Q5).
 - PR 1350 put the 20 design laws and the 20 practical tips into `frontend/DESIGN.md` §12.
+- Issue 1347 closed on 2026-12-11. `rulings.md` has each ruling of the issue. It was a full pass
+  of the UI in three PRs:
+  - PR 1354: the layered shadows, the slate lines, the button font and the motion tokens.
+  - PR 1355: the slate top bar, the cluster glyph and the sidebar head.
+  - PR 1356: the cluster cards of All clusters, Needs attention and the count of a numbers strip.
+- Issue 1353 closed on 2026-12-11. The quiet text `--soft` is now `#5a6770`, so it passes AA on
+  the press fill: 4.60 to 1, not 4.39 (PR 1359).
+- Issue 1263 closed on 2026-12-11, after the operator confirmed the fix on the deployment. The
+  JAVV images run Python 3.14 since 0.9.12 (PRs 1268, 1269 and 1270).
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
 
-- Issue 1347: a full pass of the UI. It holds the top bar, the layered shadows, the blue grays
-  and the cards of All clusters. The operator rules on pictures of the real shell first. The
-  plan comes after these rulings, and the build starts on a go.
 - Issue 1349: the rebuild of a past-time read takes at most 1,000 runs of a scanner and an
   image. It waits.
 - Issue 1344: the history indices made before mapping v20 do not index `kev`.
-- Issue 1263 closes after a new scan of the deployment that reported the 1,360 findings, on 0.9.12.
 
 Apart from this, the operator chooses the next step from the tables below.
 
@@ -98,6 +103,11 @@ Small items that no issue tracks.
 - With the parity test of issue 1318, the CI Pytest step of the first push of PR 1336 took 9 min
   9 s. The bar in `development/standards/testing.md` is 5 minutes. The ten CI runs before that PR
   took 5 min 12 s to 8 min 17 s.
+- A probe pressed 370 controls on 8 routes. It found three places with the quiet text on the
+  press fill. After PR 1359, each of the three gives 4.60 to 1. The full probe did not run again
+  (after issue 1353).
+- One run of `npm run test:ci` had a timeout (5000 ms) in `finding-detail-view.spec.ts`. The spec
+  passed 3 of 3 times alone, and the next full run passed. The cause is not known (after issue 1347).
 
 ## Open, in the 1.0.0 milestone
 
