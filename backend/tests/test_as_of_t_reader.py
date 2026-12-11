@@ -523,6 +523,50 @@ async def test_the_timeline_walks_through_the_page_surface(
 
 
 @requires_opensearch
+async def test_the_rebuild_takes_the_latest_run_past_one_page_of_runs(
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue 1349: the rebuild read one page of the runs of an image, oldest first, and took
+    the last run of that page as the latest. With more runs than a page holds, the gone rows
+    came from an old run."""
+    import backend.query.as_of_t as as_of_t
+
+    client, prefix = real_os
+    monkeypatch.setattr(as_of_t, "_PAGE", 2)  # 5 runs fill three pages
+    seen: list[datetime] = []
+    for n, keep in enumerate((29, 29, 29, 26, 24)):
+        seen.append(datetime.now(UTC))
+        run = _envelope(keep, ORDER + n, f"pagerun{n:04d}", seen[-1].isoformat())
+        await ingest_envelope(client, run, prefix=prefix)
+    fks = [f["finding_key"] for f in build_docs(IngestEnvelope.model_validate(GOLDEN))["findings"]]
+    t = await _now(client, prefix)
+    capture = _capture(monkeypatch)
+
+    def _gone() -> Any:
+        return READER.findings_page(
+            client,
+            cluster_id=CLUSTER,
+            t=t,
+            filters=SearchFilters(present=False),
+            sort="last_scan_at",
+            order="desc",
+            size=500,
+            cursor=None,
+            prefix=prefix,
+        )
+
+    gone, again = await asyncio.gather(_gone(), _gone())  # the second read shares the rebuild
+    assert gone == again
+    resolved = {d["finding_key"]: datetime.fromisoformat(d["resolved_at"]) for d in gone["data"]}
+    # run 4 dropped the last 3 findings, and run 5 dropped 2 more
+    assert resolved == {fk: seen[3] for fk in fks[26:29]} | {fk: seen[4] for fk in fks[24:26]}
+    # the end line of each read counts the 5 runs that the rebuild read
+    ends = [e for e in capture.entries if e["event"] == "past-time read"]
+    assert sorted(e["shared"] for e in ends) == [False, True]
+    assert [e["runs"] for e in ends] == [5, 5]
+
+
+@requires_opensearch
 async def test_facets_and_groups_reconstruct_with_scanner_split(
     real_os: tuple[AsyncOpenSearch, str],
 ) -> None:
@@ -1570,7 +1614,11 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
             if read == "trends_findings"
             else _REBUILD_STEPS
         )
-        assert set(line) == _LINE_FIELDS | {"wait_ms"} | steps, read
+        # issue 1349: only a rebuild of the history gives the count of the runs that it read
+        rebuilt = {"runs"} if read == "trends_findings" else set()
+        assert set(line) == _LINE_FIELDS | {"wait_ms"} | steps | rebuilt, read
+        if rebuilt:
+            assert line["runs"] == 2  # the two runs of the one scanner and image
         assert line["shared"] is False
         assert line["wait_ms"] >= 0
         assert line["rss_start_mib"] > 0 and line["rss_end_mib"] > 0  # Linux: /proc exists

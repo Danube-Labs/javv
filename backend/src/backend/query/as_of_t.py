@@ -29,8 +29,8 @@ cluster in memory, and one screen sends several reads at one T. So reads with th
 share one running rebuild, and a limit caps the rebuilds that run at one time (issue 1341).
 The reads of present rows (the page, the facets, the groups, the top images and the new
 findings) do not rebuild: they read the rows of the latest runs (`query/as_of_rows.py`, issue
-1318), and the code below turns them into rows at T. The gone rows, the findings trend and the
-exports keep the rebuild.
+1318), and the code below turns them into rows at T. An export of present rows reads them too.
+The gone rows, the findings trend and an export of gone rows keep the rebuild.
 """
 
 import asyncio
@@ -67,6 +67,7 @@ from backend.query.as_of_rows import (
     present_raws,
 )
 from backend.query.human_at import decisions_active_at, finding_states_at
+from backend.query.paging import search_to_exhaustion
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters
 from backend.query.trends import ScanFilters
@@ -157,6 +158,7 @@ class _Steps:
         ] = {}  # only the steps that ran, so a missing field means "not run"
         self.pairs = 0
         self.rows = 0
+        self.runs: int | None = None  # only a read whose rows come from a rebuild of the history
         self.shared = False  # the rows came from the rebuild of another read
         self.wait_ms: float | None = None  # only a read that ran the rebuild waited for a place
         self.rss_start: float | None = None
@@ -196,6 +198,7 @@ class _Steps:
             rss_start_mib=self.rss_start,
             rss_end_mib=_rss_mib(),
             **({} if self.wait_ms is None else {"wait_ms": round(self.wait_ms, 1)}),
+            **({} if self.runs is None else {"runs": self.runs}),
             **{f"{name}_ms": round(ms, 1) for name, ms in self.ms.items()},
         )
 
@@ -258,6 +261,7 @@ async def _guarded[T](key: tuple[Any, ...], work: Callable[[], Awaitable[T]], st
     finally:
         if running.steps is not steps:
             steps.rows, steps.pairs = running.steps.rows, running.steps.pairs
+            steps.runs = running.steps.runs
 
 
 def _unrecorded(name: str) -> ValueError:
@@ -445,6 +449,7 @@ class AsOfTQuery:
         steps.pairs = len(by_digest)
 
         raws: list[dict[str, Any]] = []
+        runs_read = 0
         for (scanner, digest), latest_only in sorted(by_digest.items()):
             # committed runs ≤ T for the digest (ascending) — resolved_at needs the successor
             with steps.step("runs"):
@@ -453,13 +458,14 @@ class AsOfTQuery:
                 )
             if not committed:
                 committed = latest_only
+            runs_read += len(committed)
             with steps.step("history"):
                 raws.extend(
                     await _last_rows_per_key(
                         client, cluster_id, scanner, digest, committed, prefix, locations
                     )
                 )
-        steps.rows = len(raws)
+        steps.rows, steps.runs = len(raws), runs_read
         return raws
 
     async def _reconstruct(
@@ -687,19 +693,25 @@ class AsOfTQuery:
         *,
         prefix: str,
     ) -> list[dict[str, Any]]:
+        """Every committed run of the pair at or before T, by `scan_order`. The caller takes the
+        last one as the latest run, so the read never stops at one page (issue 1349)."""
         try:
-            resp = await client.search(
+            return await search_to_exhaustion(
+                client,
                 index=f"{prefix}javv-scan-events-{cluster_id}-*",
                 body={
                     "query": {
                         "bool": {
                             "filter": [
+                                {"term": {"cluster_id": cluster_id}},
                                 {"term": {"scanner": scanner}},
                                 {"term": {"image_digest": digest}},
                                 {"range": {"@timestamp": {"lte": t.isoformat()}}},
                             ]
                         }
                     },
+                    # one run per scan_order for one scanner and image: a retry that a rollover
+                    # copies holds the same run, so a copy that the paging skips loses nothing
                     "sort": [{"scan_order": "asc"}],
                     "size": _PAGE,
                     "_source": [
@@ -714,7 +726,6 @@ class AsOfTQuery:
             )
         except NotFoundError:
             return []
-        return [h["_source"] for h in resp["hits"]["hits"]]
 
     async def _decorate_overdue(
         self,
