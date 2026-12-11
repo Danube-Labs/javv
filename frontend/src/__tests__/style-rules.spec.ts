@@ -88,11 +88,11 @@ describe('style rules — nothing else animates layout', () => {
   /** The same from script: an `element.animate()` whose keyframes move a layout property. */
   const LAYOUT_SCRIPT_ANIMATION =
     /\.animate\(\s*\[[^\]]*\b(?:width|height|padding|margin|gridTemplate(?:Rows|Columns)?)\s*:/
-  /** A box property of the first four: the ruled row of Needs attention may move a grid track only. */
+  /** A box property of the first four. The ruled row of Needs attention can move a grid track only. */
   const BOX_TRANSITION = /transition(?:-property)?:[^;}]*\b(?:width|height|padding|margin)\b/
-  /** The §9-ruled layout animations: the 226↔64px sidebar collapse rail, the header card that
-   * stretches to the right when its text gets longer (issue 902, operator decision D3 A), and the
-   * row of Needs attention that opens and closes on a change of the scanner switch (issue 1365). */
+  /** The §9-ruled layout animations. The first is the 226↔64px sidebar collapse rail. The second
+   * is the header card that stretches to the right when its text gets longer (issue 902, operator
+   * decision D3 A). The third is the row of Needs attention that opens and closes (issue 1365). */
   const RULED = ['components/chrome/SideNav.vue', 'composables/useStretchWidth.ts', 'components/dashboards/FleetAttention.vue']
 
   const offenders = walk(SRC)

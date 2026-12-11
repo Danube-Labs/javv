@@ -91,11 +91,11 @@ never re-rolled per component — writing their raw markup/CSS again is a review
 
 Open/close motion is part of the same kit contract: durations/curves come from the motion
 tokens (`--ease-out`, `--dur-quick`, `--dur-panel`), applied via the shared `t-pop` / `t-fade`
-/ `t-modal` Transition classes in `base.css` — transform/opacity only, never layout (the
-sidebar collapse rail, the header card stretch of issue 902 and the row of Needs attention of
-issue 1365 are the three ruled exceptions in DESIGN.md §9),
+/ `t-modal` Transition classes in `base.css` — transform/opacity only, never layout,
 everything collapses under
-`prefers-reduced-motion`. UiDropdown and ModalShell carry the motion, so every menu/dialog
+`prefers-reduced-motion`. DESIGN.md §9 has three ruled exceptions to "never layout". They are the
+sidebar collapse rail, the header card stretch of issue 902 and the row of Needs attention of
+issue 1365. UiDropdown and ModalShell carry the motion, so every menu/dialog
 built through the kit animates by default; in-flow appearances (banners) use `t-fade`.
 Page entry comes from the app shell (`.page-motion`): each new block of a page fades in, and
 the outer blocks rise 6px. A view adds no entry motion of its own.

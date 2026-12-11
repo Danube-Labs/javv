@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { parse as parseSfc } from '@vue/compiler-sfc'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import FleetAttention from '@/components/dashboards/FleetAttention.vue'
@@ -181,10 +181,10 @@ describe('the attention level (level 2, Edge)', () => {
 })
 
 /**
- * A row that comes or goes on a change of the scanner switch opens or closes its height, so the
- * page under the card follows it and does not jump (operator ruling 2026-12-11, issue 1365, on the
- * picker page). It is a ruled layout motion of DESIGN.md §9, and style-rules.spec.ts permits it in
- * this one file. jsdom runs no CSS transitions, so the classes and the rules are read here.
+ * A row can come or go on a change of the scanner switch. The row then opens or closes its height,
+ * and the page under the card moves with it. The operator ruled this on the picker page (2026-12-11,
+ * issue 1365). It is a ruled layout motion of DESIGN.md §9, and style-rules.spec.ts permits it in this one
+ * file. jsdom runs no CSS transitions, so the test reads the classes and the rules.
  */
 describe('the row collapse on a change of the switch', () => {
   const unstubbed = { stubs: { transition: false, 'transition-group': false } }
@@ -237,5 +237,51 @@ describe('the row collapse on a change of the switch', () => {
   it('reduced motion shows the change at once', () => {
     const off = /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}/.exec(css)?.[0] ?? ''
     expect(off).toMatch(/\.att-list > li\.att-collapse-enter-active,\s+\.att-list > li\.att-collapse-leave-active \{\s+transition: none;/)
+  })
+})
+
+/**
+ * The words of a row that stays (operator ruling 2026-12-11, issue 1365, gap 2 A). On a change of the
+ * switch, they fade through as the scanner boxes do. useFadeThrough runs the motion, and
+ * use-fade-through.spec.ts tests it. The rows that come or go still open or close at the click. New data with the same words
+ * does not move a row.
+ */
+describe('the words of a row that stays', () => {
+  let anims: { el: Element; end: () => void }[] = []
+  beforeEach(() => {
+    anims = []
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: (q: string) => ({ matches: false, media: q }) })
+    HTMLElement.prototype.animate = function (this: HTMLElement) {
+      let end!: () => void
+      const finished = new Promise<void>((res) => (end = res))
+      anims.push({ el: this, end })
+      return { finished, cancel: () => {} } as unknown as Animation
+    }
+    HTMLElement.prototype.getAnimations = () => []
+  })
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'matchMedia')
+    Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+    Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations')
+  })
+
+  it('the critical row keeps its old words while they fade out, then shows the new ones', async () => {
+    const w = mountList([ALPHA, BETA], 'all')
+    await w.setProps({ scanner: 'trivy' })
+    const critical = () => texts(w).find((t) => t.includes('most critical findings'))
+    expect(critical()).toBe('alpha has the most critical findings: 735 from grype and 478 from trivy.')
+    // only the words of the row that changed fade. The stale row keeps its words and does not move.
+    expect(anims.map((a) => a.el.textContent)).toEqual(['alpha has the most critical findings: 735 from grype and 478 from trivy.'])
+    anims.forEach((a) => a.end())
+    await flushPromises()
+    expect(critical()).toBe('alpha has the most critical findings: 478 from trivy.')
+  })
+
+  it('new data with the same words does not move a row', async () => {
+    const w = mountList([ALPHA, BETA], 'all')
+    useAllClustersStore().rows = [{ ...ALPHA }, { ...BETA }]
+    await flushPromises()
+    expect(anims).toHaveLength(0)
+    expect(w.findAll('.att-text')).toHaveLength(3)
   })
 })

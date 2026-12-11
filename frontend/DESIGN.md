@@ -479,31 +479,44 @@ The card does not pulse or blink. It reads the rows of the cluster cards, so it 
 must agree with the cards to the row.
 
 **A row that comes or goes (operator ruling 2026-12-11 on the picker page, issue 1365).** A change of
-the scanner switch can add or remove a row: Trivy can have no KEV finding where Grype has 53. The row
-then opens or closes its height (`grid-template-rows` from `0fr` to `1fr`) and its opacity, in
-`--dur-panel` on `--ease-out`. The page under the card follows it. Before, the page jumped 49px in one
-frame. New data can add or remove a row too, and the row moves the same way. When the last row goes,
-the calm text opens as a row in its place, in the same motion. With no item, the list holds the calm
-text only, and a screen reader reads it as text, not as a list. A row
-that stays changes its text at once. Reduced motion shows the change at once. It is a ruled layout
-motion (§9).
+the scanner switch can add or remove a row. For example, Trivy can have no KEV finding where Grype has
+53. New data can add or remove a row too. Before, the page under the card jumped 49px in one frame.
+
+- The row opens or closes its height (`grid-template-rows` from `0fr` to `1fr`) and its opacity, in
+  `--dur-panel` on `--ease-out`. The page under the card moves with it. This is a ruled layout motion
+  (§9).
+- When the last row goes, the calm text opens as a row in its place, in the same motion. With no
+  item, the list holds the calm text only. A screen reader reads it as text, not as a list.
+- The words of a row that stays fade through, as the scanner boxes do (`FleetAttentionText.vue`,
+  ruling gap 2 A). New data with the same words does not move them.
+- Reduced motion shows the change at once.
 
 **The count (operator ruling 2026-12-10, issue 1347).** A number of a numbers strip counts to its new
 value in `--dur-count` with a soft start (`UiCountTo`). It does this on All clusters, Overview, the
 image page and Contributors. It counts from the value that it shows, and up from zero when it first shows. Reduced
 motion shows the value at once. A screen reader reads the final value only. A frame can carry a time
-from before the start of the count, so the step never goes below 0 (issue 1365: a count from 0
-showed -62 for one frame).
+from before the start of the count. The step then stays at 0, so the number does not pass its start
+(issue 1365: a count from 0 showed -62 for one frame).
 
 **A change of the scanner switch (operator rulings 2026-12-11 on the picker page, issue 1365).** The
-scanner boxes of each card fade through: they fade out in `--dur-quick`, follow the switch, and fade
-in and grow from 96% in `--dur-panel`, on `--ease-out` (`composables/useFadeThrough.ts`). Only opacity
-and transform move. The foot of the card takes the new choice with the boxes, after the fade out.
-Needs attention and the numbers strip take it at the click, so for the 120ms of the fade out they
-can name another choice than the fading boxes (a known gap, issue 1365). A box that stays is not
-made again, so it keeps its numbers. A new box counts up
-from 0, as a count does when it first shows (ruling Q1 B). Reduced motion shows the new boxes at
-once. A view transition of the page was very laggy, so it is out.
+scanner boxes of each card fade through (`composables/useFadeThrough.ts`). Only opacity and transform
+move.
+
+1. The boxes fade out in `--dur-quick`.
+2. The boxes and the foot of the card take the new choice.
+3. The boxes fade in and grow from 96% in `--dur-panel`, on `--ease-out`.
+
+A box that stays is not made again, so it keeps its numbers. A new box counts up from 0, as a count
+does when it first shows (ruling Q1 B). Reduced motion shows the new boxes at once. A view transition
+of the page was very laggy, so it is out.
+
+The rows of Needs attention and the numbers strip take the new choice at the click. Thus for the 120ms
+of the fade out, a row can name another scanner than the fading boxes. The operator accepted this on
+2026-12-11 (ruling finding 4 B). The boxes are almost faded then, and a wait starts each row motion
+120ms later.
+
+An error of a fade that is not a cancel writes the warning `fade_through_failed` (`@/lib/logger`).
+The change then goes on.
 
 ### Motion (#319) — the one scale, applied through the kit
 
@@ -516,9 +529,9 @@ form state). Anything non-kit that appears/disappears in-flow (banners) wraps in
 `<Transition name="t-fade">` — crossfade only, NEVER animate height/layout (the three ruled layout
 motions of §9 are the only exceptions). All `t-*` classes
 live in `base.css` and collapse under `prefers-reduced-motion`. Animate `transform`/`opacity`
-only; no bounce/elastic; new appear/disappear surfaces use these classes, not new ones. Parts whose
-content follows a choice fade through with `useFadeThrough` (the scanner boxes of All clusters,
-issue 1365), not with a class of their own.
+only; no bounce/elastic; new appear/disappear surfaces use these classes, not new ones. When a choice
+changes, the parts that show it fade through with `useFadeThrough` (the scanner boxes of All
+clusters, issue 1365), not with a class of their own.
 
 **The genie motion of the four popovers (operator ruling 2026-11-17 on built videos, issue 1240,
 decision 5), a ruled exception to the paragraph above (§9).** `t-pour` in base.css: the card pours

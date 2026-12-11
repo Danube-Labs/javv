@@ -57,8 +57,8 @@ const retiring = computed(() => {
 })
 
 const root = ref<HTMLElement | null>(null)
-/** the switch as the boxes show it: on a change, the boxes fade out, follow it, and fade in (issue
- * 1365). The box that stays is not made again, so it keeps its numbers. */
+/** the switch as the boxes show it. On a change, the boxes fade out, take the new choice, and fade
+ * in (issue 1365). The box that stays is not made again, so it keeps its numbers. */
 const shownLens = useFadeThrough(
   () => props.scanner,
   () => [...(root.value?.querySelectorAll<HTMLElement>('.fc-scanners') ?? [])],

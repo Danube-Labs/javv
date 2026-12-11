@@ -230,13 +230,13 @@ With an item, the head is amber and the card has an amber edge (level 2,
 the rows of the cluster cards, so the numbers agree. A change of the scanner switch can add or remove a
 row. The row then opens or closes its height in 200ms, and the page under the card follows it
 (operator ruling 2026-12-11, issue 1365). When the last row goes, the text "No cluster needs attention
-now" opens in its place.
+now" opens in its place. The words of a row that stays fade out and in.
 
 **The count (issue 1347).** A number of a numbers strip counts to its new value in 700ms with a soft
 start (`UiCountTo`). It counts from the value that it shows. Reduced motion shows the value at once.
 
 **A change of the scanner switch (issue 1365, operator rulings 2026-12-11).** The scanner boxes of
-each card fade out, follow the switch, and fade in. The foot of the card changes with them. A box that
+each card fade out, take the new choice, and fade in. The foot of the card changes with them. A box that
 stays keeps its numbers, and a new box counts up from 0.
 
 **Header card (issue 902).** While the fleet loads, the note says only "The state of all clusters now".

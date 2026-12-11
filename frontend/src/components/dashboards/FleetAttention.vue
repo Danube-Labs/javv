@@ -15,6 +15,7 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 
+import FleetAttentionText, { type AttPart } from '@/components/dashboards/FleetAttentionText.vue'
 import AppIcon, { type IconName } from '@/components/ui/AppIcon.vue'
 import { facetCount, fmt, type ScannerLens } from '@/lib/scannerLens'
 import { useAllClustersStore, type ClusterRow } from '@/stores/allClusters'
@@ -25,16 +26,11 @@ const props = defineProps<{ scanner: ScannerLens; thresholdS: number }>()
 
 type Scanner = 'trivy' | 'grype'
 type Tone = 'stale' | 'kev' | 'crit'
-/** a part of a sentence: a number in bold, then plain text */
-interface Part {
-  n?: string
-  t: string
-}
 interface Item {
   key: 'kev' | 'critical' | 'stale' | 'failed'
   tone: Tone
   icon: IconName
-  sentence: Part[]
+  sentence: AttPart[]
   link: string
   path: string
   query: Record<string, string>
@@ -112,7 +108,7 @@ const items = computed<Item[]>(() => {
     const parts = scanners.value
       .map((sc) => ({ sc, n: per(top, 'severity', 'critical', sc) }))
       .sort((a, b) => b.n - a.n)
-    const sentence: Part[] = [
+    const sentence: AttPart[] = [
       { t: rows.length > 1 ? `${top.cluster_name} has the most critical findings: ` : `${top.cluster_name} has critical findings: ` },
     ]
     parts.forEach((p, i) => sentence.push({ n: fmt(p.n), t: ` from ${p.sc}${i === parts.length - 1 ? '.' : ' and '}` }))
@@ -177,7 +173,7 @@ function go(e: MouseEvent, it: Item) {
         <div class="att-clip">
           <a class="att-row" :href="href(it)" @click="go($event, it)">
             <span class="att-ico" :class="`tone-${it.tone}`" aria-hidden="true"><AppIcon :name="it.icon" :size="16" /></span>
-            <span class="att-text"><template v-for="(p, i) in it.sentence" :key="i"><b v-if="p.n" class="att-n">{{ p.n }}</b>{{ p.t }}</template></span>
+            <FleetAttentionText :sentence="it.sentence" />
             <span class="att-go">{{ it.link }}<AppIcon name="chevron" :size="12" /></span>
           </a>
         </div>
@@ -267,10 +263,10 @@ function go(e: MouseEvent, it: Item) {
 .att-list li + li .att-row {
   border-top: 1px solid var(--line);
 }
-/* a row that comes or goes opens or closes its height, so the page under the card follows it and
-   does not jump 49px: on a change of the scanner switch, or when new data adds or removes a row
-   (operator ruling 2026-12-11, issue 1365, a ruled layout motion of DESIGN.md §9). The clip lets the
-   padding of the row close too. */
+/* a row can come or go on a change of the scanner switch, or with new data. The row then opens or
+   closes its height, and the page under the card moves with it, with no jump of 49px (operator
+   ruling 2026-12-11, issue 1365, a ruled layout motion of DESIGN.md §9). The clip lets the padding
+   of the row close too. */
 .att-list > li {
   display: grid;
   grid-template-rows: 1fr;
@@ -344,11 +340,6 @@ function go(e: MouseEvent, it: Item) {
 .att-text {
   flex: 1;
   min-width: 0;
-}
-.att-n {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 .att-go {
   display: inline-flex;

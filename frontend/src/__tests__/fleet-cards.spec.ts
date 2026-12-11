@@ -220,9 +220,9 @@ describe('SevLetter, the severity tag of a scanner box', () => {
 })
 
 /**
- * A change of the scanner switch (operator rulings 2026-12-11, issue 1365): the boxes of a card fade
- * out, follow the switch, and fade in (useFadeThrough, use-fade-through.spec.ts runs the motion). The
- * boxes are not made again, so the box that stays keeps its numbers and does not count from 0 (Q1 B).
+ * A change of the scanner switch (operator rulings 2026-12-11, issue 1365). The boxes of a card fade
+ * out, take the new choice, and fade in. useFadeThrough runs the motion, and use-fade-through.spec.ts
+ * tests it. The boxes are not made again, so the box that stays keeps its numbers (Q1 B).
  */
 describe('a change of the scanner switch', () => {
   let ends: (() => void)[] = []
@@ -263,7 +263,7 @@ describe('a change of the scanner switch', () => {
     await w.setProps({ scanner: 'trivy' })
     ends.forEach((e) => e())
     await flushPromises()
-    // the same box and the same count: a count made again would start from 0
+    // the same box and the same count: a count made again starts from 0
     expect(w.get('.fc-sc-trivy').element).toBe(trivy)
     expect(w.get('.fc-sc-trivy .fc-num .count-to').element).toBe(critical)
   })

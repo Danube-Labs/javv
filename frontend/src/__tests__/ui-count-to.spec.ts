@@ -89,8 +89,8 @@ describe('UiCountTo', () => {
   })
 
   it('a frame with a time before the start of the count shows the start value, never a negative number', async () => {
-    // the browser gives a frame the time at which the frame began, which can come before the
-    // performance.now() of the start: on All clusters a count from 0 showed -62 for one frame
+    // the browser gives a frame the time at which it began. That time can come before the
+    // performance.now() of the start. On All clusters, a count from 0 showed -62 for one frame.
     clock = 100
     const w = mount(UiCountTo, { props: { value: 1000 } })
     tick(84)
