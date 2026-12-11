@@ -2,7 +2,7 @@
  * Needs attention on All clusters (issue 1347, operator rulings of 2026-12-10): one row for each
  * item in the order KEV, critical, stale, then a failed read (operator ruling 2026-12-11); each number the count of one scanner; the whole row a
  * link that names its cluster; a white, calm card with no item; the amber edge (level 2) only
- * with an item, and no motion.
+ * with an item, and no pulse. A row that comes or goes opens or closes its height (issue 1365).
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -160,16 +160,66 @@ describe('Needs attention', () => {
   })
 })
 
-describe('the attention level (level 2, Edge)', () => {
-  const css = parseSfc(readFileSync(join(__dirname, '..', 'components/dashboards/FleetAttention.vue'), 'utf8'))
-    .descriptor.styles.map((s) => s.content)
-    .join('\n')
+const css = parseSfc(readFileSync(join(__dirname, '..', 'components/dashboards/FleetAttention.vue'), 'utf8'))
+  .descriptor.styles.map((s) => s.content)
+  .join('\n')
 
+describe('the attention level (level 2, Edge)', () => {
   it('the amber edge and the tinted head show only with an item', () => {
     expect(css).toMatch(/\.att:not\(\.calm\) \{\s+border: 1px solid var\(--attention-edge\);/)
     expect(css).toMatch(/\.att:not\(\.calm\) \.att-head \{\s+background: var\(--health-degraded-bg\);/)
   })
-  it('has no motion of its own but the hover of a row', () => {
+  it('the card does not pulse or blink: no animation, only transitions', () => {
     expect(css).not.toMatch(/animation|@keyframes/)
+  })
+})
+
+/**
+ * A row that comes or goes on a change of the scanner switch opens or closes its height, so the
+ * page under the card follows it and does not jump (operator ruling 2026-12-11, issue 1365, on the
+ * picker page). It is a ruled layout motion of DESIGN.md §9, and style-rules.spec.ts permits it in
+ * this one file. jsdom runs no CSS transitions, so the classes and the rules are read here.
+ */
+describe('the row collapse on a change of the switch', () => {
+  const unstubbed = { stubs: { transition: false, 'transition-group': false } }
+  const mountLive = (scanner: ScannerLens) => {
+    useAllClustersStore().rows = [ALPHA, BETA]
+    return mount(FleetAttention, { props: { scanner, thresholdS: 3 * DAY }, global: { plugins: [router], ...unstubbed } })
+  }
+  const rowOf = (w: ReturnType<typeof mount>, text: string) => w.findAll('.att-list > li').find((li) => li.text().includes(text))
+
+  it('the KEV row closes when the switch goes to the scanner with no KEV finding', async () => {
+    const w = mountLive('all')
+    await w.setProps({ scanner: 'trivy' })
+    const kev = rowOf(w, 'known-exploited')
+    expect(kev, 'the leaving row stays in the list while it closes').toBeDefined()
+    expect(kev!.classes()).toContain('att-collapse-leave-active')
+  })
+
+  it('the KEV row opens when the switch goes to the scanner with KEV findings', async () => {
+    const w = mountLive('trivy')
+    expect(rowOf(w, 'known-exploited')).toBeUndefined()
+    await w.setProps({ scanner: 'grype' })
+    expect(rowOf(w, 'known-exploited')!.classes()).toContain('att-collapse-enter-active')
+    // a row that stays only changes its text
+    expect(rowOf(w, 'most critical findings')!.classes()).not.toContain('att-collapse-enter-active')
+  })
+
+  it('the row opens and closes its height and its opacity, in --dur-panel on --ease-out', () => {
+    expect(css).toMatch(/\.att-list > li \{\s+display: grid;\s+grid-template-rows: 1fr;/)
+    expect(css).toMatch(/\.att-clip \{\s+min-height: 0;\s+overflow: hidden;/)
+    expect(css).toMatch(
+      /\.att-list > li\.att-collapse-enter-active,\s+\.att-list > li\.att-collapse-leave-active \{\s+transition:\s+grid-template-rows var\(--dur-panel\) var\(--ease-out\),\s+opacity var\(--dur-panel\) var\(--ease-out\);/,
+    )
+    // the start and the end carry the selector of the open row, or `.att-list > li` wins and the
+    // row jumps (the picker page showed it)
+    expect(css).toMatch(
+      /\.att-list > li\.att-collapse-enter-from,\s+\.att-list > li\.att-collapse-leave-to \{\s+grid-template-rows: 0fr;\s+opacity: 0;/,
+    )
+  })
+
+  it('reduced motion shows the change at once', () => {
+    const off = /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}/.exec(css)?.[0] ?? ''
+    expect(off).toMatch(/\.att-list > li\.att-collapse-enter-active,\s+\.att-list > li\.att-collapse-leave-active \{\s+transition: none;/)
   })
 })

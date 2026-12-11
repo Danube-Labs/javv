@@ -475,8 +475,15 @@ failed read (operator ruling 2026-12-11). A cluster whose counts failed still co
 its scanners are silent. The amber
 head and edge show only with an item, because people do not notice a warning that always looks the
 same.
-The card has no motion. It reads the rows of the cluster cards, so it is host-fed (§10): its numbers
+The card does not pulse or blink. It reads the rows of the cluster cards, so it is host-fed (§10): its numbers
 must agree with the cards to the row.
+
+**A row that comes or goes (operator ruling 2026-12-11 on the picker page, issue 1365).** A change of
+the scanner switch can add or remove a row: Trivy can have no KEV finding where Grype has 53. The row
+then opens or closes its height (`grid-template-rows` from `0fr` to `1fr`) and its opacity, in
+`--dur-panel` on `--ease-out`. The page under the card follows it. Before, the page jumped 49px in one
+frame. A row that stays changes its text at once. Reduced motion shows the change at once. It is a
+ruled layout motion (§9).
 
 **The count (operator ruling 2026-12-10, issue 1347).** A number of a numbers strip counts to its new
 value in `--dur-count` with a soft start (`UiCountTo`). It does this on All clusters, Overview, the
@@ -491,7 +498,8 @@ Durations/curves come from the motion tokens (`--ease-out`, `--dur-quick` 120ms,
 fires after the leave for teardown that must not show mid-fade), `ModalShell` animates every
 dialog entrance (`t-modal`: backdrop fade + card rise; close is instant — unmount resets consumer
 form state). Anything non-kit that appears/disappears in-flow (banners) wraps in
-`<Transition name="t-fade">` — crossfade only, NEVER animate height/layout. All `t-*` classes
+`<Transition name="t-fade">` — crossfade only, NEVER animate height/layout (the three ruled layout
+motions of §9 are the only exceptions). All `t-*` classes
 live in `base.css` and collapse under `prefers-reduced-motion`. Animate `transform`/`opacity`
 only; no bounce/elastic; new appear/disappear surfaces use these classes, not new ones.
 
@@ -825,8 +833,9 @@ reflex defaults (operator ruling 2026-07-09):
 | `tiny-text 10–11.5px` on mono micro-scale | Ops-tool density (table headers, counts, chips) per the v4 scale. Body text stays ≥13px. |
 | `low-contrast` white-on-coral (selected chips) | Prototype treatment; 13px/600 label, not body text. The primary and login buttons left it on 2026-10-29: they are slate (issue 1004). |
 | `cramped-padding` on `tbl-wrap` | Full-bleed table inside the card is the prototype's design. |
-| `layout-transition: width` on `.sidebar` | The collapse rail (226↔64px) — a deliberate layout animation: user-initiated, rare, and the standard sidebar pattern (Nuxt UI reference does the same). Nothing else animates layout except the header card stretch below — the `t-*` classes are transform/opacity only. **Enforced, not just stated:** `style-rules.spec.ts` fails any other width/height/padding/margin transition in `src/` (issue 484 — the triage meter had been breaking this sentence unnoticed). |
+| `layout-transition: width` on `.sidebar` | The collapse rail (226↔64px) — a deliberate layout animation: user-initiated, rare, and the standard sidebar pattern (Nuxt UI reference does the same). Nothing else animates layout except the header card stretch and the row of Needs attention below — the `t-*` classes are transform/opacity only. **Enforced, not just stated:** `style-rules.spec.ts` fails any other width/height/padding/margin or grid track (`grid-template-rows`, `grid-template-columns`) transition in `src/` (issue 484 — the triage meter had been breaking this sentence unnoticed; the grid tracks since issue 1365). |
 | width animation in `composables/useStretchWidth.ts` | The header card stretch (operator decision 2026-10-17, issue 902). It runs only when a card gets wider, for `--dur-panel`, and not with reduced motion. It moves one small card, not the page. `style-rules.spec.ts` permits it in this one file, and also fails a layout animation from script (`element.animate()`) anywhere else. |
+| `grid-template-rows` transition on a row of Needs attention (`components/dashboards/FleetAttention.vue`) | Ruled 2026-12-11 on the picker page (issue 1365). A change of the scanner switch adds or removes a row, and the page under the card jumped 49px in one frame. The row opens or closes its height in `--dur-panel`, and not with reduced motion. A view transition of the page was very laggy, and a slide of the blocks below with `transform` left the edge of the card to jump. A row is about 48px high, so the cost is small: the longest frame on the dev stack was 17ms. `style-rules.spec.ts` permits it in this one file. |
 | The genie motion `t-pour` (issue 1240, decision 5) | Ruled 2026-11-17 on built videos: the four popovers open in 380ms (`--dur-pour`), a duration outside the two of §4, and animate `clip-path` next to `transform` and `opacity`, in a motion class of their own. It changes no layout. `style-rules.spec.ts` fails a `clip-path` motion outside `@keyframes pour` in base.css, and `page-motion.spec.ts` holds its tokens and its reduced-motion off switch. |
 | No keyboard way to move a dashboard panel (issue 440, R11) | Ruled 2026-10-24 with R10 and Q5: in edit mode a user moves a panel with the mouse, on gridstack, and nobody resizes a panel. The Move tab is a button, so it takes focus, but no key moves the panel. The width and the height are in the panel settings, which the keyboard reaches. gridstack runs with `animate: false`, so the other panels jump to their places and no layout animation is added to the two above. |
 | `ai-color-palette` purple/violet | The `--scanner-grype-*` identity tokens (chip language A) — Grype's brand tone, deliberately distinct from Trivy's teal. Fires on every dump because tokens.css ships globally; not an accent choice. |

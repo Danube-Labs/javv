@@ -171,15 +171,17 @@ function go(e: MouseEvent, it: Item) {
         </span>
       </span>
     </header>
-    <ul v-if="items.length" class="att-list">
+    <TransitionGroup v-if="items.length" tag="ul" name="att-collapse" class="att-list">
       <li v-for="it in items" :key="it.key">
-        <a class="att-row" :href="href(it)" @click="go($event, it)">
-          <span class="att-ico" :class="`tone-${it.tone}`" aria-hidden="true"><AppIcon :name="it.icon" :size="16" /></span>
-          <span class="att-text"><template v-for="(p, i) in it.sentence" :key="i"><b v-if="p.n" class="att-n">{{ p.n }}</b>{{ p.t }}</template></span>
-          <span class="att-go">{{ it.link }}<AppIcon name="chevron" :size="12" /></span>
-        </a>
+        <div class="att-clip">
+          <a class="att-row" :href="href(it)" @click="go($event, it)">
+            <span class="att-ico" :class="`tone-${it.tone}`" aria-hidden="true"><AppIcon :name="it.icon" :size="16" /></span>
+            <span class="att-text"><template v-for="(p, i) in it.sentence" :key="i"><b v-if="p.n" class="att-n">{{ p.n }}</b>{{ p.t }}</template></span>
+            <span class="att-go">{{ it.link }}<AppIcon name="chevron" :size="12" /></span>
+          </a>
+        </div>
       </li>
-    </ul>
+    </TransitionGroup>
     <p v-else class="att-none">No cluster needs attention now.</p>
   </section>
 </template>
@@ -261,6 +263,29 @@ function go(e: MouseEvent, it: Item) {
 .att-list li + li .att-row {
   border-top: 1px solid var(--line);
 }
+/* a row that comes or goes on a change of the scanner switch opens or closes its height, so the
+   page under the card follows it and does not jump 49px (operator ruling 2026-12-11, issue 1365, a
+   ruled layout motion of DESIGN.md §9). The clip lets the padding of the row close too. */
+.att-list > li {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.att-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+.att-list > li.att-collapse-enter-active,
+.att-list > li.att-collapse-leave-active {
+  transition:
+    grid-template-rows var(--dur-panel) var(--ease-out),
+    opacity var(--dur-panel) var(--ease-out);
+}
+/* the selector of the open row is part of these two, or `.att-list > li` wins and the row jumps */
+.att-list > li.att-collapse-enter-from,
+.att-list > li.att-collapse-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
 .att-row {
   display: flex;
   align-items: center;
@@ -339,7 +364,8 @@ function go(e: MouseEvent, it: Item) {
 }
 
 /* level 2, Edge (operator 2026-12-10): with an item, the head takes the tint of the degraded
-   state, the count is a filled pill, the bell is solid, and the card has an amber edge. No motion. */
+   state, the count is a filled pill, the bell is solid, and the card has an amber edge. It does
+   not pulse or blink. */
 .att:not(.calm) {
   border: 1px solid var(--attention-edge);
 }
@@ -360,6 +386,10 @@ function go(e: MouseEvent, it: Item) {
 }
 @media (prefers-reduced-motion: reduce) {
   .att-row {
+    transition: none;
+  }
+  .att-list > li.att-collapse-enter-active,
+  .att-list > li.att-collapse-leave-active {
     transition: none;
   }
 }
