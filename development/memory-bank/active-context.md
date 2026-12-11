@@ -21,6 +21,8 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - PR 1356: the cluster cards of All clusters, Needs attention and the count of a numbers strip.
 - Issue 1353 closed on 2026-12-11. The quiet text `--soft` is now `#5a6770`, so it passes AA on
   the press fill: 4.60 to 1, not 4.39 (PR 1359).
+- Issue 1263 closed on 2026-12-11, after the operator confirmed the fix on the deployment. The
+  JAVV images run Python 3.14 since 0.9.12 (PRs 1268, 1269 and 1270).
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
@@ -28,7 +30,6 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 - Issue 1349: the rebuild of a past-time read takes at most 1,000 runs of a scanner and an
   image. It waits.
 - Issue 1344: the history indices made before mapping v20 do not index `kev`.
-- Issue 1263 closes after a new scan of the deployment that reported the 1,360 findings, on 0.9.12.
 
 Apart from this, the operator chooses the next step from the tables below.
 
