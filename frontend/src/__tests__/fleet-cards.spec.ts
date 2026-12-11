@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { parse as parseSfc } from '@vue/compiler-sfc'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import SevLetter from '@/components/chips/SevLetter.vue'
@@ -216,5 +216,66 @@ describe('SevLetter, the severity tag of a scanner box', () => {
     const w = mount(SevLetter, { props: { level: 'bogus' as never } })
     expect(w.attributes('data-sev')).toBe('unknown')
     expect(w.text()).toBe('U')
+  })
+})
+
+/**
+ * A change of the scanner switch (operator rulings 2026-12-11, issue 1365): the boxes of a card fade
+ * out, follow the switch, and fade in (useFadeThrough, use-fade-through.spec.ts runs the motion). The
+ * boxes are not made again, so the box that stays keeps its numbers and does not count from 0 (Q1 B).
+ */
+describe('a change of the scanner switch', () => {
+  let ends: (() => void)[] = []
+  beforeEach(() => {
+    ends = []
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (q: string) => ({ matches: false, media: q }),
+    })
+    HTMLElement.prototype.animate = function () {
+      let end!: () => void
+      const finished = new Promise<void>((res) => (end = res))
+      ends.push(end)
+      return { finished, cancel: () => {} } as unknown as Animation
+    }
+    HTMLElement.prototype.getAnimations = () => []
+  })
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'matchMedia')
+    Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+    Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations')
+  })
+
+  it('the boxes keep the old choice while they fade out, then show the new one', async () => {
+    const w = mountCards([row()], 'all')
+    await w.setProps({ scanner: 'trivy' })
+    expect(w.findAll('.fc-sc')).toHaveLength(2)
+    expect(ends).toHaveLength(1) // one group of boxes for each card
+    ends.forEach((e) => e())
+    await flushPromises()
+    expect(w.findAll('.fc-sc').map((s) => s.attributes('aria-label'))).toEqual(['trivy on prod'])
+  })
+
+  it('the box that stays is the same box, so it keeps its numbers (Q1 B)', async () => {
+    const w = mountCards([row()], 'all')
+    const trivy = w.get('.fc-sc-trivy').element
+    const critical = w.get('.fc-sc-trivy .fc-num .count-to').element
+    await w.setProps({ scanner: 'trivy' })
+    ends.forEach((e) => e())
+    await flushPromises()
+    // the same box and the same count: a count made again would start from 0
+    expect(w.get('.fc-sc-trivy').element).toBe(trivy)
+    expect(w.get('.fc-sc-trivy .fc-num .count-to').element).toBe(critical)
+  })
+
+  it('reduced motion shows the new boxes at once', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (q: string) => ({ matches: q.includes('reduce'), media: q }),
+    })
+    const w = mountCards([row()], 'all')
+    await w.setProps({ scanner: 'grype' })
+    expect(w.findAll('.fc-sc').map((s) => s.attributes('aria-label'))).toEqual(['grype on prod'])
+    expect(ends).toHaveLength(0)
   })
 })

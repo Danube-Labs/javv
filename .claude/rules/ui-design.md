@@ -54,6 +54,8 @@ the change touches. Three tips have rulings:
   comes or goes on a change of the scanner switch opens or closes its height in `--dur-panel`
   (issue 1365, a ruled layout motion of §9). It does not pulse or blink.
 - A number of a numbers strip is `UiCountTo`, in `--dur-count`. Do not count in a view of your own.
+- On a change of the scanner switch, the boxes of a card fade through (`useFadeThrough`, issue
+  1365). A box that stays keeps its numbers, and a new box counts up from 0 (Q1 B).
 - A severity as a letter tag is `SevLetter` (components/chips), never a tag of your own.
 
 **Where the grammar comes from — three sources, in this order**

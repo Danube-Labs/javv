@@ -488,7 +488,16 @@ ruled layout motion (§9).
 **The count (operator ruling 2026-12-10, issue 1347).** A number of a numbers strip counts to its new
 value in `--dur-count` with a soft start (`UiCountTo`). It does this on All clusters, Overview, the
 image page and Contributors. It counts from the value that it shows, and up from zero when it first shows. Reduced
-motion shows the value at once. A screen reader reads the final value only.
+motion shows the value at once. A screen reader reads the final value only. A frame can carry a time
+from before the start of the count, so the step never goes below 0 (issue 1365: a count from 0
+showed -62 for one frame).
+
+**A change of the scanner switch (operator rulings 2026-12-11 on the picker page, issue 1365).** The
+scanner boxes of each card fade through: they fade out in `--dur-quick`, follow the switch, and fade
+in and grow from 96% in `--dur-panel`, on `--ease-out` (`composables/useFadeThrough.ts`). Only opacity
+and transform move. A box that stays is not made again, so it keeps its numbers. A new box counts up
+from 0, as a count does when it first shows (ruling Q1 B). Reduced motion shows the new boxes at
+once. A view transition of the page was very laggy, so it is out.
 
 ### Motion (#319) — the one scale, applied through the kit
 
@@ -501,7 +510,9 @@ form state). Anything non-kit that appears/disappears in-flow (banners) wraps in
 `<Transition name="t-fade">` — crossfade only, NEVER animate height/layout (the three ruled layout
 motions of §9 are the only exceptions). All `t-*` classes
 live in `base.css` and collapse under `prefers-reduced-motion`. Animate `transform`/`opacity`
-only; no bounce/elastic; new appear/disappear surfaces use these classes, not new ones.
+only; no bounce/elastic; new appear/disappear surfaces use these classes, not new ones. Parts whose
+content follows a choice fade through with `useFadeThrough` (the scanner boxes of All clusters,
+issue 1365), not with a class of their own.
 
 **The genie motion of the four popovers (operator ruling 2026-11-17 on built videos, issue 1240,
 decision 5), a ruled exception to the paragraph above (§9).** `t-pour` in base.css: the card pours
