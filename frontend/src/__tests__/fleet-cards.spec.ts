@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { parse as parseSfc } from '@vue/compiler-sfc'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import SevLetter from '@/components/chips/SevLetter.vue'
@@ -216,5 +216,96 @@ describe('SevLetter, the severity tag of a scanner box', () => {
     const w = mount(SevLetter, { props: { level: 'bogus' as never } })
     expect(w.attributes('data-sev')).toBe('unknown')
     expect(w.text()).toBe('U')
+  })
+})
+
+/**
+ * A change of the scanner switch (operator rulings 2026-12-11, issue 1365). The boxes of a card fade
+ * out, take the new choice, and fade in. useFadeThrough runs the motion, and use-fade-through.spec.ts
+ * tests it. The boxes are not made again, so the box that stays keeps its numbers (Q1 B).
+ */
+describe('a change of the scanner switch', () => {
+  let ends: (() => void)[] = []
+  beforeEach(() => {
+    ends = []
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (q: string) => ({ matches: false, media: q }),
+    })
+    HTMLElement.prototype.animate = function () {
+      let end!: () => void
+      const finished = new Promise<void>((res) => (end = res))
+      ends.push(end)
+      return { finished, cancel: () => {} } as unknown as Animation
+    }
+    HTMLElement.prototype.getAnimations = () => []
+  })
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'matchMedia')
+    Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+    Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations')
+  })
+
+  it('the boxes keep the old choice while they fade out, then show the new one', async () => {
+    const w = mountCards([row()], 'all')
+    await w.setProps({ scanner: 'trivy' })
+    expect(w.findAll('.fc-sc')).toHaveLength(2)
+    expect(ends).toHaveLength(1) // one group of boxes for each card
+    ends.forEach((e) => e())
+    await flushPromises()
+    expect(w.findAll('.fc-sc').map((s) => s.attributes('aria-label'))).toEqual(['trivy on prod'])
+  })
+
+  it('the box that stays is the same box, so it keeps its numbers (Q1 B)', async () => {
+    const w = mountCards([row()], 'all')
+    const trivy = w.get('.fc-sc-trivy').element
+    const critical = w.get('.fc-sc-trivy .fc-num .count-to').element
+    await w.setProps({ scanner: 'trivy' })
+    ends.forEach((e) => e())
+    await flushPromises()
+    // the same box and the same count: a count made again starts from 0
+    expect(w.get('.fc-sc-trivy').element).toBe(trivy)
+    expect(w.get('.fc-sc-trivy .fc-num .count-to').element).toBe(critical)
+  })
+
+  it('the foot of the card takes the new choice with the boxes, after the fade out', async () => {
+    const w = mountCards([row()], 'all')
+    const footQueries = () => w.findAll('.fc-foot a').map((a) => query(a.attributes('href')))
+    expect(footQueries()).toEqual([{ cluster: 'c-1', state: 'open' }, { cluster: 'c-1', attr: 'disagree' }])
+    await w.setProps({ scanner: 'trivy' })
+    // during the fade out, the foot still belongs to the boxes that it sits under
+    expect(footQueries()).toEqual([{ cluster: 'c-1', state: 'open' }, { cluster: 'c-1', attr: 'disagree' }])
+    ends.forEach((e) => e())
+    await flushPromises()
+    expect(footQueries()).toEqual([
+      { cluster: 'c-1', state: 'open', scanner: 'trivy' },
+      { cluster: 'c-1', attr: 'disagree', scanner: 'trivy' },
+    ])
+  })
+
+  it('the numbers of the foot change with the boxes too, after the fade out', async () => {
+    // the value that a count ends on: the final text while it moves, else its text
+    const triaged = (w: ReturnType<typeof mountCards>) => {
+      const count = w.get('.fc-foot .count-to')
+      return count.find('.count-to-final').exists() ? count.get('.count-to-final').text() : count.text()
+    }
+    const w = mountCards([row()], 'all')
+    expect(triaged(w)).toBe('20%') // 20 of the 100 findings of the two scanners are handled
+    await w.setProps({ scanner: 'trivy' })
+    expect(triaged(w)).toBe('20%')
+    ends.forEach((e) => e())
+    await flushPromises()
+    expect(triaged(w)).toBe('17%') // 10 of the 60 findings of trivy
+  })
+
+  it('reduced motion shows the new boxes at once', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (q: string) => ({ matches: q.includes('reduce'), media: q }),
+    })
+    const w = mountCards([row()], 'all')
+    await w.setProps({ scanner: 'grype' })
+    expect(w.findAll('.fc-sc').map((s) => s.attributes('aria-label'))).toEqual(['grype on prod'])
+    expect(ends).toHaveLength(0)
   })
 })

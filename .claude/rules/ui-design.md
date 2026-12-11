@@ -50,8 +50,13 @@ the change touches. Three tips have rulings:
   card, a box covers itself, and the count links sit above the box (`fleet-cards.spec.ts`).
 - A card does not lift. A press sinks the card 1px, and a count link or a foot link 1px (2026-12-11).
 - Needs attention (`FleetAttention.vue`) reads the rows of the cards (host-fed, §10). It is amber
-  only with an item. The order is KEV, critical, stale, then a failed read (2026-12-11).
+  only with an item. The order is KEV, critical, stale, then a failed read (2026-12-11). A row can
+  come or go on a change of the scanner switch, or with new data. It then opens or closes its height
+  in `--dur-panel` (issue 1365, a ruled layout motion of §9). The words of a row that stays fade through
+  (`FleetAttentionText.vue`). It does not pulse or blink.
 - A number of a numbers strip is `UiCountTo`, in `--dur-count`. Do not count in a view of your own.
+- On a change of the scanner switch, the boxes of a card fade through (`useFadeThrough`, issue
+  1365). A box that stays keeps its numbers, and a new box counts up from 0 (Q1 B).
 - A severity as a letter tag is `SevLetter` (components/chips), never a tag of your own.
 
 **Where the grammar comes from — three sources, in this order**
@@ -70,8 +75,9 @@ the change touches. Three tips have rulings:
    1240), not a motion for new panels; `t-fade` = banners and in-flow appearances, crossfade only, **never animate
    height**. Page entry is in the shell, not in the views: `.page-motion` on the main area fades
    each new block in and raises the outer ones 6px (issue 902), so a view adds no entry motion
-   of its own. DESIGN.md §9 permits two layout animations: the sidebar collapse and the
-   header card stretch (`composables/useStretchWidth.ts`). Skeletons are shared: the pulse is `.skel` + `@keyframes skel-shimmer` in base.css,
+   of its own. DESIGN.md §9 permits three layout animations. They are the sidebar collapse,
+   the header card stretch (`composables/useStretchWidth.ts`) and the row of Needs attention that
+   opens or closes (issue 1365). A grid track transition counts as layout too. Skeletons are shared: the pulse is `.skel` + `@keyframes skel-shimmer` in base.css,
    composed by `UiSkeleton` — a view that grows its own shimmer fails the style rules test.
    The sign that the app works after a click is the top bar's `UiLoadingBar`, fed by
    `system/pendingWork.ts` (issue 902): an API request or a page change counts by itself, so a

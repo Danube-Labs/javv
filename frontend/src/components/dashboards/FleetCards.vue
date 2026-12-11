@@ -10,7 +10,7 @@
  * and opens the Overview; a scanner box sits above it, and its total covers the box and opens the
  * findings of that scanner; the count links sit above the box.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import ClusterGlyph from '@/components/chrome/ClusterGlyph.vue'
@@ -22,6 +22,7 @@ import MixBar from '@/components/dashboards/MixBar.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import RowLink from '@/components/ui/RowLink.vue'
 import UiCountTo from '@/components/ui/UiCountTo.vue'
+import { useFadeThrough } from '@/composables/useFadeThrough'
 import { useNow } from '@/composables/useNow'
 import { facetCount, fmt, type ScannerLens } from '@/lib/scannerLens'
 import { useAllClustersStore, type ClusterRow } from '@/stores/allClusters'
@@ -55,16 +56,24 @@ const retiring = computed(() => {
   )
 })
 
-const scanners = computed<readonly Scanner[]>(() => (props.scanner === 'all' ? SCANNERS : [props.scanner]))
+const root = ref<HTMLElement | null>(null)
+/** the switch as the boxes show it. On a change, the boxes fade out, take the new choice, and fade
+ * in (issue 1365). The box that stays is not made again, so it keeps its numbers. */
+const shownLens = useFadeThrough(
+  () => props.scanner,
+  () => [...(root.value?.querySelectorAll<HTMLElement>('.fc-scanners') ?? [])],
+)
+const scanners = computed<readonly Scanner[]>(() => (shownLens.value === 'all' ? SCANNERS : [shownLens.value]))
 /** the scanner of the switch in a link, so the link opens the findings that its number counts */
 const lensQuery = computed((): Record<string, string> => {
-  if (props.scanner === 'all') return {}
-  return { scanner: props.scanner }
+  if (shownLens.value === 'all') return {}
+  return { scanner: shownLens.value }
 })
 
 /** one scanner's count of a facet bucket, never a sum of the two */
 const per = (row: ClusterRow, facet: string, key: string, sc: Scanner) => facetCount(row.facets, facet, key, sc)
-const lens = (row: ClusterRow, facet: string, key: string) => facetCount(row.facets, facet, key, props.scanner)
+/** the foot of a card takes the new choice with its boxes, after the fade out (issue 1365) */
+const lens = (row: ClusterRow, facet: string, key: string) => facetCount(row.facets, facet, key, shownLens.value)
 const total = (row: ClusterRow, sc: Scanner) => per(row, 'present', 'true', sc)
 const mixFor = (row: ClusterRow, sc: Scanner) =>
   Object.fromEntries(MIX.map((s) => [s, per(row, 'severity', s, sc)])) as Partial<Record<Severity, number>>
@@ -112,7 +121,7 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
 </script>
 
 <template>
-  <section class="fleet-cards">
+  <section ref="root" class="fleet-cards">
     <article v-for="row in fleet.rows" :key="row.cluster_id" class="card fc-card">
       <header class="fc-head">
         <ClusterGlyph :name="row.cluster_name" />
