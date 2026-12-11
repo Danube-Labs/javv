@@ -26,7 +26,7 @@
   --line: #dee1e5;
   --line2: #e8ecef;
   --ink: #1b2935;
-  --soft: #5d6a74; /* AA (≥4.5:1) on card/panel/bg/line2 — the floor for any text */
+  --soft: #5a6770; /* AA (≥4.5:1) on card/panel/bg/line2 and the press fill — the floor for any text */
   --muted: #9aa3aa; /* decorative/disabled ONLY (dashes, gauge fills) — never text (fails AA) */
   /* the UNFILLED part of ANY meter — triage progress, EpssBar, MixBar. Deeper than `--line2`,
      which computed 1.03:1 against the button hover wash and 1.11:1 against the row hover —
@@ -301,7 +301,7 @@
   --scanner-grype-line: #cecae2;
   /* a scanner box of a cluster card (issue 1347): the dashed line is --soft at 45%, and a press
      takes the line of its scanner at 45% over its tint */
-  --scanner-box-line: rgba(93, 106, 116, 0.45);
+  --scanner-box-line: rgba(90, 103, 112, 0.45);
   --scanner-trivy-press: #d3e3e1;
   --scanner-grype-press: #e0ddec;
 

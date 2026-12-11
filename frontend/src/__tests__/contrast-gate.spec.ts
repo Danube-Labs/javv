@@ -137,8 +137,11 @@ describe('contrast gate — every text pair computed ≥4.5:1 (AA)', () => {
       .toBeGreaterThanOrEqual(AA)
     // the selected row of the section menu (issue 1127, D4 B): 4.6:1, a thin margin
     expect.soft(ratio('coral-text', 'control-active-bg'), 'coral-text on the selected menu row').toBeGreaterThanOrEqual(AA)
-    // a pressed menu row: its text is ink, because --soft on this fill is 4.39:1
+    // a pressed menu row: its text is ink
     expect.soft(ratio('ink', 'control-active-bg'), 'ink on a pressed menu row').toBeGreaterThanOrEqual(AA)
+    // the quiet text of a pressed control sits on the press fill too: a cell of a numbers strip,
+    // an About link, a scan scope option. It was 4.39:1 (issue 1353, operator ruling 2026-12-11).
+    expect.soft(ratio('soft', 'control-active-bg'), 'soft on the press fill').toBeGreaterThanOrEqual(AA)
     expect.soft(ratio('ver-none-fg', 'card'), 'no-fix italic').toBeGreaterThanOrEqual(AA)
     expect.soft(ratio('sla-tight-fg', 'card'), 'sla tight').toBeGreaterThanOrEqual(AA)
   })
