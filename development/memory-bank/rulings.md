@@ -240,9 +240,19 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-12-10 | On the bar, the red and the amber dot take two light tokens, `--bar-dot-down` and `--bar-dot-degraded`. The status tokens are under 3 to 1 on the bar fill (review finding 2, option B). | 1347 |
 | 2026-12-10 | The dot is amber, not red, when the cluster retires soon and a scanner is silent. The retirement line already says that the cluster is silent. | 1347 |
 | 2026-12-10 | The collapse button of the sidebar is the first item of its head (option C). It keeps the top-left corner in the two states. The brand comes and goes with `t-fade`. Option A (the button in the foot) is out: the operator found it hard to reach. | 1347 |
+| 2026-12-10 | All clusters takes concept B, the cards, in place of the table of the prototype. Two cards sit on a line. Each scanner has a dashed box with its own counts, and each count is a link to the findings behind it. | 1347 |
+| 2026-12-10 | A scanner box of a cluster card is a link to the findings of its scanner. On hover, it takes the tint of its scanner. The card keeps its white fill on hover. The retirement chip sits next to the cluster name. The note under the table goes. | 1347 |
+| 2026-12-10 | Needs attention above the strip of All clusters: the List at level 2, "Edge". All rows show, in the order KEV, critical, stale. The amber shows only with an item. The brief row of three sentence cards is out. | 1347 |
+| 2026-12-10 | A number of a numbers strip counts to its new value in 700 ms with a soft start (`--dur-count`). This applies on All clusters, Overview, the image page and Contributors. Reduced motion shows the value at once. | 1347 |
 | 2026-12-10 | In the open sidebar, the foot sits on the axis of the menu icons (Q2 B). The health dot has its center at x = 32. The version lines start under the health text. | 1347 |
 | 2026-12-10 | Each transition takes the curve `--ease-out` (Q2 B). A transition with no curve got the `ease` of the browser, so 44 transitions in 26 files changed. Animations keep their own curves. | 1347 |
 | 2026-12-10 | The quiet text on the press fill (4.39 to 1) is issue 1353. Issue 1347 does not change it. | 1353 |
+| 2026-12-11 | A cluster card whose read failed keeps its head. One line takes the place of its counts, and the card never shows zeros (Q1 B). | 1347 |
+| 2026-12-11 | The head note of All clusters gives the count of clusters only. Needs attention gives each cause, and each card gives the health of its cluster (Q2 B). | 1347 |
+| 2026-12-11 | The stale row of Needs attention says that one or more of its scanners sent no data. A cluster is stale when one of its scanners is silent (Q3 B). | 1347 |
+| 2026-12-11 | The count of a numbers strip runs on a dashboard too, because the panel is the same strip (Q4 A). | 1347 |
+| 2026-12-11 | Needs attention has a fourth row: JAVV cannot read the counts of N of M clusters. It comes after the stale row and opens the Overview of that cluster. A cluster whose counts failed still counts as stale. Without the row, a failed read on each cluster gave a white card that said that all is well. | 1347 |
+| 2026-12-11 | A press sinks a cluster card 1px, as a saved-view card and the top bar controls do. A count link and a foot link of the card sink 1px too. The white fill stays. | 1347 |
 
 ## AI vulnerability research (alpha)
 

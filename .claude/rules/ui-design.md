@@ -44,6 +44,16 @@ the change touches. Three tips have rulings:
   send a second freshness read for it.
 - The collapse button of the sidebar is the first item of its head in the two states (option C).
 
+**All clusters and the count of issue 1347 (operator rulings 2026-12-10, DESIGN.md §4 and §5)**
+- All clusters shows one card for each cluster (`FleetCards.vue`), with a dashed box for each
+  scanner. Never merge the two scanners in a card. A card has three link layers: the name covers the
+  card, a box covers itself, and the count links sit above the box (`fleet-cards.spec.ts`).
+- A card does not lift. A press sinks the card 1px, and a count link or a foot link 1px (2026-12-11).
+- Needs attention (`FleetAttention.vue`) reads the rows of the cards (host-fed, §10). It is amber
+  only with an item. The order is KEV, critical, stale, then a failed read (2026-12-11).
+- A number of a numbers strip is `UiCountTo`, in `--dur-count`. Do not count in a view of your own.
+- A severity as a letter tag is `SevLetter` (components/chips), never a tag of your own.
+
 **Where the grammar comes from — three sources, in this order**
 1. **The prototype** (`handoff/v4/` jsx + `handoff/docs/SCREENS.md`) is the reference point for a
    screen's composition. Build with it open; a screen's grammar is the prototype's (§8). It is a
@@ -92,7 +102,7 @@ Both are served by the app (`src/styles/fonts.css`, Fontsource); a font host lin
 
 **Reuse before building — the kit already solves most of it**
 `components/ui/` (UiButton · UiField · UiTextBox · UiTextArea · UiSelect · UiSearchBox · UiDropdown · UiSegControl · UiToggleGroup · UiDateTime · ModalShell ·
-SlideoverShell · PopoverShell · UiCloseButton · ToastStack · EmptyState · UiSkeleton · UiLoadingBar · AppIcon · SectionNav · RowLink), plus `components/chips/`, the M9a filter module,
+SlideoverShell · PopoverShell · UiCloseButton · ToastStack · EmptyState · UiSkeleton · UiLoadingBar · AppIcon · SectionNav · RowLink · UiCountTo), plus `components/chips/`, the M9a filter module,
 the shared table skin + GridPager, and the stat-band skin (`.stat-band`/`.stat-cell` in base.css,
 composed by `components/overview/OverviewStatBands.vue` — it is a skin, not a kit component).
 A **text box or dropdown** is a kit piece: `UiTextBox`, `UiTextArea`, `UiSelect` (issue 1055),

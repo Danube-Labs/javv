@@ -11,8 +11,8 @@
  *   - with --core-loop (CI sets it; keep local runs read-only): a triage action persists
  *     across a reload, then is reverted (the store is left as found);
  *   - one click does what it says (issue 666): every sidebar item lands on its first click, a
- *     fleet row of the cluster that is NOT selected opens that cluster's Overview (the seed
- *     carries two clusters), and with --core-loop a saved view with a 7-day window opens
+ *     click on a free part of the card of the cluster that is NOT selected opens that cluster's
+ *     Overview (the seed carries two clusters; the name link covers the card, issue 1347), and with --core-loop a saved view with a 7-day window opens
  *     Findings (the view is created for the check and deleted after it).
  * A failed run saves a Playwright trace to development/e2e/logs/ci-smoke-trace.zip, which the CI
  * job uploads with the backend log (issue 786). A clean run saves nothing.
@@ -123,18 +123,19 @@ async function oneClick(page, issues) {
     })
   }
 
-  await step('fleet row of the cluster that is not selected', async () => {
+  await step('card of the cluster that is not selected', async () => {
     await page.goto(`${BASE}/clusters`)
-    await page.waitForSelector('.fleet-card tbody tr')
+    await page.waitForSelector('.fc-card a.fc-title')
     await page.waitForURL((url) => url.searchParams.has('cluster'))
     const selected = new URL(page.url()).searchParams.get('cluster')
-    // an unnamed cluster shows its id as the name and no separate id line
+    // the name link of each card carries the id of its cluster in its address
     const ids = await page
-      .locator('.fleet-card tbody tr')
-      .evaluateAll((rows) => rows.map((r) => (r.querySelector('.cl-id') ?? r.querySelector('.cl-name'))?.textContent?.trim()))
+      .locator('.fc-card a.fc-title')
+      .evaluateAll((links) => links.map((a) => new URL(a.href).searchParams.get('cluster')))
     const other = ids.findIndex((id) => id && id !== selected)
-    if (other < 0) throw new Error(`needs two clusters, the fleet lists ${ids.length}`)
-    await page.locator('.fleet-card tbody tr').nth(other).locator('.cl-name').click()
+    if (other < 0) throw new Error(`needs two clusters, the page shows ${ids.length} cards`)
+    // the top-left corner of the card is free space: only the name link covers it
+    await page.locator('.fc-card').nth(other).click({ position: { x: 8, y: 8 } })
     await page.waitForURL(pathIs('/overview', (url) => url.searchParams.get('cluster') === ids[other]), {
       timeout: 10_000,
     })

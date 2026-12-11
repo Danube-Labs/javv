@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -55,17 +58,17 @@ describe('AllClustersView (M9c slice 2)', () => {
     vi.clearAllMocks()
   })
 
-  it('T<now replaces the screen with LimitedHistoricalNotice — no table, no query (I3)', async () => {
+  it('T<now replaces the screen with LimitedHistoricalNotice — no cards, no query (I3)', async () => {
     useTimeTravelStore().t = '2026-07-01T00:00:00Z'
     const w = mountView()
     await flushPromises()
     expect(w.findComponent(LimitedHistoricalNotice).exists()).toBe(true)
-    expect(w.find('table').exists()).toBe(false)
+    expect(w.find('.fc-card').exists()).toBe(false)
     expect(listMock).not.toHaveBeenCalled()
     expect(facetsMock).not.toHaveBeenCalled()
   })
 
-  it('T=now renders a row per cluster with one mix bar PER SCANNER, never merged', async () => {
+  it('T=now renders a card per cluster with one box and one mix bar PER SCANNER, never merged (issue 1347)', async () => {
     listMock.mockResolvedValue(ok({ clusters: [{ cluster_id: 'c-1', cluster_name: 'prod' }] }) as never)
     facetsMock.mockResolvedValue(
       ok({
@@ -87,18 +90,19 @@ describe('AllClustersView (M9c slice 2)', () => {
     await flushPromises()
 
     expect(w.findComponent(LimitedHistoricalNotice).exists()).toBe(false)
-    const rows = w.findAll('tbody tr')
-    expect(rows).toHaveLength(1)
-    expect(rows[0]!.text()).toContain('prod')
-    expect(rows[0]!.findAll('.mix-row')).toHaveLength(2) // trivy + grype, side by side
-    expect(rows[0]!.text()).toContain('8') // present count verbatim
+    const cards = w.findAll('.fc-card')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]!.text()).toContain('prod')
+    const boxes = cards[0]!.findAll('.fc-sc')
+    expect(boxes.map((b) => b.attributes('aria-label'))).toEqual(['trivy on prod', 'grype on prod'])
+    expect(cards[0]!.findAll('.mix-row')).toHaveLength(2) // one bar for each scanner
+    // each box counts its own scanner: 6 and 2 findings, never the 8 of the two together
+    expect(boxes.map((b) => b.get('.fc-sc-total').text())).toEqual(['6 findings', '2 findings'])
     // fleet strip: the critical cell shows the server bucket count
     expect(w.find('.fleet-band').text()).toContain('critical')
-    // signal columns (operator A/B ruling: explicit columns) — headers + per-row values
-    const headers = w.findAll('th').map((h) => h.text())
-    for (const h of ['KEV', 'Fix %', 'Disagree', 'Triage']) expect(headers).toContain(h)
-    expect(rows[0]!.find('.kev-alarm').exists()).toBe(false) // kev bucket absent → 0, no alarm
-    expect(rows[0]!.text()).toContain('%') // fix % renders
+    expect(cards[0]!.find('.fc-alarm').exists()).toBe(true) // grype reports 2 critical findings
+    expect(boxes[0]!.findAll('.fc-num').map((n) => n.text())).toEqual(['1', '0', '0'])
+    expect(cards[0]!.text()).toContain('Fix available')
   })
 
   it('the header card shows no cluster count while the fleet loads, then the count (issue 902)', async () => {
@@ -113,15 +117,45 @@ describe('AllClustersView (M9c slice 2)', () => {
     expect(note()).toBe('The state of all clusters now')
     answer(ok({ facets: {} }))
     await flushPromises()
-    expect(note()).toMatch(/^The state of all clusters now · 1 cluster · /)
+    // the note counts the clusters and gives no health word: Needs attention gives the causes
+    // (operator ruling Q2 B, 2026-12-11, issue 1347)
+    expect(note()).toBe('The state of all clusters now · 1 cluster')
   })
 
-  it('no clusters → the cold-start copy, not an empty table', async () => {
+  it('while the fleet loads, one busy region stands in for Needs attention, the strip and two cards (issue 1347)', async () => {
+    listMock.mockResolvedValue(ok({ clusters: [{ cluster_id: 'c-1', cluster_name: 'prod' }] }) as never)
+    facetsMock.mockReturnValue(new Promise(() => {}) as never)
+    freshMock.mockResolvedValue(ok({ scanners: [] }) as never)
+    imagesMock.mockResolvedValue(ok({ inventory: { inventory_run_id: 'r1' }, images: [] }) as never)
+    const w = mountView()
+    await flushPromises()
+    const busy = w.findAll('[aria-busy="true"]')
+    expect(busy).toHaveLength(1) // the region announces once
+    const region = busy[0]!
+    expect(region.attributes('aria-label')).toBe('Loading clusters')
+    expect(region.findAll('.skel-att')).toHaveLength(1)
+    expect(region.findAll(':scope > .skel').map((s) => s.attributes('style'))).toEqual(['height: 87px;'])
+    const cards = region.findAll('.skel-card')
+    expect(cards).toHaveLength(2)
+    for (const c of cards) expect(c.findAll('.skel-box')).toHaveLength(2)
+    // the sizes of the real parts, so the page does not jump when the data arrives
+    const css = readFileSync(join(__dirname, '..', 'views/AllClustersView.vue'), 'utf8')
+    expect(css).toMatch(/\.skel-att \{[^}]*height: 201px;/)
+    expect(css).toMatch(/\.skel-card \{[^}]*height: 561px;/)
+    // a wide card puts its boxes side by side, as the real card does above 680px of content
+    expect(css).toMatch(/\.skel-cell \{\s+container-type: inline-size;/)
+    expect(css).toMatch(/@container \(min-width: 731px\) \{\s+\.skel-card \{\s+height: 346px;/)
+    const cardCss = readFileSync(join(__dirname, '..', 'components/dashboards/FleetCards.vue'), 'utf8')
+    expect(cardCss).toMatch(/@container \(max-width: 680px\)/)
+    expect(w.find('.fc-card').exists()).toBe(false)
+  })
+
+  it('no clusters → the cold-start copy, no cards', async () => {
     listMock.mockResolvedValue(ok({ clusters: [] }) as never)
     const w = mountView()
     await flushPromises()
     expect(w.find('.first-run').exists()).toBe(true)
-    expect(w.find('table').exists()).toBe(false)
+    expect(w.find('.fc-card').exists()).toBe(false)
   })
 
   /** two clusters with c-1 selected, mounted beside the shell's URL stamp, like the app */
@@ -164,25 +198,26 @@ describe('AllClustersView (M9c slice 2)', () => {
     return { w, shellRouter }
   }
 
-  // issue 666: the row click selects the cluster and opens Overview in one handler; with the
-  // shell's URL stamp mounted beside the view, the stamp must not cancel that navigation
+  // issue 666: the click selects the cluster and opens Overview in one handler; with the
+  // shell's URL stamp mounted beside the view, the stamp must not cancel that navigation. The
+  // name link covers its card (issue 1347), so a click on the card is a click on that link.
   it('one click on a cluster that is not selected opens its Overview, with that cluster', async () => {
     const { w, shellRouter } = await mountFleetInShell()
 
-    const beta = w.findAll('tbody tr').find((r) => r.text().includes('beta'))
+    const beta = w.findAll('.fc-card').find((r) => r.text().includes('beta'))
     expect(beta).toBeDefined()
-    await beta!.trigger('click')
+    await beta!.get('a.fc-title').trigger('click')
     await flushPromises()
 
     expect(shellRouter.currentRoute.value.path).toBe('/overview')
     expect(shellRouter.currentRoute.value.query.cluster).toBe('c-2')
   })
-  // issue 674: the name is a real link, so the keyboard reaches the row. Enter on it is a
-  // click on the link, and it must open exactly as the row does: select first, then navigate
+  // issue 674: the name is a real link, so the keyboard reaches the card. Enter on it is a
+  // click on the link: select first, then navigate
   it('the cluster name is a link: activating it opens that cluster, and it carries a new-tab address', async () => {
     const { w, shellRouter } = await mountFleetInShell()
 
-    const link = w.findAll('tbody tr a').find((a) => a.text().includes('beta'))
+    const link = w.findAll('.fc-card a.fc-title').find((a) => a.text().includes('beta'))
     expect(link).toBeDefined()
     expect(link!.attributes('href')).toBe('/overview?cluster=c-2')
     await link!.trigger('click')

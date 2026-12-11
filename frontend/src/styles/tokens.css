@@ -106,6 +106,7 @@
   --text-mono-cell: 12.5px;
   --text-brand-word: 21px; /* the sidebar/login "javv" word, weight bold, -.03em */
   --text-glyph: 15px; /* the letter of the cluster glyph, weight 700 (issue 1347) */
+  --text-card-kpi: 30px; /* the large numbers of a cluster card, weight 500 (issue 1347) */
   --text-nav-item: 13.5px; /* sidebar nav items */
   --text-sweep-strong: 11.5px; /* sidebar footer sweep headline */
   --text-control: 12px; /* facet rows, filter pills, add-filter, value search */
@@ -266,6 +267,9 @@
   --health-degraded-fg: #7a5a12;
   --health-degraded-bg: #fbf0d9;
   --health-degraded-dot: #9d6400;
+  /* Needs attention with an item (issue 1347, level 2 Edge): the dot at 25% and 45% over --line */
+  --attention-head-line: #cec2ac;
+  --attention-edge: #c1a97e;
   --health-none-dot: #c4ccd2;
   --health-down-fg: #b5231a;
   --health-down-bg: #fbe7e4;
@@ -295,6 +299,11 @@
   --scanner-grype-fg: #5a4f9e;
   --scanner-grype-bg: #efedf5;
   --scanner-grype-line: #cecae2;
+  /* a scanner box of a cluster card (issue 1347): the dashed line is --soft at 45%, and a press
+     takes the line of its scanner at 45% over its tint */
+  --scanner-box-line: rgba(93, 106, 116, 0.45);
+  --scanner-trivy-press: #d3e3e1;
+  --scanner-grype-press: #e0ddec;
 
   /* settings scope markers (M9e, prototype .scope-dot/.scope-badge) — darkened from the
      prototype hexes so the white badge label computes AA (§8: tokens supersede palette) */
@@ -362,6 +371,9 @@
   /* the open of the genie motion t-pour of the four popovers, a ruled exception to the two
      durations above (operator 2026-11-17, issue 1240, decision 5) */
   --dur-pour: 380ms;
+  /* the count of a number on a numbers strip (UiCountTo), with a soft start; it runs in script,
+     not in a transition (operator 2026-12-10, issue 1347) */
+  --dur-count: 700ms;
 
   /* -- layout ------------------------------------------------------------ */
   --sidebar-w: 226px;

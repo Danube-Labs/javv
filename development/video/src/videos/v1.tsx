@@ -141,8 +141,8 @@ export const v1: Video = {
     ],
   },
   beats: [
-    { shot: 'clusters', step: 2, caption: 'All clusters shows each cluster that sends results to JAVV.', spot: 'table', wide: true },
-    { shot: 'clusters', step: 2, caption: 'Select a cluster to open it.', spot: 'cluster', wide: true, click: { box: 'cluster', to: 'overview', page: true } },
+    { shot: 'clusters', step: 2, caption: 'All clusters shows each cluster that sends results to JAVV.', spot: 'cards', wide: true },
+    { shot: 'clusters', step: 2, caption: 'Select a cluster to open it.', spot: 'cluster', wide: true, click: { box: 'name', to: 'overview', page: true } },
     { shot: 'overview', step: 2, caption: 'Open Findings from the side menu.', spot: 'findingsLink', click: { box: 'findingsLink', to: 'findings', page: true } },
     { shot: 'findings', step: 3, caption: 'Each row is one finding: one vulnerability, in one package, in one image, from one scanner.', spot: 'row', wide: true },
     { shot: 'findings', step: 3, caption: 'Filter the findings by scanner here.', spot: 'scannerFacet' },

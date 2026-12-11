@@ -12,6 +12,7 @@ import { useRouter } from 'vue-router'
 import type { ViewPreset } from '@/api/generated'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
+import UiCountTo from '@/components/ui/UiCountTo.vue'
 import { useFindingsFacets, type Facets, type FacetsQuery } from '@/composables/useFindingsFacets'
 import { panelFindingsQuery, panelQuery } from '@/dashboards/panelFilters'
 import { CHART_SEV, type Severity } from '@/styles/tokens'
@@ -80,11 +81,11 @@ function goFindings(query: Record<string, string>) {
       @click="goFindings({ severity: s })"
     >
       <span class="stat-label"><i class="stat-dot" :style="{ background: CHART_SEV[s] }" />{{ s }}<AppIcon class="cell-go" name="chevron" :size="11" /></span>
-      <span class="stat-num">{{ fmt(sevCount(s)) }}</span>
+      <span class="stat-num"><UiCountTo :value="sevCount(s)" /></span>
     </button>
     <button class="stat-cell" title="Open the findings with a fix" @click="goFindings({ attr: 'fixable' })">
       <span class="stat-label"><i class="stat-dot" style="background: var(--teal)" />fix available<AppIcon class="cell-go" name="chevron" :size="11" /></span>
-      <span class="stat-num">{{ fixPct }}%</span>
+      <span class="stat-num"><UiCountTo :value="fixPct" suffix="%" /></span>
       <span class="stat-sub">{{ fmt(fixableCount) }} findings have a fix now</span>
     </button>
   </div>
@@ -93,15 +94,15 @@ function goFindings(query: Record<string, string>) {
   <div v-if="settled && !failed && hasData" class="stat-band signal-band">
     <button class="stat-cell" title="Open the known-exploited findings" @click="goFindings({ attr: 'kev' })">
       <span class="stat-label"><i class="stat-dot" style="background: var(--kev-bg)" />KEV · known-exploited<AppIcon class="cell-go" name="chevron" :size="11" /></span>
-      <span class="stat-num" :class="{ 'stat-num--alarm': kevCount > 0 }">{{ fmt(kevCount) }}</span>
+      <span class="stat-num" :class="{ 'stat-num--alarm': kevCount > 0 }"><UiCountTo :value="kevCount" /></span>
     </button>
     <button class="stat-cell" title="Open the findings where the scanners do not agree" @click="goFindings({ attr: 'disagree' })">
       <span class="stat-label"><i class="stat-dot" style="background: var(--sev-medium-solid)" />scanners disagree<AppIcon class="cell-go" name="chevron" :size="11" /></span>
-      <span class="stat-num">{{ fmt(disagreeCount) }}</span>
+      <span class="stat-num"><UiCountTo :value="disagreeCount" /></span>
     </button>
     <button class="stat-cell" title="Open the findings that are not triaged" @click="goFindings({ state: 'open' })">
       <span class="stat-label"><i class="stat-dot" style="background: var(--state-resolved-fg)" />triage progress<AppIcon class="cell-go" name="chevron" :size="11" /></span>
-      <span class="stat-num"><span v-if="triage.total === 0" class="muted-dash">-</span><template v-else>{{ `${Math.round(triage.pct(triage.handled + triage.ack))}%` }}</template></span>
+      <span class="stat-num"><span v-if="triage.total === 0" class="muted-dash">-</span><UiCountTo v-else :value="Math.round(triage.pct(triage.handled + triage.ack))" suffix="%" /></span>
       <span class="progress-bar" aria-hidden="true">
         <i class="seg-open" :style="{ width: `${triage.pct(triage.open)}%` }" />
         <i class="seg-ack" :style="{ width: `${triage.pct(triage.ack)}%` }" />

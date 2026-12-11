@@ -30,6 +30,7 @@ import { dayLabel, fmt } from '@/lib/format'
 import type { ImageRow } from '@/stores/images'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import UiCountTo from '@/components/ui/UiCountTo.vue'
 import UiSegControl from '@/components/ui/UiSegControl.vue'
 import { useApi } from '@/composables/useApi'
 import { readFailureCopy } from '@/findings/failureCopy'
@@ -306,11 +307,11 @@ const plural = (n: number, one: string) => `${fmt(n)} ${one}${n === 1 ? '' : 's'
       <div class="stat-band sev-band">
         <div v-for="s in CARD_SEVERITIES" :key="s" class="stat-cell">
           <span class="stat-label"><i class="stat-dot" :style="{ background: CHART_SEV[s] }" />{{ s }}</span>
-          <span class="stat-num">{{ fmt(sevCount(s)) }}</span>
+          <span class="stat-num"><UiCountTo :value="sevCount(s)" /></span>
         </div>
         <div class="stat-cell">
           <span class="stat-label"><i class="stat-dot" style="background: var(--slate)" />findings · {{ scanner }}</span>
-          <span class="stat-num">{{ fmt(presentTotal) }}</span>
+          <span class="stat-num"><UiCountTo :value="presentTotal" /></span>
         </div>
       </div>
 

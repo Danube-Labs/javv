@@ -12,7 +12,7 @@
 import { onBeforeUpdate, onUnmounted, onUpdated, type Ref } from 'vue'
 
 /** A motion token from tokens.css, with the same value as a fallback when no style sheet loaded. */
-function motionToken(name: string, fallback: string): string {
+export function motionToken(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
 }
 
