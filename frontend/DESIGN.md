@@ -39,7 +39,10 @@ table head     var(--table-head-bg) + var(--table-head-fg) + dividers var(--tabl
 section accent var(--sect-monitor|inventory|audit|insights|configure|help)  (decorative only;
                --sect-help aliases --side-label: neutral by ruling 2026-09-29, issue 341)
 ```
-`--soft` is the CONTRAST FLOOR for text — AA (≥4.5:1) on every light surface. `--muted` is
+`--soft` is the CONTRAST FLOOR for text — AA (≥4.5:1) on every light surface. It passes on the
+press fill `--control-active-bg` too (4.60:1), because the quiet text of a pressed control sits on
+that fill. The operator chose this value on A/B pictures (2026-12-11, issue 1353, option C). The
+old value `#5d6a74` was 4.39:1 there. `--muted` is
 decorative/disabled only (dashes, gauge fills, placeholder glyphs): it fails AA and must never
 color words or numbers.
 
@@ -141,7 +144,7 @@ state dot      6px before the cluster name (system/clusterDot.ts): ok var(--heal
 cluster card     .card, edge transparent at rest, var(--control-hover-line) on hover, white fill always,
                  press translateY(1px), focus ring on the card only
 count link       hover var(--coral-text) + underline, press top: 1px
-scanner box      1px dashed var(--scanner-box-line), hover var(--scanner-<name>-bg) + -line,
+scanner box      1px dashed var(--scanner-box-line) (--soft at 45%), hover var(--scanner-<name>-bg) + -line,
                  press var(--scanner-<name>-press)
 large numbers    var(--text-card-kpi) 500, red var(--sev-critical-fg) only for a critical or KEV count above 0
 letter tags      SevLetter (components/chips): var(--sev-<level>-fg/-bg/-line), 16px

@@ -37,7 +37,8 @@ How JAVV keeps **one** visual system instead of a thousand ad-hoc fonts, sizes, 
 - Every piece of **text** meets WCAG AA (≥4.5:1) on its surface: `--soft` is the darkest-allowed
   "quiet" text (AA on all light surfaces); `--muted` is **decorative/disabled only** (dashes, gauge
   fills) and must never color words or numbers. Dark-chrome text uses the AA-checked `--side-*`
-  ramp. Teal as text = `--teal-text`, never `--teal`.
+  ramp. Teal as text = `--teal-text`, never `--teal`. `--soft` also passes on the press fill
+  `--control-active-bg` (issue 1353).
 - Ruled exceptions (brand contract, documented in `frontend/DESIGN.md` §9): white-on-coral
   action/selected chips and the dense mono micro-scale.
 
