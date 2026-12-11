@@ -268,6 +268,21 @@ describe('a change of the scanner switch', () => {
     expect(w.get('.fc-sc-trivy .fc-num .count-to').element).toBe(critical)
   })
 
+  it('the foot of the card takes the new choice with the boxes, after the fade out', async () => {
+    const w = mountCards([row()], 'all')
+    const footQueries = () => w.findAll('.fc-foot a').map((a) => query(a.attributes('href')))
+    expect(footQueries()).toEqual([{ cluster: 'c-1', state: 'open' }, { cluster: 'c-1', attr: 'disagree' }])
+    await w.setProps({ scanner: 'trivy' })
+    // during the fade out, the foot still belongs to the boxes that it sits under
+    expect(footQueries()).toEqual([{ cluster: 'c-1', state: 'open' }, { cluster: 'c-1', attr: 'disagree' }])
+    ends.forEach((e) => e())
+    await flushPromises()
+    expect(footQueries()).toEqual([
+      { cluster: 'c-1', state: 'open', scanner: 'trivy' },
+      { cluster: 'c-1', attr: 'disagree', scanner: 'trivy' },
+    ])
+  })
+
   it('reduced motion shows the new boxes at once', async () => {
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,

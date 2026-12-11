@@ -171,7 +171,7 @@ function go(e: MouseEvent, it: Item) {
         </span>
       </span>
     </header>
-    <TransitionGroup v-if="items.length" tag="ul" name="att-collapse" class="att-list">
+    <TransitionGroup tag="ul" name="att-collapse" class="att-list">
       <li v-for="it in items" :key="it.key">
         <div class="att-clip">
           <a class="att-row" :href="href(it)" @click="go($event, it)">
@@ -181,8 +181,11 @@ function go(e: MouseEvent, it: Item) {
           </a>
         </div>
       </li>
+      <!-- the calm text is a row of the list too: it opens while the last rows close (issue 1365) -->
+      <li v-if="items.length === 0" key="none">
+        <div class="att-clip"><p class="att-none">No cluster needs attention now.</p></div>
+      </li>
     </TransitionGroup>
-    <p v-else class="att-none">No cluster needs attention now.</p>
   </section>
 </template>
 

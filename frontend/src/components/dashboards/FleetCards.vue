@@ -66,13 +66,14 @@ const shownLens = useFadeThrough(
 const scanners = computed<readonly Scanner[]>(() => (shownLens.value === 'all' ? SCANNERS : [shownLens.value]))
 /** the scanner of the switch in a link, so the link opens the findings that its number counts */
 const lensQuery = computed((): Record<string, string> => {
-  if (props.scanner === 'all') return {}
-  return { scanner: props.scanner }
+  if (shownLens.value === 'all') return {}
+  return { scanner: shownLens.value }
 })
 
 /** one scanner's count of a facet bucket, never a sum of the two */
 const per = (row: ClusterRow, facet: string, key: string, sc: Scanner) => facetCount(row.facets, facet, key, sc)
-const lens = (row: ClusterRow, facet: string, key: string) => facetCount(row.facets, facet, key, props.scanner)
+/** the foot of a card takes the new choice with its boxes, after the fade out (issue 1365) */
+const lens = (row: ClusterRow, facet: string, key: string) => facetCount(row.facets, facet, key, shownLens.value)
 const total = (row: ClusterRow, sc: Scanner) => per(row, 'present', 'true', sc)
 const mixFor = (row: ClusterRow, sc: Scanner) =>
   Object.fromEntries(MIX.map((s) => [s, per(row, 'severity', s, sc)])) as Partial<Record<Severity, number>>

@@ -482,8 +482,9 @@ must agree with the cards to the row.
 the scanner switch can add or remove a row: Trivy can have no KEV finding where Grype has 53. The row
 then opens or closes its height (`grid-template-rows` from `0fr` to `1fr`) and its opacity, in
 `--dur-panel` on `--ease-out`. The page under the card follows it. Before, the page jumped 49px in one
-frame. A row that stays changes its text at once. Reduced motion shows the change at once. It is a
-ruled layout motion (§9).
+frame. When the last row goes, the calm text opens as a row in its place, in the same motion. A row
+that stays changes its text at once. Reduced motion shows the change at once. It is a ruled layout
+motion (§9).
 
 **The count (operator ruling 2026-12-10, issue 1347).** A number of a numbers strip counts to its new
 value in `--dur-count` with a soft start (`UiCountTo`). It does this on All clusters, Overview, the
@@ -495,7 +496,8 @@ showed -62 for one frame).
 **A change of the scanner switch (operator rulings 2026-12-11 on the picker page, issue 1365).** The
 scanner boxes of each card fade through: they fade out in `--dur-quick`, follow the switch, and fade
 in and grow from 96% in `--dur-panel`, on `--ease-out` (`composables/useFadeThrough.ts`). Only opacity
-and transform move. A box that stays is not made again, so it keeps its numbers. A new box counts up
+and transform move. The foot of the card takes the new choice with the boxes, after the fade out. A
+box that stays is not made again, so it keeps its numbers. A new box counts up
 from 0, as a count does when it first shows (ruling Q1 B). Reduced motion shows the new boxes at
 once. A view transition of the page was very laggy, so it is out.
 

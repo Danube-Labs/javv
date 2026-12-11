@@ -258,6 +258,7 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-12-11 | On All clusters, a row of Needs attention that comes or goes on a change of the scanner switch opens or closes its height in `--dur-panel`. The page under the card follows it. It is a ruled layout motion (DESIGN.md §9). A view transition of the page was very laggy, and the other options (a fixed height, a quiet line, a slide) are out. | 1365 |
 | 2026-12-11 | On a change of the scanner switch, the scanner boxes of each cluster card fade through: out in `--dur-quick`, then in with a growth from 96% in `--dur-panel`. The numbers stay as today: a box that stays keeps its numbers, and a new box counts up from 0 (Q1 B). A fade of each box and a box with the other scanner dimmed are out. | 1365 |
 | 2026-12-11 | The negative number of a count for one frame (a bug of issue 1347) is fixed in issue 1365 (Q2 A). | 1365 |
+| 2026-12-11 | Two known gaps of the first build close: the calm text of Needs attention opens as a row while the last rows close, and the foot of a cluster card changes with its boxes after the fade out. The height of a card still changes in one frame between the fade out and the fade in, because a smooth change needs another exception of DESIGN.md section 9. | 1365 |
 
 ## AI vulnerability research (alpha)
 

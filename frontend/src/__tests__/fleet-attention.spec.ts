@@ -141,8 +141,10 @@ describe('Needs attention', () => {
   it('with no item, the card is white and calm', () => {
     const w = mountList([row('alpha')])
     expect(w.get('.att').classes()).toContain('calm')
-    expect(w.find('.att-list').exists()).toBe(false)
-    expect(w.get('.att-none').text()).toBe('No cluster needs attention now.')
+    // the calm text is the one row of the list, so it can open while the last rows close
+    expect(w.findAll('.att-list > li')).toHaveLength(1)
+    expect(w.find('a.att-row').exists()).toBe(false)
+    expect(w.get('.att-list > li .att-none').text()).toBe('No cluster needs attention now.')
     expect(w.get('.att-num').text()).toBe('0')
   })
 
@@ -203,6 +205,16 @@ describe('the row collapse on a change of the switch', () => {
     expect(rowOf(w, 'known-exploited')!.classes()).toContain('att-collapse-enter-active')
     // a row that stays only changes its text
     expect(rowOf(w, 'most critical findings')!.classes()).not.toContain('att-collapse-enter-active')
+  })
+
+  it('when the last rows close, the calm text opens in their place in the same motion', async () => {
+    // trivy has no KEV and no critical finding, and no cluster is stale: Trivy has no item
+    useAllClustersStore().rows = [row('alpha', { facets: { kev: [b('true', 0, 53)], severity: [b('critical', 0, 735)] } })]
+    const w = mount(FleetAttention, { props: { scanner: 'all', thresholdS: 3 * DAY }, global: { plugins: [router], ...unstubbed } })
+    expect(w.find('.att-none').exists()).toBe(false)
+    await w.setProps({ scanner: 'trivy' })
+    expect(rowOf(w, 'known-exploited')!.classes()).toContain('att-collapse-leave-active')
+    expect(rowOf(w, 'No cluster needs attention now.')!.classes()).toContain('att-collapse-enter-active')
   })
 
   it('the row opens and closes its height and its opacity, in --dur-panel on --ease-out', () => {
