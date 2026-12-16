@@ -1,13 +1,14 @@
 # Active context
 
-As of: 2026-12-11
+As of: 2026-12-16
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
 
 ## Where the project is
 
-- The last release is 0.10.0 (2026-12-11). The operator ruled it a minor release, not 0.9.16. It
+- The last release is 0.10.1 (2026-12-16), a security patch. It built all images again, with a
+  newer base image, newer libraries and Trivy 0.77.0. The release before it is 0.10.0 (2026-12-11). The operator ruled it a minor release, not 0.9.16. It
   holds the work of issues 1318 and 1347 below.
 - Issue 1318 closed on 2026-12-09. The reads at a past time now read the present rows of the
   latest scans, not the whole scan history. PRs 1324, 1336, 1342, 1348 and 1351 hold its work.
@@ -32,6 +33,9 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 
 ## Next
 
+- Issue 1371: the Findings screen at a past time takes 30 to 43 s on a cluster with about
+  260,000 rows. Comment 7731290470 has the plan of five slices for the next patch release, after an
+  adversarial review. Each slice starts on the word of the operator.
 - Issue 1362: OpenSearch pages and counts the present rows at a past time. It changes ruling
   Q14 B of issue 1318, so it waits for a ruling of the operator.
 - Issue 1344: the history indices made before mapping v20 do not index `kev`.
@@ -50,6 +54,8 @@ Each step starts on the word of the operator.
 
 Small items that no issue tracks.
 
+- PR 1374 (the Renovate bump of Trivy 0.77.0) closed one second after PR 1383 merged. The event
+  names the account of the operator. PR 1383 has no closing keyword. The cause is not known.
 - The past-time words of the panel Top components (after issue 1176).
 - `deploy/compose/.env.example` has the comment "OpenSearch's admin password:" two times (after issue 1155).
 - The intro caption of video 1 keeps "It never merges them" (issue 1143). The operator changed only the label.

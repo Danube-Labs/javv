@@ -19,7 +19,8 @@ Nomad cluster and a Docker Compose host (0.9.9, #1155), the files where a scanne
 findings strip and exact short ranges (0.9.14, #1291 to #1294 and #1313). 0.9.15 added the Image
 and Tag groups of the filter list, and the step times of the past-time reads (#1317 and #1318).
 0.10.0 added a pass over the whole UI (#1347 and #1365) and faster reads at a past time (#1318).
-The newest release is **0.10.0** (2026-12-11), and `development/memory-bank/timeline.md` has each release. **Now:** the 1.0.0 hardening
+0.10.1 is a security patch that built all images again, with Trivy 0.77.0.
+The newest release is **0.10.1** (2026-12-16), and `development/memory-bank/timeline.md` has each release. **Now:** the 1.0.0 hardening
 milestone. #555 has the roadmap and its burn order, and the open work is in
 `development/memory-bank/active-context.md`.
 
