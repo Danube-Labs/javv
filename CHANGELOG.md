@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.10.1](https://github.com/Danube-Labs/javv/compare/v0.10.0...v0.10.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** update dependency fastapi to &gt;=0.168,&lt;0.169 ([#1378](https://github.com/Danube-Labs/javv/issues/1378)) ([edc70b8](https://github.com/Danube-Labs/javv/commit/edc70b8a463fff6a43cd20327a892fc7d7d5fd03))
+* **deps:** update dependency gridstack to v14.1.1 ([#1379](https://github.com/Danube-Labs/javv/issues/1379)) ([e4b9db8](https://github.com/Danube-Labs/javv/commit/e4b9db824c326107d56da7609b9b05d73e65f110))
+* **deps:** update dependency zensical to v0.1.6 ([#1380](https://github.com/Danube-Labs/javv/issues/1380)) ([156472a](https://github.com/Danube-Labs/javv/commit/156472ad9cac9cf925e4f73f5e1b849473a0373b))
+
 ## [0.10.0](https://github.com/Danube-Labs/javv/compare/v0.9.15...v0.10.0) (2026-12-11)
 
 
