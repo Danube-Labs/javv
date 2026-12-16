@@ -13,7 +13,7 @@ variable "cluster_id" {
 
 variable "image" {
   type    = string
-  default = "ghcr.io/danube-labs/javv-scanner-trivy:0.76.2"
+  default = "ghcr.io/danube-labs/javv-scanner-trivy:0.77.0"
 }
 
 job "javv-scan-trivy" {

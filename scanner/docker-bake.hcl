@@ -8,7 +8,7 @@ variable "REGISTRY" {
   default = "ghcr.io/danube-labs"
 }
 variable "TRIVY_VERSIONS" {
-  default = "0.76.2,0.77.0,0.70.0"
+  default = "0.77.0,0.70.0"
 }
 variable "GRYPE_VERSIONS" {
   default = "0.122.1,0.114.0"
