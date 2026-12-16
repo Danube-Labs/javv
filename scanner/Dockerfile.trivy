@@ -8,7 +8,7 @@ ARG TRIVY_VERSION=0.76.2
 FROM aquasec/trivy:${TRIVY_VERSION} AS trivy
 
 # tag + digest: the digest makes the build reproducible; Renovate updates both
-FROM python:3.14-alpine@sha256:612257d84643cd0004760235eac1b33ca0b4b7d45910a9644033020e9a316487
+FROM python:3.14-alpine@sha256:967de268fc98cf3c97f0d03fb250063a5edb539ccf259b7d651464dba0288a3c
 # the digest pins the start; the upgrade adds the OS security fixes released after it (issue 1172)
 RUN apk upgrade --no-cache
 # the apps run from their venv, so the base image's pip only brings findings (issue 1263); `rm`,
