@@ -217,7 +217,7 @@ the Dockerfiles and the dev compose file equal to it. To change the support, cha
 <!-- --8<-- [start:supported-versions] -->
 | Component | Current | Also supported |
 |---|---|---|
-| Trivy | 0.76.2 | 0.70.0 |
+| Trivy | 0.76.2 | 0.77.0, 0.70.0 |
 | Grype | 0.122.1 | 0.114.0 |
 | OpenSearch | 3.10.1 | n/a |
 <!-- --8<-- [end:supported-versions] -->
