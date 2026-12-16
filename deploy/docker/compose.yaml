@@ -22,7 +22,7 @@ x-javv: &javv
 services:
   trivy:
     <<: *scan
-    image: ghcr.io/danube-labs/javv-scanner-trivy:0.76.2
+    image: ghcr.io/danube-labs/javv-scanner-trivy:0.77.0
     environment:
       <<: *javv
       JAVV_SCANNER: trivy
