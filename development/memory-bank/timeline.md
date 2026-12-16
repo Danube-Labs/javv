@@ -238,6 +238,12 @@ On 2026-10-10 each open issue went into the 1.0.0 milestone (issue 555, phase 3)
   - OpenSearch 3.10.1, and a rollback keeps the newer OpenSearch (PR 1339). Grype 0.122.1 is the
     current scanner version (PRs 1338 and 1340).
   - These changes shipped in 0.10.0 (2026-12-11).
+- **0.10.1, a security patch** (2026-12-16): from 2026-12-12 to about 2026-12-15, GitHub hid the
+  organization. Its images, charts and docs site were not public, and no workflow or Renovate run
+  happened. A copy of 0.10.0 went to Docker Hub for one deployment. After the flag ended, the
+  Renovate updates merged (PRs 1372 to 1381). Trivy 0.77.0 became the current scanner version in two
+  steps (PRs 1383 and 1384), after Renovate stopped its own PR 1374. The release built all images
+  again.
 
 ## 6. Releases
 
@@ -245,6 +251,7 @@ Each release in `CHANGELOG.md`, with what it brought. `CHANGELOG.md` has the ful
 
 | Release | Date | What it brought |
 |---|---|---|
+| 0.10.1 | 2026-12-16 | A security patch: all images built again. The images have a newer `python:3.14-alpine` base image and newer Python and JavaScript libraries (FastAPI 0.168, gridstack 14.1.1, Vue Router 5.7.1). Trivy 0.77.0 is the current scanner version. The database schema stays the same. |
 | 0.10.0 | 2026-12-11 | Issue 1347 changed the whole UI: layered shadows, slate lines and the slate top bar. All clusters has cluster cards and Needs attention, and the numbers strips count to a new value. A change of the scanner switch on All clusters moves the page with motion (issue 1365). A read of present rows at a past time reads the latest scans, not the whole history (issue 1318). Reads with the same inputs share one rebuild (issue 1341). OpenSearch 3.10.1. The database schema stays 23 |
 | 0.9.15 | 2026-11-26 | Findings has an Image group and a Tag group in its filter list, and a Tag column (issue 1317). The Tag and Assignee lists leave out the empty value. Each read at a past time logs the time of each of its steps (issue 1318). The database schema stays 23 |
 | 0.9.14 | 2026-11-25 | Findings takes a Tag filter and a No tag flag, and an image name with a tag and a digest keeps its tag (issue 1294). A New findings strip sits under Scan ingest (issue 1292). Scan ingest follows the scan filters of its screen (issue 1293). A range of 2 days or less that ends now starts at its exact time (issues 1291 and 1313). The database schema stays 23 |
