@@ -87,12 +87,14 @@ A read at a past time that reads the scan history of the findings writes two lin
 - `past-time read started` comes when the read starts its work. It gives `read`, `cluster_id` and `as_of`. Thus a read that does not end still shows in the log.
 - `past-time read` comes when the read ends. It gives `read`, `cluster_id`, `as_of`, `rows`, `pairs`, `total_ms` and the fields of the table below.
 
-Each field that ends in `_ms` is the time of one step, in milliseconds. A step that did not run has no field.
+Each field that ends in `_ms` is the time of one step, in milliseconds, except `total_ms`, `wait_ms` and `loop_block_max_ms`. A step that did not run has no field.
 
 | Field | What it gives |
 |---|---|
 | `runs_ms` | The step of the scan records |
-| `history_ms` | The step of the scan history. A read of present rows reads only the rows of the latest scan of each image. |
+| `path` | `present_rows` when the read used the rows of the latest scan of each image. `full_rebuild` when the read rebuilt the scan history. |
+| `rows_ms` | Only for a read of present rows: the step of the rows of the latest scan of each image |
+| `history_ms` | Only for a read that rebuilds the scan history: the step of the scan history |
 | `replay_ms` | The step of the triage changes |
 | `first_seen_ms` | Only for a read of present rows: the step of the first time that each finding was in its image. The SLA deadlines use it too. |
 | `decisions_ms` | The step of the decisions |
@@ -100,6 +102,7 @@ Each field that ends in `_ms` is the time of one step, in milliseconds. A step t
 | `sla_ms` | The step of the SLA deadlines |
 | `filter_ms` | The step of the filters, the counts and the page |
 | `paths_ms` | The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read of present rows asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time. |
+| `loop_block_max_ms` | The longest time that the backend gave no answer to other requests during the read, in milliseconds. `/healthz` and `/readyz` wait too. Other work of the backend at that time can cause it. The value can be up to 50 ms less than the real time. |
 | `shared` | `true` when the read used the rows of another read with the same inputs |
 | `wait_ms` | Only for a read that read its own rows: the time that the read waited for a free place (`JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`) |
 | `runs` | Only for a read that rebuilds the scan history: the number of scan records that the rebuild read, for all scanners and images. A long scan history gives a high number and a long step `runs_ms`. |

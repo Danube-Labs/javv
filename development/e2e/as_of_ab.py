@@ -303,6 +303,14 @@ def _key_values(raw: str) -> dict[str, Any]:
     return out
 
 
+def rows_step_ms(lines: list[dict[str, Any]]) -> float:
+    """The time of the step that reads the rows: `rows_ms` in a read of present rows, and
+    `history_ms` in a rebuild of the history. A side with the code of 0.10.1 or before has
+    `history_ms` in the two (issue 1371). The columns `history_ms_a` and `history_ms_b` hold this
+    time and keep their names, so `--resume` still reads the rows of an earlier run."""
+    return sum(x.get("rows_ms", x.get("history_ms", 0)) for x in lines)
+
+
 class Peak:
     """The largest VmRSS of a process while a case runs, read each 20 ms."""
 
@@ -695,7 +703,7 @@ def run_side(side: Side, case: Case, n: int) -> dict[str, Any]:
         "os_queries": q1 - q0,
         "os_query_ms": qms1 - qms0,
         "reader_ms": round(sum(x.get("total_ms", 0) for x in lines), 1),
-        "history_ms": round(sum(x.get("history_ms", 0) for x in lines), 1),
+        "history_ms": round(rows_step_ms(lines), 1),
     }
 
 

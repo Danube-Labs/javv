@@ -1671,8 +1671,9 @@ _REBUILD_STEPS = {
 }
 _HISTORY_STEPS = {"runs_ms", "history_ms", "filter_ms"}
 # the facets of present rows read the rows of the latest runs, and the first seen time of each
-# CVE in each image (issue 1318, slice 3)
-_PRESENT_STEPS = _REBUILD_STEPS | {"first_seen_ms"}
+# CVE in each image (issue 1318, slice 3). They do not read the history, so their step of the
+# rows has a name of its own (issue 1371)
+_PRESENT_STEPS = (_REBUILD_STEPS - {"history_ms"}) | {"rows_ms", "first_seen_ms"}
 # the reads of present rows that read the rows of the latest runs (issue 1318, slices 3 to 6)
 _PRESENT_READS = {
     "findings_page",
@@ -1692,6 +1693,8 @@ _LINE_FIELDS = {
     "pairs",
     "total_ms",
     "shared",
+    "path",
+    "loop_block_max_ms",
     "rss_start_mib",
     "rss_end_mib",
 }
@@ -1762,6 +1765,8 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         if rebuilt:
             assert line["runs"] == 2  # the two runs of the one scanner and image
         assert line["shared"] is False
+        assert line["path"] == ("present_rows" if read in _PRESENT_READS else "full_rebuild"), read
+        assert line["loop_block_max_ms"] >= 0
         assert line["wait_ms"] >= 0
         assert line["rss_start_mib"] > 0 and line["rss_end_mib"] > 0  # Linux: /proc exists
         assert line["event"] == "past-time read"
@@ -1879,6 +1884,7 @@ async def test_each_step_time_holds_the_work_of_its_step(
     names = _PRESENT_STEPS if present else _REBUILD_STEPS
     # issue 1349: only a rebuild of the history gives the count of the runs that it read
     assert set(line) == _LINE_FIELDS | {"wait_ms"} | names | (set() if present else {"runs"})
+    assert line["path"] == ("present_rows" if present else "full_rebuild")
     for step in names - {"filter_ms"}:
         assert line[step] >= floor, step
     assert line["filter_ms"] >= 2 * floor
@@ -1887,10 +1893,10 @@ async def test_each_step_time_holds_the_work_of_its_step(
 
 
 @requires_opensearch
-async def test_a_past_read_of_a_cluster_with_no_scan_has_no_history_step(
+async def test_a_past_read_of_a_cluster_with_no_scan_has_no_rows_step(
     real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Issue 1318: a cluster with no scan at T has no pair, so the history step does not run."""
+    """Issue 1318: a cluster with no scan at T has no pair, so the rows step does not run."""
     client, prefix = real_os
     capture = _capture(monkeypatch)
     cluster = f"c-empty-{datetime.now(UTC).timestamp():.0f}"
@@ -1907,9 +1913,8 @@ async def test_a_past_read_of_a_cluster_with_no_scan_has_no_history_step(
     )
     _, line = capture.entries
     # the page reads the present rows (slice 4): with no run, the first seen step does not run
-    assert set(line) == _LINE_FIELDS | {"wait_ms"} | (
-        _PRESENT_STEPS - {"history_ms", "first_seen_ms"}
-    )
+    assert set(line) == _LINE_FIELDS | {"wait_ms"} | (_PRESENT_STEPS - {"rows_ms", "first_seen_ms"})
+    assert line["path"] == "present_rows"
     assert (line["rows"], line["pairs"]) == (0, 0)
 
 
@@ -2084,9 +2089,121 @@ async def test_the_reads_of_one_screen_share_one_rebuild(
     }
     assert all(("wait_ms" in e) is (not e["shared"]) for e in ends)
     assert all((e["rows"], e["pairs"]) == (3, 1) for e in ends)
+    assert all(e["path"] == "present_rows" for e in ends)  # a read that shares them gives it too
     alone = [await read() for read in _screen(t)]
     assert rebuild.calls == 4
     assert together == alone
+
+
+# --- issue 1371: the longest stop of the event loop during a read ---
+
+_BLOCK_S = 0.3
+_BLOCK_FLOOR_MS = 250  # the loop is checked each 50 ms, so the value can miss up to 50 ms
+
+
+def _block(monkeypatch: pytest.MonkeyPatch, where: str) -> None:
+    """Stops the event loop one time in a read: in the shared work, or in the filter step, the
+    last work of the facets."""
+    import time
+
+    real_read, real_filters = AsOfTQuery._read_present, AsOfTQuery._apply_filters
+
+    async def _read(self: Any, *a: Any, **kw: Any) -> list[dict[str, Any]]:
+        time.sleep(_BLOCK_S)
+        return await real_read(self, *a, **kw)
+
+    def _filters(rows: list[dict[str, Any]], f: SearchFilters) -> list[dict[str, Any]]:
+        time.sleep(_BLOCK_S)
+        return real_filters(rows, f)
+
+    if where == "shared work":
+        monkeypatch.setattr(AsOfTQuery, "_read_present", _read)
+    else:
+        monkeypatch.setattr(AsOfTQuery, "_apply_filters", staticmethod(_filters))
+
+
+@pytest.mark.parametrize("where", ["shared work", "filter"])
+async def test_the_end_line_gives_the_longest_stop_of_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch, guard: Any, where: str
+) -> None:
+    """Issue 1371: work that keeps the event loop busy stops each other answer of the backend,
+    also `/healthz`. The end line gives the longest stop. The end line comes right after the
+    filter step, with no turn of the loop between the two, and the value still holds that stop."""
+    guard()
+    _SlowRebuild().install(monkeypatch)
+    _block(monkeypatch, where)
+    capture = _capture(monkeypatch)
+    await _screen(datetime(2026, 1, 1, tzinfo=UTC))[1]()
+    assert capture.entries[-1]["loop_block_max_ms"] >= _BLOCK_FLOOR_MS
+
+
+async def test_a_slow_read_that_leaves_the_loop_free_gives_no_stop(
+    monkeypatch: pytest.MonkeyPatch, guard: Any
+) -> None:
+    """Issue 1371: a read that waits for the store takes time, but the loop can answer. The
+    value is the stop of the loop, not the time of the read."""
+    guard()
+    _SlowRebuild(delay=_BLOCK_S).install(monkeypatch)
+    capture = _capture(monkeypatch)
+    await _screen(datetime(2026, 1, 1, tzinfo=UTC))[1]()
+    line = capture.entries[-1]
+    assert line["total_ms"] >= _BLOCK_FLOOR_MS
+    assert line["loop_block_max_ms"] < line["total_ms"] / 2
+
+
+async def test_each_read_gives_its_own_stop_of_the_loop(
+    monkeypatch: pytest.MonkeyPatch, guard: Any
+) -> None:
+    """Issue 1371: a read that shares the rows of another read gives the stops during its own
+    time. Here it starts after the stop."""
+    guard()
+    _SlowRebuild(delay=0.2).install(monkeypatch)
+    _block(monkeypatch, "shared work")
+    capture = _capture(monkeypatch)
+    _, facets, new_findings = _screen(datetime(2026, 1, 1, tzinfo=UTC))
+    first = asyncio.create_task(facets())
+    await asyncio.sleep(0.05)  # the work of the first read stops the loop inside this wait
+    await asyncio.gather(first, new_findings())
+    ends = {e["read"]: e for e in capture.entries if e["event"] == "past-time read"}
+    assert ends["trends_new_findings"]["shared"] is True
+    assert ends["findings_facets"]["loop_block_max_ms"] >= _BLOCK_FLOOR_MS
+    assert ends["trends_new_findings"]["loop_block_max_ms"] < _BLOCK_FLOOR_MS / 2
+
+
+@pytest.mark.parametrize("end", ["success", "error", "client gone"])
+async def test_the_check_of_the_loop_stops_with_its_read(
+    monkeypatch: pytest.MonkeyPatch, guard: Any, end: str
+) -> None:
+    """Issue 1371: the check of the loop ends with its read, also when the read fails or its
+    client goes away. A check that goes on would stay for the life of the backend. A read that
+    does not end with an answer writes no end line, as before."""
+    import time
+
+    import backend.query.as_of_t as as_of_t
+
+    guard()
+    _SlowRebuild(error=RuntimeError("store") if end == "error" else None).install(monkeypatch)
+    capture = _capture(monkeypatch)
+    made: list[Any] = []
+
+    class _Seen(as_of_t._Steps):
+        def __init__(self, *a: Any) -> None:
+            super().__init__(*a)
+            made.append(self)
+
+    monkeypatch.setattr(as_of_t, "_Steps", _Seen)
+    read = asyncio.create_task(_screen(datetime(2026, 1, 1, tzinfo=UTC))[1]())
+    await asyncio.sleep(0.01)
+    if end == "client gone":
+        read.cancel()
+    await asyncio.gather(read, return_exceptions=True)
+    (steps,) = made
+    before = steps.loop_block_max_ms
+    time.sleep(_BLOCK_S)
+    await asyncio.sleep(0.12)  # two turns of a check that still runs
+    assert steps.loop_block_max_ms == before
+    ends = [e for e in capture.entries if e["event"] == "past-time read"]
+    assert len(ends) == (1 if end == "success" else 0)
 
 
 async def test_reads_at_two_times_make_two_rebuilds(
