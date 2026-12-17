@@ -53,7 +53,7 @@ class _Side:
         return 0.0
 
 
-def test_a_case_of_present_rows_puts_the_step_of_the_rows_in_the_csv(
+def test_a_case_of_present_rows_gives_the_step_of_the_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(ab, "search_stats", lambda _store: (0, 0))
