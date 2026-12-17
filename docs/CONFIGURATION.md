@@ -102,7 +102,7 @@ Each field that ends in `_ms` is the time of one step, in milliseconds, except `
 | `sla_ms` | The step of the SLA deadlines |
 | `filter_ms` | The step of the filters, the counts and the page |
 | `paths_ms` | The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read of present rows asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time. |
-| `loop_block_max_ms` | The longest time that the backend gave no answer to other requests during the read, in milliseconds. `/healthz` and `/readyz` wait too. Other work of the backend at that time can cause it. The value can be up to 50 ms less than the real time. |
+| `loop_block_max_ms` | The longest stop of the event loop during the read, in milliseconds. During a stop, the backend answers no request, also not `/healthz` and `/readyz`. One request can wait for several stops, so its wait can be much longer than this value. Other work of the backend at that time can cause a stop too. The value can be up to 50 ms less than the real stop. |
 | `shared` | `true` when the read used the rows of another read with the same inputs |
 | `wait_ms` | Only for a read that read its own rows: the time that the read waited for a free place (`JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`) |
 | `runs` | Only for a read that rebuilds the scan history: the number of scan records that the rebuild read, for all scanners and images. A long scan history gives a high number and a long step `runs_ms`. |
