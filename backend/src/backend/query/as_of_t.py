@@ -981,8 +981,16 @@ class AsOfTQuery:
         if order not in ("asc", "desc"):
             raise ValueError("order must be asc or desc")
         self._apply_filters([], filters)  # filter re-validation, before any work
+        # one image (Image detail) reads that image only, not the whole cluster
         reconstructed = await self._rows(
-            client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
+            client,
+            cluster_id,
+            t,
+            filters,
+            steps=steps,
+            prefix=prefix,
+            locations=locations,
+            image_digest=filters.image_digest,
         )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
@@ -1076,9 +1084,16 @@ class AsOfTQuery:
             raise ValueError(f"contains needs exactly one field of {SEARCHABLE_FACETS}")
         with _Steps("findings_facets", cluster_id, t) as steps:
             # the gone rows stay on the rebuild (issue 1318, ruling Q5): the counts of present
-            # rows come from the rows of the latest runs
+            # rows come from the rows of the latest runs. One image (Image detail) reads that
+            # image only: no facet leaves out the digest filter (`counting_filters`)
             reconstructed = await self._rows(
-                client, cluster_id, t, filters, steps=steps, prefix=prefix
+                client,
+                cluster_id,
+                t,
+                filters,
+                steps=steps,
+                prefix=prefix,
+                image_digest=filters.image_digest,
             )
             with steps.step("filter"):
                 out = self._count_facets(reconstructed, filters, chosen, all_filters, contains)

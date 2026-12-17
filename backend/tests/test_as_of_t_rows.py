@@ -391,40 +391,66 @@ async def test_the_paths_read_asks_only_for_the_rows_that_have_paths(
     assert sum(1 for v in by_key.values() if v is None) == 29  # the image of schema 4
 
 
+class WholeClusterReader(RebuildReader):
+    """The reference for one image: it rebuilds the rows of the whole cluster, and only the
+    filters keep those of the image. `RebuildReader` reads one image too, so it has the same
+    error as a read that loses a row or a clock of that image."""
+
+    async def _rows(self, *args: Any, image_digest: str | None = None, **kw: Any) -> list[Any]:
+        return await super()._rows(*args, **kw)
+
+
 async def test_the_reads_of_one_image_read_that_image_only(
     real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Image detail sends the groups, the top images and the new findings with one image. The
-    reads take the rows of that image only, with the clock of that image, and give the same
-    answers as the rebuild of that image."""
+    """Each read with one image takes the rows of that image only, with the clock of that image,
+    and gives the same answer as a read of the whole cluster with the same filter. The gone rows
+    come from the rebuild of the history of that image."""
     client, prefix = real_os
     await _seed_two_scanners(client, prefix)
     await _refresh(client, prefix)
     events, _ = await _event_times(client, prefix)
     t = _grid(events)[-1]
-    for digest, rows in ((DIGEST, 45), (DIGEST_2, 29)):  # image 1: Trivy 25 and Grype 20
-        steps = _Steps("test", CLUSTER, t)
-        got = await AsOfTQuery()._present(
-            client, CLUSTER, t, steps=steps, prefix=prefix, image_digest=digest
-        )
-        assert {r["image_digest"] for r in got} == {digest} and len(got) == rows
-        f = SearchFilters(image_digest=digest)
-        want = await _image_reads(RebuildReader(), client, prefix, t, f)
+    # image 1: Trivy 25 and Grype 20, and 4 gone rows of Trivy. Image 2: Trivy 29
+    for digest, present, kept, pairs in (
+        (DIGEST, True, 45, 2),
+        (DIGEST, False, 4, 2),
+        (DIGEST_2, True, 29, 1),
+        (DIGEST_2, False, 0, 1),
+    ):
+        f = SearchFilters(image_digest=digest, present=present)
+        want = await _image_reads(WholeClusterReader(), client, prefix, t, f)
         capture = _capture(monkeypatch)
-        got_reads = await _image_reads(AsOfTQuery(), client, prefix, t, f)
-        assert got_reads == want, digest
+        got = await _image_reads(AsOfTQuery(), client, prefix, t, f)
+        assert got == want, (digest, present)
+        assert got[0]["total"]["value"] == len(got[2]) == kept
         # the filters drop the rows of the other image in any case: the size of the work shows
-        # that the reads read this image only
+        # that the reads read this image only. A rebuild reads the present rows of its image too
         ends = [e for e in capture.entries if e["event"] == "past-time read"]
-        assert [e["rows"] for e in ends] == [rows] * 3, digest
+        work = kept if present else {DIGEST: 49, DIGEST_2: 29}[digest]
+        assert {e["read"]: (e["rows"], e["pairs"]) for e in ends} == dict.fromkeys(
+            (
+                "findings_page",
+                "findings_facets",
+                "findings_snapshot",
+                "findings_groups",
+                "findings_top_images",
+                "trends_new_findings",
+            ),
+            (work, pairs),
+        ), (digest, present)
 
 
 async def _image_reads(
     reader: AsOfTQuery, client: AsyncOpenSearch, prefix: str, t: datetime, f: SearchFilters
 ) -> list[Any]:
-    """The three reads that Image detail sends with one image."""
+    """Each read of findings at a past time that takes filters, with one image."""
     base: dict[str, Any] = {"cluster_id": CLUSTER, "t": t, "filters": f, "prefix": prefix}
+    order: dict[str, Any] = {"sort": "severity_rank", "order": "desc", "locations": True}
     return [
+        await reader.findings_page(client, size=10, cursor=None, **order, **base),
+        await reader.findings_facets(client, fields=None, **base),
+        await reader.findings_snapshot(client, **order, **base),
         await reader.findings_groups(client, by="cve_id", size=50, cursor=None, **base),
         await reader.findings_top_images(client, digests=[f.image_digest or ""], **base),
         await reader.trends_new_findings(client, days=30, **base),
