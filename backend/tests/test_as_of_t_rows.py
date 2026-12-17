@@ -6,6 +6,7 @@ facets of present rows use them. Each test compares the facets with the rebuild
 (`RebuildReader` of the parity test) on an edge case of the history, and checks one fact of it.
 """
 
+import dataclasses
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -182,8 +183,10 @@ async def test_a_gone_row_sets_the_clock_of_its_cve_in_the_image(
     assert [(r["finding_key"], r["overdue"]) for r in rows] == [(fks[0], True)]
     # the row keeps its own first seen time (scan 2): only the SLA clock is the gone row's
     assert rows[0]["first_seen_at"] == first[fks[0]][2] != clock[(kept["vuln_id"], DIGEST)]
-    facets = await _same_as_the_rebuild(client, prefix, t)
-    assert _count(facets, "overdue", "true") == 1
+    # a read of the cluster and a read of the image alone take the clock of the gone row
+    for filters in (SearchFilters(), SearchFilters(image_digest=DIGEST)):
+        facets = await _same_as_the_rebuild(client, prefix, t, filters=filters)
+        assert _count(facets, "overdue", "true") == 1, filters.image_digest
 
 
 async def test_a_grype_row_in_an_index_without_the_kev_field_keeps_its_kev(
@@ -393,19 +396,22 @@ async def test_the_paths_read_asks_only_for_the_rows_that_have_paths(
 
 class WholeClusterReader(RebuildReader):
     """The reference for one image: it rebuilds the rows of the whole cluster, and only the
-    filters keep those of the image. `RebuildReader` reads one image too, so it has the same
-    error as a read that loses a row or a clock of that image."""
+    filters keep those of the image. `RebuildReader` reads one image too, so it does not show an
+    error that the two readers share."""
 
-    async def _rows(self, *args: Any, image_digest: str | None = None, **kw: Any) -> list[Any]:
-        return await super()._rows(*args, **kw)
+    async def _rows(
+        self, client: Any, cluster_id: str, t: datetime, filters: SearchFilters, **kw: Any
+    ) -> list[dict[str, Any]]:
+        cluster = dataclasses.replace(filters, image_digest=None)
+        return await super()._rows(client, cluster_id, t, cluster, **kw)
 
 
 async def test_the_reads_of_one_image_read_that_image_only(
     real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each read with one image takes the rows of that image only, with the clock of that image,
-    and gives the same answer as a read of the whole cluster with the same filter. The gone rows
-    come from the rebuild of the history of that image."""
+    """Each read with one image takes the rows of that image only, and gives the same answer as a
+    read of the whole cluster with the same filter. The gone rows come from the rebuild of the
+    history of that image. The test of the gone row above covers the SLA clock of one image."""
     client, prefix = real_os
     await _seed_two_scanners(client, prefix)
     await _refresh(client, prefix)

@@ -85,7 +85,7 @@ The backend reads these environment variables.
 A read at a past time that reads the scan history of the findings writes two lines at `info`. The scans trend and the contributors board at a past time do not write them.
 
 - `past-time read started` comes when the read starts its work. It gives `read`, `cluster_id` and `as_of`. Thus a read that does not end still shows in the log.
-- `past-time read` comes when the read ends. It gives `read`, `cluster_id`, `as_of`, `rows`, `pairs`, `total_ms` and the fields of the table below. `pairs` is the number of pairs of one scanner and one image that the read used. A read with a Digest filter reads that image only, so `rows` and `pairs` are those of that image.
+- `past-time read` comes when the read ends. It gives `read`, `cluster_id`, `as_of`, `rows`, `pairs`, `total_ms` and the fields of the table below. `pairs` is the number of pairs of one scanner and one image that the read used. A read with a Digest filter reads that image only, so `rows`, `pairs` and `runs` are those of that image.
 
 Each field that ends in `_ms` is the time of one step, in milliseconds, except `total_ms`, `wait_ms` and `loop_block_max_ms`. A step that did not run has no field.
 

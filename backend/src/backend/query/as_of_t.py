@@ -24,7 +24,8 @@ Input re-validation (the protocol's contract): the routes forward `filters`/`sor
 route's 422, never an unchecked aggregation (a 500).
 
 Scale note: reconstruction is per-call and cluster-wide (bounded by per-digest row caps) —
-the MVP read path; measure before optimizing (#134 bench). One rebuild holds the rows of a whole
+the MVP read path; measure before optimizing (#134 bench). A read with a digest filter is the
+exception: it takes the rows of that image only. One rebuild holds the rows of a whole
 cluster in memory, and one screen sends several reads at one T. So reads with the same inputs
 share one running rebuild, and a limit caps the rebuilds that run at one time (issue 1341).
 The reads of present rows (the page, the facets, the groups, the top images and the new
@@ -551,8 +552,9 @@ class AsOfTQuery:
         image_digest: str | None = None,
     ) -> list[dict[str, Any]]:
         """Every finding row of the cluster as it stood at T (present AND tombstones) —
-        filters/facets/groups are applied over this one reconstruction. Reads with the same
-        inputs share one rebuild, so a reader must not change the rows."""
+        filters/facets/groups are applied over this one reconstruction. An `image_digest`
+        rebuilds that image only. Reads with the same inputs share one rebuild, so a reader must
+        not change the rows."""
         steps.path = "full_rebuild"
         key = ("rows", id(client), cluster_id, t, prefix, locations, image_digest)
         return await _guarded(
@@ -691,13 +693,19 @@ class AsOfTQuery:
         steps: _Steps,
         prefix: str,
         locations: bool = False,
-        image_digest: str | None = None,
     ) -> list[dict[str, Any]]:
         """The rows that a read filters: the present rows of the latest runs, or the rebuild of
-        the history for the gone rows (issue 1318, ruling Q5)."""
+        the history for the gone rows (issue 1318, ruling Q5). A read with a digest filter takes
+        the rows of that image only, not of the whole cluster. These rows are sufficient for the
+        facets too: no facet leaves out the digest filter (`counting_filters`)."""
         if filters.present:
             return await self._present(
-                client, cluster_id, t, steps=steps, prefix=prefix, image_digest=image_digest
+                client,
+                cluster_id,
+                t,
+                steps=steps,
+                prefix=prefix,
+                image_digest=filters.image_digest,
             )
         return await self._reconstruct(
             client,
@@ -706,7 +714,7 @@ class AsOfTQuery:
             steps=steps,
             prefix=prefix,
             locations=locations,
-            image_digest=image_digest,
+            image_digest=filters.image_digest,
         )
 
     async def _finish(
@@ -981,16 +989,8 @@ class AsOfTQuery:
         if order not in ("asc", "desc"):
             raise ValueError("order must be asc or desc")
         self._apply_filters([], filters)  # filter re-validation, before any work
-        # one image (Image detail) reads that image only, not the whole cluster
         reconstructed = await self._rows(
-            client,
-            cluster_id,
-            t,
-            filters,
-            steps=steps,
-            prefix=prefix,
-            locations=locations,
-            image_digest=filters.image_digest,
+            client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
         )
         with steps.step("filter"):
             rows = self._apply_filters(reconstructed, filters)
@@ -1084,16 +1084,9 @@ class AsOfTQuery:
             raise ValueError(f"contains needs exactly one field of {SEARCHABLE_FACETS}")
         with _Steps("findings_facets", cluster_id, t) as steps:
             # the gone rows stay on the rebuild (issue 1318, ruling Q5): the counts of present
-            # rows come from the rows of the latest runs. One image (Image detail) reads that
-            # image only: no facet leaves out the digest filter (`counting_filters`)
+            # rows come from the rows of the latest runs
             reconstructed = await self._rows(
-                client,
-                cluster_id,
-                t,
-                filters,
-                steps=steps,
-                prefix=prefix,
-                image_digest=filters.image_digest,
+                client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
             with steps.step("filter"):
                 out = self._count_facets(reconstructed, filters, chosen, all_filters, contains)
@@ -1173,15 +1166,8 @@ class AsOfTQuery:
         if cursor is not None and not isinstance(after, str):
             raise ValueError("invalid cursor")
         with _Steps("findings_groups", cluster_id, t) as steps:
-            # one image (Image detail) reads that image only, not the whole cluster
             reconstructed = await self._rows(
-                client,
-                cluster_id,
-                t,
-                filters,
-                steps=steps,
-                prefix=prefix,
-                image_digest=filters.image_digest,
+                client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
             with steps.step("filter"):
                 rows = self._apply_filters(reconstructed, filters)
@@ -1220,15 +1206,8 @@ class AsOfTQuery:
         if not digests:
             return {"images": []}
         with _Steps("findings_top_images", cluster_id, t) as steps:
-            # one image (Image detail) reads that image only, not the whole cluster
             reconstructed = await self._rows(
-                client,
-                cluster_id,
-                t,
-                filters,
-                steps=steps,
-                prefix=prefix,
-                image_digest=filters.image_digest,
+                client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
             with steps.step("filter"):
                 rows = self._apply_filters(reconstructed, filters)
@@ -1352,15 +1331,8 @@ class AsOfTQuery:
             raise ValueError("days must be 1..365")
         self._apply_filters([], filters)  # filter re-validation, before any work
         with _Steps("trends_new_findings", cluster_id, t) as steps:
-            # one image (Image detail) reads that image only, not the whole cluster
             reconstructed = await self._rows(
-                client,
-                cluster_id,
-                t,
-                filters,
-                steps=steps,
-                prefix=prefix,
-                image_digest=filters.image_digest,
+                client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
             start = t.date() - timedelta(days=days)
             end = t.date()
