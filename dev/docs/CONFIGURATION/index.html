@@ -2675,7 +2675,7 @@ description.</p>
 <li><code>past-time read started</code> comes when the read starts its work. It gives <code>read</code>, <code>cluster_id</code> and <code>as_of</code>. Thus a read that does not end still shows in the log.</li>
 <li><code>past-time read</code> comes when the read ends. It gives <code>read</code>, <code>cluster_id</code>, <code>as_of</code>, <code>rows</code>, <code>pairs</code>, <code>total_ms</code> and the fields of the table below.</li>
 </ul>
-<p>Each field that ends in <code>_ms</code> is the time of one step, in milliseconds. A step that did not run has no field.</p>
+<p>Each field that ends in <code>_ms</code> is the time of one step, in milliseconds, except <code>total_ms</code>, <code>wait_ms</code> and <code>loop_block_max_ms</code>. A step that did not run has no field.</p>
 <table>
 <thead>
 <tr>
@@ -2689,8 +2689,16 @@ description.</p>
 <td>The step of the scan records</td>
 </tr>
 <tr>
+<td><code>path</code></td>
+<td><code>present_rows</code> when the read used the rows of the latest scan of each image. <code>full_rebuild</code> when the read rebuilt the scan history.</td>
+</tr>
+<tr>
+<td><code>rows_ms</code></td>
+<td>Only for a read of present rows: the step of the rows of the latest scan of each image</td>
+</tr>
+<tr>
 <td><code>history_ms</code></td>
-<td>The step of the scan history. A read of present rows reads only the rows of the latest scan of each image.</td>
+<td>Only for a read that rebuilds the scan history: the step of the scan history</td>
 </tr>
 <tr>
 <td><code>replay_ms</code></td>
@@ -2719,6 +2727,10 @@ description.</p>
 <tr>
 <td><code>paths_ms</code></td>
 <td>The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read of present rows asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time.</td>
+</tr>
+<tr>
+<td><code>loop_block_max_ms</code></td>
+<td>The longest stop of the event loop during the read, in milliseconds. During a stop, the backend answers no request, also not <code>/healthz</code> and <code>/readyz</code>. One request can wait for several stops, so its wait can be much longer than this value. Other work of the backend at that time can cause a stop too. The value can be up to 50 ms less than the real stop.</td>
 </tr>
 <tr>
 <td><code>shared</code></td>
