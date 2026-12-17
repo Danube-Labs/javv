@@ -43,7 +43,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Self
 
 import structlog
 from opensearchpy import AsyncOpenSearch, NotFoundError
@@ -77,6 +77,11 @@ from backend.sla.policy import read_sla_policy
 log = structlog.get_logger()
 
 _PAGE = 1_000
+# how often a read checks that the event loop still runs. A stop can look this much shorter than
+# it was, so it stays far below the 1 s that a Kubernetes probe waits by default. The served
+# backend runs on uvloop. On the plain asyncio loop (a job from the command line), two stops with
+# one turn of the loop between them count as one: a due timer runs after the work that is ready
+_LOOP_CHECK_S = 0.05
 # whitelists at past T — the reconstructable subset of the current-state vocabularies
 _SORT_FIELDS = ("severity_rank", "first_seen_at", "last_scan_at", "cvss")  # epss: not recorded
 _FACET_FIELDS = (
@@ -146,7 +151,11 @@ class _Steps:
     wall time, so it also holds the wait for the event loop while other reads of the screen run.
 
     A read writes `past-time read started` when its work starts, and not before its input check.
-    A read that an OOM kill stops then still shows in the log (issue 1341)."""
+    A read that an OOM kill stops then still shows in the log (issue 1341).
+
+    A read runs inside `with _Steps(...)`. The exit writes the end line, only for a read that gave
+    an answer. It also ends the check of the event loop in each case: a check that goes on after a
+    failed read would stay for the life of the backend (issue 1371)."""
 
     def __init__(self, read: str, cluster_id: str, t: datetime) -> None:
         self.read = read
@@ -163,6 +172,34 @@ class _Steps:
         self.wait_ms: float | None = None  # only a read that ran the rebuild waited for a place
         self.rss_start: float | None = None
         self.announced = False
+        self.path: str | None = None  # "present_rows" or "full_rebuild"
+        self.loop_block_max_ms = 0.0  # other work of the backend can also cause a stop
+        self._next_check = 0.0
+        self._timer: asyncio.TimerHandle | None = None
+
+    def __enter__(self) -> Self:
+        self._plan_check()
+        return self
+
+    def __exit__(self, failed: type[BaseException] | None, *_: object) -> None:
+        # work with no await just before the exit stops the loop, and no check ran after it
+        self._record_delay()
+        if self._timer is not None:
+            self._timer.cancel()
+        if failed is None:
+            self._write_end_line()
+
+    def _plan_check(self) -> None:
+        self._next_check = time.perf_counter() + _LOOP_CHECK_S
+        self._timer = asyncio.get_running_loop().call_later(_LOOP_CHECK_S, self._check)
+
+    def _check(self) -> None:
+        self._record_delay()
+        self._plan_check()
+
+    def _record_delay(self) -> None:
+        late_ms = (time.perf_counter() - self._next_check) * 1000
+        self.loop_block_max_ms = max(self.loop_block_max_ms, late_ms)
 
     def announce(self) -> None:
         if self.announced:
@@ -185,7 +222,7 @@ class _Steps:
         finally:
             self.ms[name] = self.ms.get(name, 0.0) + (time.perf_counter() - started) * 1000
 
-    def done(self) -> None:
+    def _write_end_line(self) -> None:
         log.info(
             "past-time read",
             read=self.read,
@@ -195,6 +232,8 @@ class _Steps:
             pairs=self.pairs,
             total_ms=round((time.perf_counter() - self.started) * 1000, 1),
             shared=self.shared,
+            path=self.path,
+            loop_block_max_ms=round(self.loop_block_max_ms, 1),
             rss_start_mib=self.rss_start,
             rss_end_mib=_rss_mib(),
             **({} if self.wait_ms is None else {"wait_ms": round(self.wait_ms, 1)}),
@@ -514,6 +553,7 @@ class AsOfTQuery:
         """Every finding row of the cluster as it stood at T (present AND tombstones) —
         filters/facets/groups are applied over this one reconstruction. Reads with the same
         inputs share one rebuild, so a reader must not change the rows."""
+        steps.path = "full_rebuild"
         key = ("rows", id(client), cluster_id, t, prefix, locations, image_digest)
         return await _guarded(
             key,
@@ -567,6 +607,7 @@ class AsOfTQuery:
         the same inputs share one read, under the limit of the rebuilds (issue 1341). The paths
         are not an input, so the page, the facets and the new findings of one screen share one
         read, and the page reads the paths of its own rows (`page_paths`)."""
+        steps.path = "present_rows"
         key = ("present", id(client), cluster_id, t, prefix, image_digest)
         return await _guarded(
             key,
@@ -594,7 +635,7 @@ class AsOfTQuery:
         raws: list[dict[str, Any]] = []
         clock: dict[tuple[str, str], str] = {}
         if runs:  # no scan at T: no rows, so the two steps do not run, as in the rebuild
-            with steps.step("history"):
+            with steps.step("rows"):
                 raws = await present_raws(client, cluster_id, runs, prefix=prefix)
             with steps.step("first_seen"):
                 first = await first_seen_by_finding(
@@ -903,22 +944,21 @@ class AsOfTQuery:
         rows come from the latest runs, without their paths, and the read then reads the paths of
         the filtered rows in batches (issue 1318, slice 6). A read of the gone rows rebuilds the
         history, with the paths (ruling Q5)."""
-        steps = _Steps("findings_snapshot", cluster_id, t)
-        rows = await self._sorted(
-            client,
-            cluster_id=cluster_id,
-            t=t,
-            filters=filters,
-            sort=sort,
-            order=order,
-            prefix=prefix,
-            locations=locations,
-            steps=steps,
-        )
-        rows = await self._with_paths(
-            client, cluster_id, rows, filters, locations=locations, steps=steps, prefix=prefix
-        )
-        steps.done()
+        with _Steps("findings_snapshot", cluster_id, t) as steps:
+            rows = await self._sorted(
+                client,
+                cluster_id=cluster_id,
+                t=t,
+                filters=filters,
+                sort=sort,
+                order=order,
+                prefix=prefix,
+                locations=locations,
+                steps=steps,
+            )
+            rows = await self._with_paths(
+                client, cluster_id, rows, filters, locations=locations, steps=steps, prefix=prefix
+            )
         return rows
 
     async def _sorted(
@@ -972,40 +1012,42 @@ class AsOfTQuery:
     ) -> dict[str, Any]:
         if cursor is not None:
             _decode(cursor)  # shape check before any reconstruction work
-        steps = _Steps("findings_page", cluster_id, t)
-        rows = await self._sorted(
-            client,
-            cluster_id=cluster_id,
-            t=t,
-            filters=filters,
-            sort=sort,
-            order=order,
-            steps=steps,
-            prefix=prefix,
-            locations=locations,
-        )
-        with steps.step("filter"):
-            if cursor is not None:
-                c = _decode(cursor)
-                if c.get("s") != sort or c.get("o") != order:
-                    raise ValueError("invalid cursor")  # a cursor is bound to its walk's ordering
-                last_key = c.get("k")
-                idx = next((i for i, r in enumerate(rows) if r["finding_key"] == last_key), None)
-                rows_after = rows[idx + 1 :] if idx is not None else rows
-            else:
-                rows_after = rows
-            page = rows_after[:size]
-            if not locations:  # the live rule: the paths only on request (issue 1077, D5)
-                page = [{k: v for k, v in r.items() if k != "locations"} for r in page]
-            next_cursor = (
-                _encode({"k": page[-1]["finding_key"], "s": sort, "o": order})
-                if len(rows_after) > size
-                else None
+        with _Steps("findings_page", cluster_id, t) as steps:
+            rows = await self._sorted(
+                client,
+                cluster_id=cluster_id,
+                t=t,
+                filters=filters,
+                sort=sort,
+                order=order,
+                steps=steps,
+                prefix=prefix,
+                locations=locations,
             )
-        page = await self._with_paths(
-            client, cluster_id, page, filters, locations=locations, steps=steps, prefix=prefix
-        )
-        steps.done()
+            with steps.step("filter"):
+                if cursor is not None:
+                    c = _decode(cursor)
+                    # a cursor is bound to its walk's ordering
+                    if c.get("s") != sort or c.get("o") != order:
+                        raise ValueError("invalid cursor")
+                    last_key = c.get("k")
+                    idx = next(
+                        (i for i, r in enumerate(rows) if r["finding_key"] == last_key), None
+                    )
+                    rows_after = rows[idx + 1 :] if idx is not None else rows
+                else:
+                    rows_after = rows
+                page = rows_after[:size]
+                if not locations:  # the live rule: the paths only on request (issue 1077, D5)
+                    page = [{k: v for k, v in r.items() if k != "locations"} for r in page]
+                next_cursor = (
+                    _encode({"k": page[-1]["finding_key"], "s": sort, "o": order})
+                    if len(rows_after) > size
+                    else None
+                )
+            page = await self._with_paths(
+                client, cluster_id, page, filters, locations=locations, steps=steps, prefix=prefix
+            )
         return {
             "data": page,
             "next_cursor": next_cursor,
@@ -1032,13 +1074,14 @@ class AsOfTQuery:
         # searchable lists only the package type, the image and the tag get here.
         if contains is not None and (len(chosen) != 1 or chosen[0] not in SEARCHABLE_FACETS):
             raise ValueError(f"contains needs exactly one field of {SEARCHABLE_FACETS}")
-        steps = _Steps("findings_facets", cluster_id, t)
-        # the gone rows stay on the rebuild (issue 1318, ruling Q5): the counts of present
-        # rows come from the rows of the latest runs
-        reconstructed = await self._rows(client, cluster_id, t, filters, steps=steps, prefix=prefix)
-        with steps.step("filter"):
-            out = self._count_facets(reconstructed, filters, chosen, all_filters, contains)
-        steps.done()
+        with _Steps("findings_facets", cluster_id, t) as steps:
+            # the gone rows stay on the rebuild (issue 1318, ruling Q5): the counts of present
+            # rows come from the rows of the latest runs
+            reconstructed = await self._rows(
+                client, cluster_id, t, filters, steps=steps, prefix=prefix
+            )
+            with steps.step("filter"):
+                out = self._count_facets(reconstructed, filters, chosen, all_filters, contains)
         return out
 
     def _count_facets(
@@ -1114,34 +1157,34 @@ class AsOfTQuery:
         after = _decode(cursor).get("a") if cursor is not None else None
         if cursor is not None and not isinstance(after, str):
             raise ValueError("invalid cursor")
-        steps = _Steps("findings_groups", cluster_id, t)
-        # one image (Image detail) reads that image only, not the whole cluster
-        reconstructed = await self._rows(
-            client,
-            cluster_id,
-            t,
-            filters,
-            steps=steps,
-            prefix=prefix,
-            image_digest=filters.image_digest,
-        )
-        with steps.step("filter"):
-            rows = self._apply_filters(reconstructed, filters)
-            buckets: dict[str, dict[str, Any]] = {}
-            for r in rows:
-                keys = r[by] if by == "namespaces" else [r[by]]
-                for key in keys or []:
-                    if key is None:
-                        continue
-                    b = buckets.setdefault(key, {"key": key, "count": 0, "by_scanner": {}})
-                    b["count"] += 1
-                    b["by_scanner"][r["scanner"]] = b["by_scanner"].get(r["scanner"], 0) + 1
-            ordered = sorted(buckets.values(), key=lambda b: b["key"])  # composite order: key asc
-            if after is not None:
-                ordered = [b for b in ordered if b["key"] > after]
-            page = ordered[:size]
-            next_cursor = _encode({"a": page[-1]["key"]}) if len(ordered) > size else None
-        steps.done()
+        with _Steps("findings_groups", cluster_id, t) as steps:
+            # one image (Image detail) reads that image only, not the whole cluster
+            reconstructed = await self._rows(
+                client,
+                cluster_id,
+                t,
+                filters,
+                steps=steps,
+                prefix=prefix,
+                image_digest=filters.image_digest,
+            )
+            with steps.step("filter"):
+                rows = self._apply_filters(reconstructed, filters)
+                buckets: dict[str, dict[str, Any]] = {}
+                for r in rows:
+                    keys = r[by] if by == "namespaces" else [r[by]]
+                    for key in keys or []:
+                        if key is None:
+                            continue
+                        b = buckets.setdefault(key, {"key": key, "count": 0, "by_scanner": {}})
+                        b["count"] += 1
+                        b["by_scanner"][r["scanner"]] = b["by_scanner"].get(r["scanner"], 0) + 1
+                # composite order: key asc
+                ordered = sorted(buckets.values(), key=lambda b: b["key"])
+                if after is not None:
+                    ordered = [b for b in ordered if b["key"] > after]
+                page = ordered[:size]
+                next_cursor = _encode({"a": page[-1]["key"]}) if len(ordered) > size else None
         return {"data": page, "next_cursor": next_cursor}
 
     async def findings_top_images(
@@ -1161,37 +1204,38 @@ class AsOfTQuery:
         self._apply_filters([], filters)  # an unrecorded filter is a 422 before any work
         if not digests:
             return {"images": []}
-        steps = _Steps("findings_top_images", cluster_id, t)
-        # one image (Image detail) reads that image only, not the whole cluster
-        reconstructed = await self._rows(
-            client,
-            cluster_id,
-            t,
-            filters,
-            steps=steps,
-            prefix=prefix,
-            image_digest=filters.image_digest,
-        )
-        with steps.step("filter"):
-            rows = self._apply_filters(reconstructed, filters)
-            running = set(digests)
-            counts: dict[str, dict[str, dict[str, int]]] = {}
-            for r in rows:
-                if r["image_digest"] not in running:
-                    continue
-                per = counts.setdefault(r["image_digest"], {}).setdefault(r["scanner"], {})
-                per[r["severity_canonical"]] = per.get(r["severity_canonical"], 0) + 1
-            images = [
-                {
-                    "image_digest": digest,
-                    "severity_by_scanner": {s: severity_buckets(c) for s, c in by_scanner.items()},
-                }
-                for digest, by_scanner in counts.items()
-            ]
-            ranked = [i for i in images if any(top_images_rank(i["severity_by_scanner"]))]
-            ranked.sort(key=lambda i: i["image_digest"])
-            ranked.sort(key=lambda i: top_images_rank(i["severity_by_scanner"]), reverse=True)
-        steps.done()
+        with _Steps("findings_top_images", cluster_id, t) as steps:
+            # one image (Image detail) reads that image only, not the whole cluster
+            reconstructed = await self._rows(
+                client,
+                cluster_id,
+                t,
+                filters,
+                steps=steps,
+                prefix=prefix,
+                image_digest=filters.image_digest,
+            )
+            with steps.step("filter"):
+                rows = self._apply_filters(reconstructed, filters)
+                running = set(digests)
+                counts: dict[str, dict[str, dict[str, int]]] = {}
+                for r in rows:
+                    if r["image_digest"] not in running:
+                        continue
+                    per = counts.setdefault(r["image_digest"], {}).setdefault(r["scanner"], {})
+                    per[r["severity_canonical"]] = per.get(r["severity_canonical"], 0) + 1
+                images = [
+                    {
+                        "image_digest": digest,
+                        "severity_by_scanner": {
+                            s: severity_buckets(c) for s, c in by_scanner.items()
+                        },
+                    }
+                    for digest, by_scanner in counts.items()
+                ]
+                ranked = [i for i in images if any(top_images_rank(i["severity_by_scanner"]))]
+                ranked.sort(key=lambda i: i["image_digest"])
+                ranked.sort(key=lambda i: top_images_rank(i["severity_by_scanner"]), reverse=True)
         return {"images": ranked[:TOP_IMAGES_SIZE]}
 
     # --- trends + contributors at T (slice 4) ---------------------------------
@@ -1240,34 +1284,34 @@ class AsOfTQuery:
     ) -> dict[str, Any]:
         if not 1 <= days <= 365:
             raise ValueError("days must be 1..365")
-        steps = _Steps("trends_findings", cluster_id, t)
-        raws = await _guarded(
-            ("raws", id(client), cluster_id, t, prefix),
-            lambda: self._raws(client, cluster_id, t, steps=steps, prefix=prefix),
-            steps,
-        )
-        start = t.date() - timedelta(days=days)
-        end = t.date()
+        with _Steps("trends_findings", cluster_id, t) as steps:
+            steps.path = "full_rebuild"
+            raws = await _guarded(
+                ("raws", id(client), cluster_id, t, prefix),
+                lambda: self._raws(client, cluster_id, t, steps=steps, prefix=prefix),
+                steps,
+            )
+            start = t.date() - timedelta(days=days)
+            end = t.date()
 
-        def _day(iso: str | None) -> date | None:
-            if iso is None:
-                return None
-            return datetime.fromisoformat(iso).date()
+            def _day(iso: str | None) -> date | None:
+                if iso is None:
+                    return None
+                return datetime.fromisoformat(iso).date()
 
-        new: dict[str, dict[date, int]] = {}
-        resolved: dict[str, dict[date, int]] = {}
-        with steps.step("filter"):
-            for raw in raws:
-                scanner = raw["occurrence"]["scanner"]
-                first = _day(raw["first_seen_at"])
-                if first is not None and start <= first <= end:
-                    bucket = new.setdefault(scanner, {})
-                    bucket[first] = bucket.get(first, 0) + 1
-                gone = _day(raw["resolved_at"])
-                if gone is not None and start <= gone <= end:
-                    bucket = resolved.setdefault(scanner, {})
-                    bucket[gone] = bucket.get(gone, 0) + 1
-        steps.done()
+            new: dict[str, dict[date, int]] = {}
+            resolved: dict[str, dict[date, int]] = {}
+            with steps.step("filter"):
+                for raw in raws:
+                    scanner = raw["occurrence"]["scanner"]
+                    first = _day(raw["first_seen_at"])
+                    if first is not None and start <= first <= end:
+                        bucket = new.setdefault(scanner, {})
+                        bucket[first] = bucket.get(first, 0) + 1
+                    gone = _day(raw["resolved_at"])
+                    if gone is not None and start <= gone <= end:
+                        bucket = resolved.setdefault(scanner, {})
+                        bucket[gone] = bucket.get(gone, 0) + 1
 
         return {
             "new": _day_axis(new, start, end),
@@ -1292,29 +1336,28 @@ class AsOfTQuery:
         if not 1 <= days <= 365:
             raise ValueError("days must be 1..365")
         self._apply_filters([], filters)  # filter re-validation, before any work
-        steps = _Steps("trends_new_findings", cluster_id, t)
-        # one image (Image detail) reads that image only, not the whole cluster
-        reconstructed = await self._rows(
-            client,
-            cluster_id,
-            t,
-            filters,
-            steps=steps,
-            prefix=prefix,
-            image_digest=filters.image_digest,
-        )
-        start = t.date() - timedelta(days=days)
-        end = t.date()
-        per_severity: dict[str, dict[date, int]] = {}
-        with steps.step("filter"):
-            for row in self._apply_filters(reconstructed, filters):
-                if row["first_seen_at"] is None:
-                    continue
-                first = datetime.fromisoformat(row["first_seen_at"]).date()
-                if start <= first <= end:
-                    bucket = per_severity.setdefault(row["severity_canonical"], {})
-                    bucket[first] = bucket.get(first, 0) + 1
-        steps.done()
+        with _Steps("trends_new_findings", cluster_id, t) as steps:
+            # one image (Image detail) reads that image only, not the whole cluster
+            reconstructed = await self._rows(
+                client,
+                cluster_id,
+                t,
+                filters,
+                steps=steps,
+                prefix=prefix,
+                image_digest=filters.image_digest,
+            )
+            start = t.date() - timedelta(days=days)
+            end = t.date()
+            per_severity: dict[str, dict[date, int]] = {}
+            with steps.step("filter"):
+                for row in self._apply_filters(reconstructed, filters):
+                    if row["first_seen_at"] is None:
+                        continue
+                    first = datetime.fromisoformat(row["first_seen_at"]).date()
+                    if start <= first <= end:
+                        bucket = per_severity.setdefault(row["severity_canonical"], {})
+                        bucket[first] = bucket.get(first, 0) + 1
         return {"series": _day_axis(per_severity, start, end), "days": days, "interval": "day"}
 
     async def contributors(
