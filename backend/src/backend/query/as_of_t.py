@@ -78,7 +78,9 @@ log = structlog.get_logger()
 
 _PAGE = 1_000
 # how often a read checks that the event loop still runs. A stop can look this much shorter than
-# it was, so it stays far below the 1 s that a Kubernetes probe waits by default
+# it was, so it stays far below the 1 s that a Kubernetes probe waits by default. The served
+# backend runs on uvloop. On the plain asyncio loop (a job from the command line), two stops with
+# one turn of the loop between them count as one: a due timer runs after the work that is ready
 _LOOP_CHECK_S = 0.05
 # whitelists at past T — the reconstructable subset of the current-state vocabularies
 _SORT_FIELDS = ("severity_rank", "first_seen_at", "last_scan_at", "cvss")  # epss: not recorded

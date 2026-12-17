@@ -2101,7 +2101,7 @@ _BLOCK_S = 0.3
 _BLOCK_FLOOR_MS = 250  # the loop is checked each 50 ms, so the value can miss up to 50 ms
 
 
-def _block(monkeypatch: pytest.MonkeyPatch, where: str) -> None:
+def _block(monkeypatch: pytest.MonkeyPatch, where: str, seconds: float = _BLOCK_S) -> None:
     """Stops the event loop one time in a read: in the shared work, or in the filter step, the
     last work of the facets."""
     import time
@@ -2109,11 +2109,11 @@ def _block(monkeypatch: pytest.MonkeyPatch, where: str) -> None:
     real_read, real_filters = AsOfTQuery._read_present, AsOfTQuery._apply_filters
 
     async def _read(self: Any, *a: Any, **kw: Any) -> list[dict[str, Any]]:
-        time.sleep(_BLOCK_S)
+        time.sleep(seconds)
         return await real_read(self, *a, **kw)
 
     def _filters(rows: list[dict[str, Any]], f: SearchFilters) -> list[dict[str, Any]]:
-        time.sleep(_BLOCK_S)
+        time.sleep(seconds)
         return real_filters(rows, f)
 
     if where == "shared work":
@@ -2141,13 +2141,14 @@ async def test_a_slow_read_that_leaves_the_loop_free_gives_no_stop(
     monkeypatch: pytest.MonkeyPatch, guard: Any
 ) -> None:
     """Issue 1371: a read that waits for the store takes time, but the loop can answer. The
-    value is the stop of the loop, not the time of the read."""
+    value is the stop of the loop, not the time of the read. The read takes 1 s, so a slow CI
+    machine can pause for up to 0.5 s in it."""
     guard()
-    _SlowRebuild(delay=_BLOCK_S).install(monkeypatch)
+    _SlowRebuild(delay=1.0).install(monkeypatch)
     capture = _capture(monkeypatch)
     await _screen(datetime(2026, 1, 1, tzinfo=UTC))[1]()
     line = capture.entries[-1]
-    assert line["total_ms"] >= _BLOCK_FLOOR_MS
+    assert line["total_ms"] >= 900
     assert line["loop_block_max_ms"] < line["total_ms"] / 2
 
 
@@ -2155,10 +2156,11 @@ async def test_each_read_gives_its_own_stop_of_the_loop(
     monkeypatch: pytest.MonkeyPatch, guard: Any
 ) -> None:
     """Issue 1371: a read that shares the rows of another read gives the stops during its own
-    time. Here it starts after the stop."""
+    time. Here it starts after the stop. The stop takes 1 s, so a slow CI machine can pause for up
+    to 0.5 s in the second read."""
     guard()
     _SlowRebuild(delay=0.2).install(monkeypatch)
-    _block(monkeypatch, "shared work")
+    _block(monkeypatch, "shared work", seconds=1.0)
     capture = _capture(monkeypatch)
     _, facets, new_findings = _screen(datetime(2026, 1, 1, tzinfo=UTC))
     first = asyncio.create_task(facets())
@@ -2166,8 +2168,8 @@ async def test_each_read_gives_its_own_stop_of_the_loop(
     await asyncio.gather(first, new_findings())
     ends = {e["read"]: e for e in capture.entries if e["event"] == "past-time read"}
     assert ends["trends_new_findings"]["shared"] is True
-    assert ends["findings_facets"]["loop_block_max_ms"] >= _BLOCK_FLOOR_MS
-    assert ends["trends_new_findings"]["loop_block_max_ms"] < _BLOCK_FLOOR_MS / 2
+    assert ends["findings_facets"]["loop_block_max_ms"] >= 950
+    assert ends["trends_new_findings"]["loop_block_max_ms"] < 500
 
 
 @pytest.mark.parametrize("end", ["success", "error", "client gone"])
