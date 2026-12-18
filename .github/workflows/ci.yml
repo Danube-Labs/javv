@@ -123,11 +123,6 @@ jobs:
     # Always-run (detect-step, never `if:`-skipped) so it stays valid for branch protection (C2).
     name: Backend static
     runs-on: ubuntu-latest
-    # uv's own CPython, not the runner's: the runner's python3.14 was 3.14.4, whose collector
-    # ignores the third gc threshold that the backend sets (issue 1371). The pinned uv fixes the
-    # patch version, as the image's digest does
-    env:
-      UV_PYTHON_PREFERENCE: only-managed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -181,11 +176,6 @@ jobs:
   backend:
     name: Backend
     runs-on: ubuntu-latest
-    # uv's own CPython, not the runner's: the runner's python3.14 was 3.14.4, whose collector
-    # ignores the third gc threshold that the backend sets (issue 1371). The pinned uv fixes the
-    # patch version, as the image's digest does
-    env:
-      UV_PYTHON_PREFERENCE: only-managed
     services:
       # Real OpenSearch so the ingest/bootstrap integration tests (golden round-trip) run in CI,
       # not just locally. Security off — dev/CI only. Image kept in sync with versions.yaml (D42).
@@ -235,6 +225,12 @@ jobs:
         if: steps.detect.outputs.present == 'true'
         working-directory: backend
         run: uv sync --all-extras --dev
+
+      # the suite takes about 6 min on some runner hosts and about 9 to 11 min on others, on the
+      # same Python (issue 1371): the line names the host of a slow run
+      - name: Runner machine
+        if: steps.detect.outputs.present == 'true'
+        run: lscpu | grep -E '^(Model name|CPU\(s\)):'
 
       # ruff/pyright live in the parallel `backend-static` job (S-2, #221).
       # -n 2 (S-3): xdist across the 2 runner vCPUs — safe post-S-1 (session bootstrap;
@@ -292,6 +288,15 @@ jobs:
                 and ."org.opencontainers.image.revision" == $sha
                 and (."org.opencontainers.image.source" | startswith("https://github.com/"))'
           done
+
+      # CI's uv runs the Python that backend/.python-version names (issue 1371), and
+      # check-versions.sh holds the FROM tag to it. The digest decides what the image runs
+      - name: The backend image runs the Python of the tests
+        run: |
+          have=$(docker run --rm --entrypoint python "$BACKEND_IMAGE" -c \
+            'import platform; print(platform.python_version())')
+          want=$(cat backend/.python-version)
+          [ "$have" = "$want" ] || { echo "::error::the image runs Python $have, CI tests $want"; exit 1; }
 
       - name: Start the backend image against the store
         run: >-
