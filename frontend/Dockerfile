@@ -5,7 +5,7 @@
 # JAVV_BACKEND_URL, JAVV_FRONTEND_PORT and JAVV_LOG_LEVEL come from the deployment.
 
 # Node major = versions.yaml toolchain.node (check-versions.sh); tag + digest, Renovate updates both
-FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -14,7 +14,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # the server has no runtime dependencies: the built files and server/ are all it needs
-FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 # the digest pins the start; the upgrade adds the OS security fixes released after it (issue 1172)
 RUN apk upgrade --no-cache
 # the server has no runtime packages, so the package manager of the base image (npm, npx) only
