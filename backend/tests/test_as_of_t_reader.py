@@ -1996,6 +1996,7 @@ class _SlowRebuild:
         self.delay = delay
         self.error = error
         self.calls = 0
+        self.images: list[str | None] = []  # the image of each rebuild, None for the cluster
         self.now = 0
         self.most = 0
 
@@ -2004,8 +2005,9 @@ class _SlowRebuild:
 
         rebuild = self
 
-        async def _fake(self: Any, *_a: Any, steps: Any, **_kw: Any) -> list[dict[str, Any]]:
+        async def _fake(self: Any, *_a: Any, steps: Any, **kw: Any) -> list[dict[str, Any]]:
             rebuild.calls += 1
+            rebuild.images.append(kw["image_digest"])
             rebuild.now += 1
             rebuild.most = max(rebuild.most, rebuild.now)
             try:
@@ -2043,11 +2045,12 @@ def guard(monkeypatch: pytest.MonkeyPatch) -> Any:
     get_settings.cache_clear()
 
 
-def _screen(t: datetime) -> list[Any]:
+def _screen(t: datetime, f: SearchFilters | None = None) -> list[Any]:
     """The three reads that the Findings screen sends at one T, each as a call to make. The
-    Paths column shows by default, so the page asks for the paths (`FindingsView.vue`)."""
+    Paths column shows by default, so the page asks for the paths (`FindingsView.vue`). The
+    Image page sends the same three reads, with its image and its scanner in the filters."""
     base: dict[str, Any] = {"cluster_id": "c", "t": t}
-    f = SearchFilters()
+    f = f or SearchFilters()
     return [
         lambda: READER.findings_page(
             cast(Any, None),
@@ -2093,6 +2096,28 @@ async def test_the_reads_of_one_screen_share_one_rebuild(
     alone = [await read() for read in _screen(t)]
     assert rebuild.calls == 4
     assert together == alone
+
+
+@pytest.mark.parametrize("present", [True, False])
+async def test_the_reads_of_one_image_page_share_one_read_of_that_image(
+    monkeypatch: pytest.MonkeyPatch, guard: Any, present: bool
+) -> None:
+    """Issue 1371: the page, the facets and the new findings of one Image page share one read.
+    The read of a whole cluster at the same T is another read, because its rows are not the
+    rows of one image. The gone rows follow the same rule, but their page asks the rebuild for
+    the paths, and the facets do not: these are two rebuilds."""
+    guard()
+    rebuild = _SlowRebuild()
+    rebuild.install(monkeypatch)
+    t = datetime(2026, 1, 1, tzinfo=UTC)
+    image = SearchFilters(image_digest="sha256:y", scanner="trivy", present=present)
+    cluster = SearchFilters(present=present)
+    await asyncio.gather(*(read() for read in _screen(t, image)))
+    works = 1 if present else 2
+    assert rebuild.images == ["sha256:y"] * works
+    rebuild.images.clear()
+    await asyncio.gather(*(read() for read in (*_screen(t, image), *_screen(t, cluster))))
+    assert rebuild.images == ["sha256:y"] * works + [None] * works
 
 
 # --- issue 1371: the longest stop of the event loop during a read ---

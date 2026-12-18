@@ -423,7 +423,8 @@ to the backend.
 The chart sets no memory request and no memory limit for the backend. If you set a limit, give room for the reads at a past time.
 
 - Two reads at a past time rebuild all the rows of the cluster: the gone findings and the findings trend. A page and an export of gone findings do the same. The rebuild holds these rows in memory until it ends.
-- Reads of the same cluster at the same time share one rebuild.
+- Reads with the same inputs at the same past time share one rebuild.
+- A read with a Digest filter holds only the rows of that image. It shares them only with reads of the same image. Thus one Image page makes one small read. The page of one finding makes two reads: one of its image, and one of its cluster.
 - A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read holds the present rows of the cluster without their paths, and the first time of each finding at that time. The page reads the paths of its own rows only. Thus one Findings screen makes one read of the present rows and no rebuild.
 - An export of present rows at a past time reads the present rows too. It then reads the paths of the rows of the export that have paths, and holds these rows with their paths until the export ends.
 - `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` (default 3) is the most rebuilds and reads of present rows at one time ([Settings](CONFIGURATION.md#triage-search-and-exports)). More rebuilds at one time use more memory.
