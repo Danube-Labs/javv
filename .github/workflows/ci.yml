@@ -123,6 +123,11 @@ jobs:
     # Always-run (detect-step, never `if:`-skipped) so it stays valid for branch protection (C2).
     name: Backend static
     runs-on: ubuntu-latest
+    # uv's own CPython, not the runner's: the runner's python3.14 was 3.14.4, whose collector
+    # ignores the third gc threshold that the backend sets (issue 1371). The pinned uv fixes the
+    # patch version, as the image's digest does
+    env:
+      UV_PYTHON_PREFERENCE: only-managed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -176,6 +181,11 @@ jobs:
   backend:
     name: Backend
     runs-on: ubuntu-latest
+    # uv's own CPython, not the runner's: the runner's python3.14 was 3.14.4, whose collector
+    # ignores the third gc threshold that the backend sets (issue 1371). The pinned uv fixes the
+    # patch version, as the image's digest does
+    env:
+      UV_PYTHON_PREFERENCE: only-managed
     services:
       # Real OpenSearch so the ingest/bootstrap integration tests (golden round-trip) run in CI,
       # not just locally. Security off — dev/CI only. Image kept in sync with versions.yaml (D42).

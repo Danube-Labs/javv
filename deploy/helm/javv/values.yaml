@@ -23,6 +23,8 @@ backend:
     JAVV_ENV: "prod"
     # debug | info | warning | error; an unknown name stops the backend at start
     JAVV_LOG_LEVEL: "info"
+    # how seldom the garbage collector makes a full collection; Python's own value is 10
+    JAVV_GC_FULL_COLLECTION_THRESHOLD: "100"
     # the zone the job schedules below are read in; a container has none of its own
     TZ: "UTC"
 

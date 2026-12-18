@@ -13,6 +13,7 @@ At *runtime* the app stays up and degrades (`/readyz` → 503) instead of crashi
 without an OpenSearch).
 """
 
+import gc
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -75,6 +76,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # issue 691: the backend runs its own background jobs, for as long as the app is up
     scheduler = start_scheduler(client, settings)
 
+    # issue 1371: fewer full collections, set only once the start has passed and just before the
+    # `finally` that puts the old values back, so a lifespan in a test leaves its process as it
+    # found it. Python 3.14.0 to 3.14.4 ignore the third threshold: say so, or the setting would
+    # look applied
+    gc_before = gc.get_threshold()
+    wanted = settings.gc_full_collection_threshold
+    gc.set_threshold(gc_before[0], gc_before[1], wanted)
+    thresholds = list(gc.get_threshold())
+    log.info("gc thresholds", thresholds=thresholds)
+    if thresholds[2] != wanted:
+        log.warning(
+            "gc full collection threshold ignored by this Python",
+            wanted=wanted,
+            thresholds=thresholds,
+        )
+
     try:
         yield
     finally:
@@ -83,4 +100,5 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # exactly the app's (a lifespan-running TEST otherwise leaves it registered for every
         # later test in the same worker: the #266 CI leak — 501-seam tests saw 200)
         register_as_of_t(None)
+        gc.set_threshold(*gc_before)
         await client.close()
