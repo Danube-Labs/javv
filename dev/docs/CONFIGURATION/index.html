@@ -2673,7 +2673,7 @@ description.</p>
 <p>A read at a past time that reads the scan history of the findings writes two lines at <code>info</code>. The scans trend and the contributors board at a past time do not write them.</p>
 <ul>
 <li><code>past-time read started</code> comes when the read starts its work. It gives <code>read</code>, <code>cluster_id</code> and <code>as_of</code>. Thus a read that does not end still shows in the log.</li>
-<li><code>past-time read</code> comes when the read ends. It gives <code>read</code>, <code>cluster_id</code>, <code>as_of</code>, <code>rows</code>, <code>pairs</code>, <code>total_ms</code> and the fields of the table below.</li>
+<li><code>past-time read</code> comes when the read ends. It gives <code>read</code>, <code>cluster_id</code>, <code>as_of</code>, <code>rows</code>, <code>pairs</code>, <code>total_ms</code> and the fields of the table below. <code>pairs</code> is the number of pairs of one scanner and one image that the read used. A read with a Digest filter reads that image only, so <code>rows</code>, <code>pairs</code> and <code>runs</code> are those of that image.</li>
 </ul>
 <p>Each field that ends in <code>_ms</code> is the time of one step, in milliseconds, except <code>total_ms</code>, <code>wait_ms</code> and <code>loop_block_max_ms</code>. A step that did not run has no field.</p>
 <table>
@@ -2742,7 +2742,7 @@ description.</p>
 </tr>
 <tr>
 <td><code>runs</code></td>
-<td>Only for a read that rebuilds the scan history: the number of scan records that the rebuild read, for all scanners and images. A long scan history gives a high number and a long step <code>runs_ms</code>.</td>
+<td>Only for a read that rebuilds the scan history: the number of scan records that the rebuild read. It counts the scan records of each scanner and image that the read used. A long scan history gives a high number and a long step <code>runs_ms</code>.</td>
 </tr>
 <tr>
 <td><code>rss_start_mib</code>, <code>rss_end_mib</code></td>
@@ -2915,7 +2915,7 @@ description.</p>
 <tr>
 <td><code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code></td>
 <td><code>3</code></td>
-<td>The most full rebuilds of the scan history that run at one time in one backend. Each read of the findings at a past time holds all the rows of its cluster in memory while it runs. Reads of the same cluster and time share one rebuild. A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read reads the rows of the latest scan of each image, and this read also takes a place. Thus one Findings screen takes one place. Above this number, a read waits for a free place. A scheduled export at a past time also takes a place. A lower number uses less memory, but a read can wait longer.</td>
+<td>The most full rebuilds of the scan history that run at one time in one backend. Each read of the findings at a past time holds all the rows of its cluster in memory while it runs. A read with a Digest filter holds only the rows of that image. Reads with the same inputs at the same past time share one rebuild. A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read reads the rows of the latest scan of each image, and this read also takes a place. Thus one Findings screen takes one place, and so does one Image page. The page of one finding takes two places: one for its image, and one for its cluster. Above this number, a read waits for a free place. A scheduled export at a past time also takes a place. A lower number uses less memory, but a read can wait longer.</td>
 </tr>
 <tr>
 <td><code>JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES</code></td>
