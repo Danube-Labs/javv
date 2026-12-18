@@ -13,6 +13,7 @@ At *runtime* the app stays up and degrades (`/readyz` → 503) instead of crashi
 without an OpenSearch).
 """
 
+import gc
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -68,6 +69,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         roles_created = await seed_default_roles(client)
         log.info("bootstrap admin", outcome=await seed_bootstrap_admin(client), roles=roles_created)
 
+    # issue 1371: fewer full collections, set only once the start has passed. The old values come
+    # back at the stop, so a lifespan in a test leaves its process as it found it
+    gc_before = gc.get_threshold()
+    gc.set_threshold(gc_before[0], gc_before[1], settings.gc_full_collection_threshold)
+    log.info("gc thresholds", thresholds=list(gc.get_threshold()))
+
     # D28/FR-23: the whole-app time-travel reader goes live with the app (M8b slice 4 — the
     # protocol is fully implemented; before this, a past-T read was 501 at the seam)
     register_as_of_t(AsOfTQuery())
@@ -83,4 +90,5 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # exactly the app's (a lifespan-running TEST otherwise leaves it registered for every
         # later test in the same worker: the #266 CI leak — 501-seam tests saw 200)
         register_as_of_t(None)
+        gc.set_threshold(*gc_before)
         await client.close()

@@ -223,6 +223,7 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-12-08 | The new reader uses the code of the rebuild on the present rows: the replay, the decisions, the SLA verdict, the filters and the counts. OpenSearch does not count the facets (Q14 B). Thus there is one engine, and the answers are equal by design. | 1318 |
 | 2026-12-08 | The first seen time of each CVE in each image comes in slice 3, because the facets count `overdue` (Q15). | 1318 |
 | 2026-12-08 | The history indices that a bootstrap made before mapping v20 do not index `kev`. Issue 1344 holds this gap (Q16). | 1344 |
+| 2026-12-18 | The backend sets the third threshold of the garbage collector when it starts, with the setting `JAVV_GC_FULL_COLLECTION_THRESHOLD` (default 100, Python has 10). The first two thresholds stay as Python gives them. The probe on the mock store gave 19% less CPU in one Findings screen at a past time (slice 2b, comments 7838771857 and 7839417012). | 1371 |
 | 2026-12-09 | Each UI change follows the 20 design laws and the 20 practical tips of `frontend/DESIGN.md` §12. A review compares a changed screen with them. | 1347 |
 | 2026-12-09 | Tip 4, tint your grays blue: text, lines and icons only. The warm paper surfaces stay. | 1347 |
 | 2026-12-09 | Tip 8, use sentence case: words only. The small uppercase mono labels stay, for example the table heads of ruling B2. | 1347 |

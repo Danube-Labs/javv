@@ -91,6 +91,10 @@ class Settings(BaseSettings):
     # issue 1363: the most pairs of a scanner and an image whose searches run at one time in one
     # rebuild. With the rebuild limit above, one backend sends at most the product of the two values
     max_concurrent_past_time_history_searches: int = Field(default=4, ge=1)
+    # issue 1371: the third threshold of the garbage collector, which the lifespan sets. A full
+    # collection walks every object of the process, and a past-time read holds the rows of a whole
+    # cluster: Python's 10 made 5 or 6 of them in one Findings screen, 100 makes 0 or 1
+    gc_full_collection_threshold: int = Field(default=100, ge=1)
     # client-events beacon (issue 453): per-principal cap on browser warn/error BATCHES per
     # minute, the same sliding-window shape as the ingest limiter and in-memory per pod (N
     # replicas ⇒ N× budget). It bounds log VOLUME, not correctness. Sized well above a normal
