@@ -51,8 +51,8 @@ async def test_the_start_logs_the_thresholds(monkeypatch) -> None:
     monkeypatch.setattr(lifespan_module, "log", structlog.wrap_logger(None, processors=[capture]))
     app = create_app()
     async with lifespan(app):
-        pass
-    lines = [line for line in capture.entries if line["event"] == "gc thresholds"]
+        # read while the app runs: a line written only at the stop is too late
+        lines = [line for line in capture.entries if line["event"] == "gc thresholds"]
     assert lines == [{"event": "gc thresholds", "log_level": "info", "thresholds": [2000, 10, 100]}]
 
 
@@ -104,8 +104,7 @@ async def test_a_python_that_ignores_the_threshold_gets_a_warning(monkeypatch) -
     monkeypatch.setattr(lifespan_module, "log", structlog.wrap_logger(None, processors=[capture]))
     app = create_app()
     async with lifespan(app):
-        pass
-    warnings = [line for line in capture.entries if line["log_level"] == "warning"]
+        warnings = [line for line in capture.entries if line["log_level"] == "warning"]
     assert warnings == [
         {
             "event": "gc full collection threshold ignored by this Python",
