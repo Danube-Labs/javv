@@ -7,9 +7,9 @@ states (`risk_accepted`/`not_affected`/`resolved`) are never overdue: overdue is
 call-to-action, not a report on settled work. `due_at == now` is due, not past-due (strict >).
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from backend.sla.policy import SlaPolicy
 
@@ -17,28 +17,47 @@ from backend.sla.policy import SlaPolicy
 HANDLED_STATES = frozenset({"risk_accepted", "not_affected", "resolved"})
 
 
-@dataclass(frozen=True)
-class Overdue:
+# a tuple, not a dataclass: a past-time read makes one for each of its 260,000 rows (issue 1371)
+class Overdue(NamedTuple):
     overdue: bool
     due_at: str | None  # ISO; None = no SLA for this finding
 
 
+_NO_SLA = Overdue(overdue=False, due_at=None)
+
+
 def compute_overdue(
-    findings: list[dict[str, Any]], *, policy: SlaPolicy, now: datetime
+    findings: list[dict[str, Any]],
+    *,
+    policy: SlaPolicy,
+    now: datetime,
+    kev: Mapping[str, bool] | None = None,
+    clock: Mapping[tuple[str, str], str] | None = None,
 ) -> dict[str, Overdue]:
-    """{finding_key: Overdue} for every input finding. Pure; caller supplies the rows."""
+    """{finding_key: Overdue} for every input finding. Pure; caller supplies the rows.
+
+    A past-time read gives two maps in place of a copy of each row (issue 1371): `kev` holds the
+    KEV value of the scan by finding_key (the row keeps `kev: null`), and `clock` the first seen
+    time of each `(cve_id, image_digest)` group, gone rows included. An entry in `clock` is the
+    clock of its group, also over an earlier own time of a row; a group with no entry takes the
+    earliest own time of its rows."""
     earliest: dict[tuple[str, str], datetime] = {}
     for doc in findings:
         key = (doc["cve_id"], doc["image_digest"])
+        if clock is not None and key in clock:
+            if key not in earliest:
+                earliest[key] = datetime.fromisoformat(clock[key])
+            continue
         seen = datetime.fromisoformat(doc["first_seen_at"])
         if key not in earliest or seen < earliest[key]:
             earliest[key] = seen
 
     out: dict[str, Overdue] = {}
     for doc in findings:
-        days = policy.days_for(severity=doc["severity"], kev=bool(doc.get("kev")))
+        is_kev = kev[doc["finding_key"]] if kev is not None else doc.get("kev")
+        days = policy.days_for(severity=doc["severity"], kev=bool(is_kev))
         if days is None or doc.get("state") in HANDLED_STATES:
-            out[doc["finding_key"]] = Overdue(overdue=False, due_at=None)
+            out[doc["finding_key"]] = _NO_SLA
             continue
         due = earliest[(doc["cve_id"], doc["image_digest"])] + timedelta(days=days)
         out[doc["finding_key"]] = Overdue(overdue=now > due, due_at=due.isoformat())
