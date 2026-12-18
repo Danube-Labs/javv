@@ -97,6 +97,12 @@
       "allowedVersions": "<3.15"
     },
     {
+      "description": "Python moves as one PR: the .python-version files (pyenv manager) and the FROM tags of the three Dockerfiles, which check-versions.sh holds equal to the patch version. CI's uv then runs the Python of the images (issue 1371)",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python"],
+      "groupName": "python"
+    },
+    {
       "description": "Stay on PrimeVue 4, the last MIT major: PrimeVue 5 uses the PrimeUI license, which needs a license key (operator ruling A, issue 597)",
       "matchPackageNames": ["primevue"],
       "allowedVersions": "<5"

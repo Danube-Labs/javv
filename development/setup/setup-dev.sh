@@ -81,7 +81,15 @@ install_build_floor() {
 
 # --- 2. Python toolchain: uv (+ uvx) and ruff -------------------------------
 install_uv() {
-  if have uv; then skip uv "$(uv --version)"; return; fi
+  # an older uv does not know the Python of .python-version and cannot make the venvs (issue 1371)
+  if have uv && [ "$(uv --version | awk '{print $2}')" = "$UV_VERSION" ]; then
+    skip uv "$(uv --version)"; return
+  fi
+  if have uv; then
+    log "Moving uv $(uv --version | awk '{print $2}') to the pin ${UV_VERSION}"
+    uv self update "${UV_VERSION}"
+    return
+  fi
   log "Installing uv ${UV_VERSION} (Astral)"
   curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh
   # uv installs to ~/.local/bin (or $CARGO_HOME); surface it for the rest of this run
