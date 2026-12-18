@@ -74,3 +74,52 @@ async def test_a_start_that_fails_keeps_the_thresholds(monkeypatch) -> None:
         async with lifespan(app):
             pass
     assert gc.get_threshold() == (1500, 9, 12)
+
+
+async def test_an_error_while_the_app_runs_sets_the_old_thresholds_again() -> None:
+    gc.set_threshold(1500, 9, 12)
+    app = create_app()
+    with pytest.raises(LookupError):
+        async with lifespan(app):
+            raise LookupError("a failure while the app serves")
+    assert gc.get_threshold() == (1500, 9, 12)
+
+
+class _PythonThatIgnoresTheThirdThreshold:
+    """The collector of Python 3.14.0 to 3.14.4: it takes the third threshold and gives 0 back."""
+
+    def __init__(self) -> None:
+        self.thresholds = (2000, 10, 0)
+
+    def get_threshold(self) -> tuple[int, int, int]:
+        return self.thresholds
+
+    def set_threshold(self, young: int, middle: int = 10, _full: int = 0) -> None:
+        self.thresholds = (young, middle, 0)
+
+
+async def test_a_python_that_ignores_the_threshold_gets_a_warning(monkeypatch) -> None:
+    monkeypatch.setattr(lifespan_module, "gc", _PythonThatIgnoresTheThirdThreshold())
+    capture = structlog.testing.LogCapture()
+    monkeypatch.setattr(lifespan_module, "log", structlog.wrap_logger(None, processors=[capture]))
+    app = create_app()
+    async with lifespan(app):
+        pass
+    warnings = [line for line in capture.entries if line["log_level"] == "warning"]
+    assert warnings == [
+        {
+            "event": "gc full collection threshold ignored by this Python",
+            "log_level": "warning",
+            "wanted": 100,
+            "thresholds": [2000, 10, 0],
+        }
+    ]
+
+
+async def test_a_python_that_takes_the_threshold_gets_no_warning(monkeypatch) -> None:
+    capture = structlog.testing.LogCapture()
+    monkeypatch.setattr(lifespan_module, "log", structlog.wrap_logger(None, processors=[capture]))
+    app = create_app()
+    async with lifespan(app):
+        pass
+    assert [line for line in capture.entries if "ignored" in line["event"]] == []

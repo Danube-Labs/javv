@@ -428,6 +428,7 @@ The chart sets no memory request and no memory limit for the backend. If you set
 - A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read holds the present rows of the cluster without their paths, and the first time of each finding at that time. The page reads the paths of its own rows only. Thus one Findings screen makes one read of the present rows and no rebuild.
 - An export of present rows at a past time reads the present rows too. It then reads the paths of the rows of the export that have paths, and holds these rows with their paths until the export ends.
 - `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` (default 3) is the most rebuilds and reads of present rows at one time ([Settings](CONFIGURATION.md#triage-search-and-exports)). More rebuilds at one time use more memory.
+- `JAVV_GC_FULL_COLLECTION_THRESHOLD` (default 100) sets how seldom the garbage collector makes a full collection ([Settings](CONFIGURATION.md#deployment)). A full collection frees garbage with cycles. A higher number uses less CPU, but this garbage stays longer in memory. In a run of 2 hours on a test store, the peak memory was the same with `100` and with the value of Python, `10`.
 
 The tables give measured values. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time.
 

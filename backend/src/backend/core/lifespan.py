@@ -69,18 +69,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         roles_created = await seed_default_roles(client)
         log.info("bootstrap admin", outcome=await seed_bootstrap_admin(client), roles=roles_created)
 
-    # issue 1371: fewer full collections, set only once the start has passed. The old values come
-    # back at the stop, so a lifespan in a test leaves its process as it found it
-    gc_before = gc.get_threshold()
-    gc.set_threshold(gc_before[0], gc_before[1], settings.gc_full_collection_threshold)
-    log.info("gc thresholds", thresholds=list(gc.get_threshold()))
-
     # D28/FR-23: the whole-app time-travel reader goes live with the app (M8b slice 4 — the
     # protocol is fully implemented; before this, a past-T read was 501 at the seam)
     register_as_of_t(AsOfTQuery())
 
     # issue 691: the backend runs its own background jobs, for as long as the app is up
     scheduler = start_scheduler(client, settings)
+
+    # issue 1371: fewer full collections, set only once the start has passed and just before the
+    # `finally` that puts the old values back, so a lifespan in a test leaves its process as it
+    # found it. Python 3.14.0 to 3.14.4 ignore the third threshold: say so, or the setting would
+    # look applied
+    gc_before = gc.get_threshold()
+    wanted = settings.gc_full_collection_threshold
+    gc.set_threshold(gc_before[0], gc_before[1], wanted)
+    thresholds = list(gc.get_threshold())
+    log.info("gc thresholds", thresholds=thresholds)
+    if thresholds[2] != wanted:
+        log.warning(
+            "gc full collection threshold ignored by this Python",
+            wanted=wanted,
+            thresholds=thresholds,
+        )
 
     try:
         yield

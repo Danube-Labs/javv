@@ -38,6 +38,7 @@ def _clear_settings_cache():
         ("JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES", "0"),
         ("JAVV_GC_FULL_COLLECTION_THRESHOLD", "0"),
         ("JAVV_GC_FULL_COLLECTION_THRESHOLD", "often"),
+        ("JAVV_GC_FULL_COLLECTION_THRESHOLD", "2147483648"),  # past the C int of gc.set_threshold
         ("JAVV_SEARCH_PIT_KEEP_ALIVE", "banana"),
         ("JAVV_SEARCH_PIT_KEEP_ALIVE", "2"),  # bare number — unit required
         ("JAVV_SEARCH_PIT_KEEP_ALIVE", "2 m"),
@@ -78,6 +79,12 @@ def test_defaults_and_legit_values_pass(monkeypatch) -> None:
     monkeypatch.setenv("JAVV_SEARCH_PIT_KEEP_ALIVE", "1500ms")
     monkeypatch.setenv("JAVV_REPORT_DRAIN_SLEEP_MS", "0")  # 0 = no throttle, legitimate in dev
     assert Settings().search_pit_keep_alive == "1500ms"
+
+
+def test_the_gc_full_collection_threshold_takes_each_value_python_takes(monkeypatch) -> None:
+    for value in ("1", "2147483647"):
+        monkeypatch.setenv("JAVV_GC_FULL_COLLECTION_THRESHOLD", value)
+        assert Settings().gc_full_collection_threshold == int(value)
 
 
 def test_the_session_cookie_is_secure_unless_switched_off(monkeypatch) -> None:
