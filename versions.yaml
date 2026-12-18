@@ -73,4 +73,4 @@ supply_chain:
   # renovate: datasource=docker depName=anchore/grype
   grype: "v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c"
   # renovate: datasource=github-releases depName=sigstore/cosign extractVersion=^v(?<version>.+)$
-  cosign: "3.1.6"
+  cosign: "3.1.7"
