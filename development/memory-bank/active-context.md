@@ -1,6 +1,6 @@
 # Active context
 
-As of: 2026-12-16
+As of: 2026-12-18
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
@@ -29,13 +29,23 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   an image (PR 1361), and it sends fewer history searches, several at one time (PR 1364).
 - Issue 1365 closed on 2026-12-11. On All clusters, a change of the scanner switch moves the page
   with motion, not in one frame (PR 1366).
+- The release PR 1389 (0.10.2) is open. It holds three PRs of issue 1371 (see Next). It merges
+  only on the word of the operator.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
 
 - Issue 1371: the Findings screen at a past time takes 30 to 43 s on a cluster with about
-  260,000 rows. Comment 7731290470 has the plan of five slices for the next patch release, after an
-  adversarial review. Each slice starts on the word of the operator.
+  260,000 rows. Comment 7731290470 has the plan, after an adversarial review. The operator added
+  slice 2b before slice 3 (comment 7839417012). Three PRs merged on 2026-12-17 and 2026-12-18:
+  - PR 1388 (slice 1): the end line of a past-time read gives `path`, `rows_ms` and
+    `loop_block_max_ms`.
+  - PR 1392 (slice 2): a past-time read of one image reads the rows of that image only. On a
+    store with about 260,000 rows, the Image page went from 33 s to 0.6 s.
+  - PR 1393 (slice 2b): the setting `JAVV_GC_FULL_COLLECTION_THRESHOLD` (default 100) makes
+    fewer full collections of the garbage collector. The Findings screen uses 16% less CPU.
+
+  Slice 3 is next. Each slice starts on the word of the operator.
 - Issue 1362: OpenSearch pages and counts the present rows at a past time. It changes ruling
   Q14 B of issue 1318, so it waits for a ruling of the operator.
 - Issue 1344: the history indices made before mapping v20 do not index `kev`.
@@ -114,6 +124,17 @@ Small items that no issue tracks.
 - With the parity test of issue 1318, the CI Pytest step of the first push of PR 1336 took 9 min
   9 s. The bar in `development/standards/testing.md` is 5 minutes. The ten CI runs before that PR
   took 5 min 12 s to 8 min 17 s.
+- The time of the parallel pass of the CI Pytest step changes with the region of the runner. The
+  log of each job names its region. Of 28 runs from 2026-12-16 to 2026-12-18:
+  - 6 runs in `us-west-2` and `us-east-1` took 361 to 390 s.
+  - 22 runs in the other regions (such as `westus2`, `eastus` and `centralus`) took 372 to 750 s.
+    16 of them took 510 s or more.
+
+  On Python 3.14.4 the runs took 361 to 687 s, and on 3.14.11 they took 378 to 750 s. The Python
+  version is not the cause. On the dev machine, the same 242 tests took 300 to 303 s on 3.14.4 and
+  299 to 301 s on 3.14.11, in three runs each. The cause of the difference between the regions is
+  not known. PR 1394 adds the step `Runner machine`, which writes the CPU of each runner to the log
+  (issue 1371).
 - A probe pressed 370 controls on 8 routes. It found three places with the quiet text on the
   press fill. After PR 1359, each of the three gives 4.60 to 1. The full probe did not run again
   (after issue 1353).
