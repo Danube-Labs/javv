@@ -2126,39 +2126,45 @@ _BLOCK_S = 0.3
 _BLOCK_FLOOR_MS = 250  # the loop is checked each 50 ms, so the value can miss up to 50 ms
 
 
-def _block(monkeypatch: pytest.MonkeyPatch, where: str, seconds: float = _BLOCK_S) -> None:
-    """Stops the event loop one time in a read: in the shared work, or in the filter step, the
-    last work of the facets."""
+def _block(monkeypatch: pytest.MonkeyPatch, seconds: float = _BLOCK_S) -> None:
+    """Stops the event loop one time in a read, in the shared work."""
     import time
 
-    real_read, real_filters = AsOfTQuery._read_present, AsOfTQuery._apply_filters
+    real_read = AsOfTQuery._read_present
 
     async def _read(self: Any, *a: Any, **kw: Any) -> list[dict[str, Any]]:
         time.sleep(seconds)
         return await real_read(self, *a, **kw)
 
-    def _filters(rows: list[dict[str, Any]], f: SearchFilters) -> list[dict[str, Any]]:
-        time.sleep(seconds)
-        return real_filters(rows, f)
-
-    if where == "shared work":
-        monkeypatch.setattr(AsOfTQuery, "_read_present", _read)
-    else:
-        monkeypatch.setattr(AsOfTQuery, "_apply_filters", staticmethod(_filters))
+    monkeypatch.setattr(AsOfTQuery, "_read_present", _read)
 
 
-@pytest.mark.parametrize("where", ["shared work", "filter"])
 async def test_the_end_line_gives_the_longest_stop_of_the_event_loop(
-    monkeypatch: pytest.MonkeyPatch, guard: Any, where: str
+    monkeypatch: pytest.MonkeyPatch, guard: Any
 ) -> None:
     """Issue 1371: work that keeps the event loop busy stops each other answer of the backend,
-    also `/healthz`. The end line gives the longest stop. The end line comes right after the
-    filter step, with no turn of the loop between the two, and the value still holds that stop."""
+    also `/healthz`. The end line gives the longest stop."""
     guard()
     _SlowRebuild().install(monkeypatch)
-    _block(monkeypatch, where)
+    _block(monkeypatch)
     capture = _capture(monkeypatch)
     await _screen(datetime(2026, 1, 1, tzinfo=UTC))[1]()
+    assert capture.entries[-1]["loop_block_max_ms"] >= _BLOCK_FLOOR_MS
+
+
+async def test_the_end_line_holds_a_stop_just_before_the_end_of_the_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue 1371: work with no `await` just before the end of a read stops the loop, and no
+    check of the loop runs after it. The end line still holds that stop. The filter step was such
+    work before it moved to a worker thread."""
+    import time
+
+    import backend.query.as_of_t as as_of_t
+
+    capture = _capture(monkeypatch)
+    with as_of_t._Steps("findings_facets", "c", datetime(2026, 1, 1, tzinfo=UTC)):
+        time.sleep(_BLOCK_S)
     assert capture.entries[-1]["loop_block_max_ms"] >= _BLOCK_FLOOR_MS
 
 
@@ -2185,7 +2191,7 @@ async def test_each_read_gives_its_own_stop_of_the_loop(
     to 0.5 s in the second read."""
     guard()
     _SlowRebuild(delay=0.2).install(monkeypatch)
-    _block(monkeypatch, "shared work", seconds=1.0)
+    _block(monkeypatch, seconds=1.0)
     capture = _capture(monkeypatch)
     _, facets, new_findings = _screen(datetime(2026, 1, 1, tzinfo=UTC))
     first = asyncio.create_task(facets())

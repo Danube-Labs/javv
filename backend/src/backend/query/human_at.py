@@ -17,6 +17,7 @@ not expired at T. Composition/precedence over the reconstructed findings is the 
 (slice 3, reusing M5c's precedence) — this module only supplies the two ingredients.
 """
 
+import asyncio
 from datetime import datetime
 from typing import Any
 
@@ -180,11 +181,19 @@ async def finding_states_at(
     prefix: str = "",
 ) -> dict[str, dict[str, Any]]:
     """finding_key → the human fields as they stood at T (defaults for untouched findings)."""
-    keys = set(finding_keys)
     direct = await _direct_rows(client, cluster_id, t, finding_keys, prefix)
     bulk = await _bulk_rows(client, cluster_id, t, prefix)
-    candidates = _expand(direct, bulk, keys)
+    # one state for each finding of a cluster: in a worker thread, so the event loop answers
+    # other requests in the meantime (issue 1371)
+    return await asyncio.to_thread(states_of, direct, bulk, finding_keys)
 
+
+def states_of(
+    direct: list[dict[str, Any]], bulk: list[dict[str, Any]], finding_keys: list[str]
+) -> dict[str, dict[str, Any]]:
+    """The human fields of each finding of `finding_keys` from the audit rows of
+    `finding_states_at`."""
+    candidates = _expand(direct, bulk, set(finding_keys))
     result: dict[str, dict[str, Any]] = {}
     for fk in finding_keys:
         state = dict(HUMAN_DEFAULTS)
