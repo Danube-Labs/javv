@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.10.2](https://github.com/Danube-Labs/javv/compare/v0.10.1...v0.10.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* a past-time read of one image reads that image only ([#1392](https://github.com/Danube-Labs/javv/issues/1392)) ([26314af](https://github.com/Danube-Labs/javv/commit/26314af176f3157a44717a5731b0a0192e7d1b48))
+* the backend makes fewer full collections of the garbage collector ([#1393](https://github.com/Danube-Labs/javv/issues/1393)) ([c72b771](https://github.com/Danube-Labs/javv/commit/c72b7713036b77fc402d4beed6e8f8e677dd7fa2))
+* the end line of a past-time read names its path and the stops of the event loop ([#1388](https://github.com/Danube-Labs/javv/issues/1388)) ([5499704](https://github.com/Danube-Labs/javv/commit/549970464d202978f8e1932ece6dfbed9fa6ea0e))
+* the sla step of a past-time read does not copy each row ([#1398](https://github.com/Danube-Labs/javv/issues/1398)) ([804a244](https://github.com/Danube-Labs/javv/commit/804a244ba86ccbf348063381b4e864a293bc944e)), closes [#1371](https://github.com/Danube-Labs/javv/issues/1371)
+
 ## [0.10.1](https://github.com/Danube-Labs/javv/compare/v0.10.0...v0.10.1) (2026-12-16)
 
 
