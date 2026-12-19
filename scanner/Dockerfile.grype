@@ -8,7 +8,7 @@ ARG GRYPE_VERSION=0.122.1
 FROM anchore/grype:v${GRYPE_VERSION} AS grype
 
 # tag + digest: the digest makes the build reproducible; Renovate updates both
-FROM python:3.14.11-alpine@sha256:f7fe79c2ed17558835aaeeaa1a5236a14834ce5341bd1ef89d93646b9feaa7b3
+FROM python:3.14.11-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
 # the digest pins the start; the upgrade adds the OS security fixes released after it (issue 1172)
 RUN apk upgrade --no-cache
 # the apps run from their venv, so the base image's pip only brings findings (issue 1263); `rm`,
