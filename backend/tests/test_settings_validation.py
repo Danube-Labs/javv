@@ -36,6 +36,7 @@ def _clear_settings_cache():
         ("JAVV_MAX_CONCURRENT_PITS_PER_PRINCIPAL", "0"),
         ("JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS", "0"),
         ("JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES", "0"),
+        ("JAVV_PAST_TIME_CPU_THREADS", "0"),
         ("JAVV_GC_FULL_COLLECTION_THRESHOLD", "0"),
         ("JAVV_GC_FULL_COLLECTION_THRESHOLD", "often"),
         ("JAVV_GC_FULL_COLLECTION_THRESHOLD", "2147483648"),  # past the C int of gc.set_threshold

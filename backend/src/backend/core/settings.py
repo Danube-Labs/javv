@@ -97,9 +97,9 @@ class Settings(BaseSettings):
     # le: gc.set_threshold takes a C int, and a larger value would stop the start without a name
     gc_full_collection_threshold: int = Field(default=100, ge=1, le=2**31 - 1)
     # issue 1371: the threads of the CPU steps of the past-time reads (`query/cpu.py`). The
-    # interpreter lock runs one at a time, so a thread more gives no speed, only a longer wait of
-    # the event loop
-    past_time_cpu_threads: int = Field(default=2, ge=1)
+    # interpreter lock runs one at a time. On the mock store, two Findings screens took 50 s with
+    # 1 thread, 112 to 124 s with 2 and 122 to 133 s with 4
+    past_time_cpu_threads: int = Field(default=1, ge=1)
     # client-events beacon (issue 453): per-principal cap on browser warn/error BATCHES per
     # minute, the same sliding-window shape as the ingest limiter and in-memory per pod (N
     # replicas ⇒ N× budget). It bounds log VOLUME, not correctness. Sized well above a normal
