@@ -54,7 +54,7 @@ class _Call:
 
 def _record(owner: Any, name: str, calls: list[_Call]) -> Any:
     """`name` with its thread recorded on each call, and a delay on its first call only, so the
-    seven reads stay short."""
+    eight reads stay short."""
     real: Callable[..., Any] = getattr(owner, name)
 
     def wrapper(*a: Any, **kw: Any) -> Any:

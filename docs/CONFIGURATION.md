@@ -88,7 +88,7 @@ A read at a past time that reads the scan history of the findings writes two lin
 - `past-time read started` comes when the read starts its work. It gives `read`, `cluster_id` and `as_of`. Thus a read that does not end still shows in the log.
 - `past-time read` comes when the read ends. It gives `read`, `cluster_id`, `as_of`, `rows`, `pairs`, `total_ms` and the fields of the table below. `pairs` is the number of pairs of one scanner and one image that the read used. A read with a Digest filter reads that image only, so `rows`, `pairs` and `runs` are those of that image.
 
-Each field that ends in `_ms` is the time of one step, in milliseconds, except `total_ms`, `wait_ms` and `loop_block_max_ms`. A step that did not run has no field. The steps `rows`, `first_seen`, `replay`, `build`, `sla` and `filter` do their CPU work in a worker thread. Thus the backend answers other requests, also `/healthz`, during that work. The time of a step is still its wall time.
+Each field that ends in `_ms` is the time of one step, in milliseconds, except `total_ms`, `wait_ms` and `loop_block_max_ms`. A step that did not run has no field. The steps `rows`, `first_seen`, `replay`, `build`, `sla` and `filter` do most of their CPU work in a worker thread. Thus the backend answers other requests, also `/healthz`, during that work. The time of a step is still its wall time.
 
 | Field | What it gives |
 |---|---|
