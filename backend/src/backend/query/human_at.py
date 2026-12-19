@@ -17,13 +17,13 @@ not expired at T. Composition/precedence over the reconstructed findings is the 
 (slice 3, reusing M5c's precedence) — this module only supplies the two ingredients.
 """
 
-import asyncio
 from datetime import datetime
 from typing import Any
 
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
 from backend.decisions.lifecycle import DECISIONS_INDEX
+from backend.query.cpu import run_cpu
 from backend.query.paging import search_to_exhaustion
 
 REPLAY_FIELDS = ("state", "assignee", "notes", "vex_justification")
@@ -185,7 +185,7 @@ async def finding_states_at(
     bulk = await _bulk_rows(client, cluster_id, t, prefix)
     # one state for each finding of a cluster: in a worker thread, so the event loop answers
     # other requests in the meantime (issue 1371)
-    return await asyncio.to_thread(states_of, direct, bulk, finding_keys)
+    return await run_cpu(states_of, direct, bulk, finding_keys)
 
 
 def states_of(

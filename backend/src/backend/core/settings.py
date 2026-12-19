@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     # cluster: Python's 10 made 5 or 6 of them in one Findings screen, 100 makes 0 or 1
     # le: gc.set_threshold takes a C int, and a larger value would stop the start without a name
     gc_full_collection_threshold: int = Field(default=100, ge=1, le=2**31 - 1)
+    # issue 1371: the threads of the CPU steps of the past-time reads (`query/cpu.py`). The
+    # interpreter lock runs one at a time, so a thread more gives no speed, only a longer wait of
+    # the event loop
+    past_time_cpu_threads: int = Field(default=2, ge=1)
     # client-events beacon (issue 453): per-principal cap on browser warn/error BATCHES per
     # minute, the same sliding-window shape as the ingest limiter and in-memory per pod (N
     # replicas ⇒ N× budget). It bounds log VOLUME, not correctness. Sized well above a normal

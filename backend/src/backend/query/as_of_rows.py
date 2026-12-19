@@ -13,12 +13,12 @@ That read still visits the committed history: one pass for each page of findings
 commit keys (issue 1318, review of PR 1348).
 """
 
-import asyncio
 from datetime import datetime
 from typing import Any
 
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
+from backend.query.cpu import run_cpu
 from backend.query.paging import search_to_exhaustion
 from backend.query.pit import _ROW_PAGE, _TERMS_CHUNK, _lte
 
@@ -64,7 +64,7 @@ async def present_raws(
         )
         # a batch can hold the rows of a whole cluster: the loop runs in a worker thread, so the
         # event loop answers other requests in the meantime (issue 1371)
-        raws += await asyncio.to_thread(rows_of_hits, hits, by_key, seen)
+        raws += await run_cpu(rows_of_hits, hits, by_key, seen)
     return raws
 
 
@@ -163,7 +163,7 @@ async def first_seen_by_finding(
             if agg is None:
                 break
             # up to 50,000 buckets: in a worker thread, as the rows (issue 1371)
-            await asyncio.to_thread(merge_first_seen, out, agg["buckets"])
+            await run_cpu(merge_first_seen, out, agg["buckets"])
             after = agg.get("after_key")
             if after is None or not agg["buckets"]:
                 break

@@ -67,6 +67,7 @@ from backend.query.as_of_rows import (
     present_raws,
     set_first_seen,
 )
+from backend.query.cpu import run_cpu
 from backend.query.human_at import decisions_active_at, finding_states_at
 from backend.query.paging import search_to_exhaustion
 from backend.query.pit import latest_committed_runs
@@ -693,7 +694,7 @@ class AsOfTQuery:
                     client, cluster_id, t, prefix=prefix, image_digest=image_digest
                 )
                 # the rows are not shared yet: only this read changes them (issue 1371)
-                clock = await asyncio.to_thread(set_first_seen, raws, first)
+                clock = await run_cpu(set_first_seen, raws, first)
                 # one entry for each finding at T, gone ones too: free it before the build
                 del first
         steps.rows = len(raws)
@@ -785,9 +786,9 @@ class AsOfTQuery:
         # the CPU work of the two steps below runs in a worker thread, so the event loop answers
         # other requests in the meantime: on a large cluster each step takes seconds (issue 1371)
         with steps.step("build"):
-            rows = await asyncio.to_thread(_build_rows, raws, humans, decisions, t.isoformat())
+            rows = await run_cpu(_build_rows, raws, humans, decisions, t.isoformat())
         with steps.step("sla"):
-            kev = await asyncio.to_thread(_kev_map, raws)
+            kev = await run_cpu(_kev_map, raws)
             await self._decorate_overdue(client, rows, t, kev=kev, prefix=prefix, clock=clock)
         return rows
 
@@ -853,7 +854,7 @@ class AsOfTQuery:
         # The policy is a search: it stays on the event loop, and the verdicts go to a worker
         # thread (issue 1371)
         policy = await read_sla_policy(client, prefix=prefix)
-        await asyncio.to_thread(_judge_rows, rows, policy=policy, now=t, kev=kev, clock=clock)
+        await run_cpu(_judge_rows, rows, policy=policy, now=t, kev=kev, clock=clock)
 
     # --- the protocol surface ------------------------------------------------
 
@@ -1009,7 +1010,7 @@ class AsOfTQuery:
         # the filter step of each read runs in a worker thread: on a large cluster it takes
         # seconds, and the event loop answers other requests in the meantime (issue 1371)
         with steps.step("filter"):
-            return await asyncio.to_thread(self._sort_rows, reconstructed, filters, sort, order)
+            return await run_cpu(self._sort_rows, reconstructed, filters, sort, order)
 
     def _sort_rows(
         self, reconstructed: list[dict[str, Any]], filters: SearchFilters, sort: str, order: str
@@ -1053,7 +1054,7 @@ class AsOfTQuery:
                 locations=locations,
             )
             with steps.step("filter"):
-                page, next_cursor = await asyncio.to_thread(
+                page, next_cursor = await run_cpu(
                     self._page_of, rows, cursor, sort, order, size, locations
                 )
             page = await self._with_paths(
@@ -1122,7 +1123,7 @@ class AsOfTQuery:
                 client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
             with steps.step("filter"):
-                out = await asyncio.to_thread(
+                out = await run_cpu(
                     self._count_facets, reconstructed, filters, chosen, all_filters, contains
                 )
         return out
@@ -1205,7 +1206,7 @@ class AsOfTQuery:
                 client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
             with steps.step("filter"):
-                page, next_cursor = await asyncio.to_thread(
+                page, next_cursor = await run_cpu(
                     self._count_groups, reconstructed, filters, by, after, size
                 )
         return {"data": page, "next_cursor": next_cursor}
@@ -1258,7 +1259,7 @@ class AsOfTQuery:
                 client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
             with steps.step("filter"):
-                ranked = await asyncio.to_thread(self._rank_images, reconstructed, filters, digests)
+                ranked = await run_cpu(self._rank_images, reconstructed, filters, digests)
         return {"images": ranked}
 
     def _rank_images(
@@ -1339,7 +1340,7 @@ class AsOfTQuery:
             start = t.date() - timedelta(days=days)
             end = t.date()
             with steps.step("filter"):
-                new, resolved = await asyncio.to_thread(self._count_trend, raws, start, end)
+                new, resolved = await run_cpu(self._count_trend, raws, start, end)
 
         return {
             "new": _day_axis(new, start, end),
@@ -1395,9 +1396,7 @@ class AsOfTQuery:
             start = t.date() - timedelta(days=days)
             end = t.date()
             with steps.step("filter"):
-                per_severity = await asyncio.to_thread(
-                    self._count_new, reconstructed, filters, start, end
-                )
+                per_severity = await run_cpu(self._count_new, reconstructed, filters, start, end)
         return {"series": _day_axis(per_severity, start, end), "days": days, "interval": "day"}
 
     def _count_new(
