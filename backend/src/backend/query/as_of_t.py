@@ -822,19 +822,15 @@ class AsOfTQuery:
             return
         # the D21 group clock across the WHOLE reconstruction (siblings included), judged at T
         # with the recorded KEV value; the row itself keeps `kev: null` (issue 1000, D2). The
-        # present rows alone do not hold the gone siblings, so their clock comes from `clock`
-        judged = [
-            dict(r, kev=kev[r["finding_key"]])
-            if clock is None
-            else dict(
-                r,
-                kev=kev[r["finding_key"]],
-                first_seen_at=clock.get((r["cve_id"], r["image_digest"]), r["first_seen_at"]),
-            )
-            for r in rows
-        ]
+        # present rows alone do not hold the gone siblings, so their clock comes from `clock`.
+        # The two maps go to compute_overdue as they are: a copy of each row was the largest
+        # cost of this step on a large cluster (issue 1371)
         verdicts = compute_overdue(
-            judged, policy=await read_sla_policy(client, prefix=prefix), now=t
+            rows,
+            policy=await read_sla_policy(client, prefix=prefix),
+            now=t,
+            kev=kev,
+            clock=clock,
         )
         for row in rows:
             v = verdicts[row["finding_key"]]

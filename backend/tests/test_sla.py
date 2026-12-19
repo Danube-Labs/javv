@@ -14,8 +14,10 @@ Rulings pinned here:
 - Storage: fleet-wide `system-config` doc (`sla`), LifecycleSettings pattern, read live per request.
 """
 
+import copy
 import uuid
 from datetime import UTC, datetime
+from typing import cast
 
 import httpx
 import pytest
@@ -23,7 +25,9 @@ from opensearchpy import AsyncOpenSearch
 
 from backend.auth.passwords import hash_password
 from backend.main import create_app
-from backend.sla.overdue import compute_overdue
+from backend.query import as_of_t
+from backend.query.as_of_t import AsOfTQuery
+from backend.sla.overdue import Overdue, compute_overdue
 from backend.sla.policy import SlaPolicy
 from os_env import OS_URL, requires_opensearch
 
@@ -99,6 +103,117 @@ def test_boundary_exactly_at_deadline_is_not_overdue() -> None:
     got = compute_overdue([edge], policy=SlaPolicy(), now=NOW)
     assert not got["fk-edge"].overdue
     assert got["fk-edge"].due_at == "2026-07-10T00:00:00+00:00"
+
+
+# --- the two maps of a past-time read (issue 1371): no copy of each row ------------------------
+
+# A past-time row keeps `kev: null` (issue 1000): the verdict takes the KEV value of the scan from
+# `kev`. Its group clock comes from `clock`, which also holds the gone rows of the group.
+PAST_ROWS = [
+    # the clock wins over an earlier own time: 2 days old by the clock (high, not overdue), but
+    # 9 days old by its own time (overdue)
+    f("fk-clock", cve_id="CVE-A", kev=None, first_seen_at="2026-07-01T00:00:00+00:00"),
+    # a group of two rows with no entry in `clock`: the earliest own time, 9 days (overdue both)
+    f("fk-own-old", cve_id="CVE-B", kev=None, first_seen_at="2026-07-01T00:00:00+00:00"),
+    f("fk-own-new", cve_id="CVE-B", kev=None, first_seen_at="2026-07-09T00:00:00+00:00"),
+    # KEV by the map only: a low is due in 1 day, so 2 days by the clock is overdue
+    f(
+        "fk-kev",
+        cve_id="CVE-C",
+        severity="low",
+        kev=None,
+        first_seen_at="2026-07-09T00:00:00+00:00",
+    ),
+    # an own time that is not parsed: its group has an entry in `clock`
+    f("fk-clock-only", cve_id="CVE-A", kev=None, first_seen_at=""),
+    f("fk-handled", cve_id="CVE-D", state="resolved", kev=None),
+    f("fk-negligible", cve_id="CVE-E", severity="negligible", kev=None),
+    f("fk-unknown", cve_id="CVE-F", severity="unknown", kev=None),
+    # the verbatim word of a scanner
+    f("fk-verbatim", cve_id="CVE-G", severity="CRITICAL", kev=None),
+]
+PAST_KEV = {r["finding_key"]: r["finding_key"] == "fk-kev" for r in PAST_ROWS}
+PAST_CLOCK = {
+    ("CVE-A", "sha256:aaa"): "2026-07-08T00:00:00+00:00",
+    ("CVE-C", "sha256:aaa"): "2026-07-08T00:00:00+00:00",
+    ("CVE-D", "sha256:aaa"): "2020-01-01T00:00:00+00:00",
+    ("CVE-E", "sha256:aaa"): "2020-01-01T00:00:00+00:00",
+    ("CVE-F", "sha256:aaa"): "2020-01-01T00:00:00+00:00",
+    ("CVE-G", "sha256:aaa"): "2026-07-01T00:00:00+00:00",
+    ("CVE-Z", "sha256:zzz"): "not a time: a group with no row is not read",
+}
+
+
+def _copied(rows, *, kev, clock):
+    """The rows as the past-time read gave them before issue 1371: one copy of each row."""
+    return [
+        dict(r, kev=kev[r["finding_key"]])
+        if clock is None
+        else dict(
+            r,
+            kev=kev[r["finding_key"]],
+            first_seen_at=clock.get((r["cve_id"], r["image_digest"]), r["first_seen_at"]),
+        )
+        for r in rows
+    ]
+
+
+def test_the_two_maps_give_the_verdicts_of_copied_rows() -> None:
+    got = compute_overdue(PAST_ROWS, policy=SlaPolicy(), now=NOW, kev=PAST_KEV, clock=PAST_CLOCK)
+    want = compute_overdue(
+        _copied(PAST_ROWS, kev=PAST_KEV, clock=PAST_CLOCK), policy=SlaPolicy(), now=NOW
+    )
+    assert got == want
+    # the rows tell the rules apart: each of these verdicts changes when one rule breaks
+    assert got["fk-clock"] == Overdue(overdue=False, due_at="2026-07-15T00:00:00+00:00")
+    assert got["fk-own-old"].overdue and got["fk-own-new"].overdue
+    assert got["fk-own-new"].due_at == "2026-07-08T00:00:00+00:00"
+    assert got["fk-kev"] == Overdue(overdue=True, due_at="2026-07-09T00:00:00+00:00")
+    assert got["fk-clock-only"] == got["fk-clock"]
+    for key in ("fk-handled", "fk-negligible", "fk-unknown"):
+        assert got[key] == Overdue(overdue=False, due_at=None)
+    assert got["fk-verbatim"] == Overdue(overdue=True, due_at="2026-07-03T00:00:00+00:00")
+
+
+def test_with_no_clock_the_rows_give_the_clock() -> None:
+    # the rebuild of the history: every row of a group is in the reconstruction
+    rows = [r for r in PAST_ROWS if r["first_seen_at"]]
+    got = compute_overdue(rows, policy=SlaPolicy(), now=NOW, kev=PAST_KEV)
+    want = compute_overdue(_copied(rows, kev=PAST_KEV, clock=None), policy=SlaPolicy(), now=NOW)
+    assert got == want
+    assert got["fk-clock"] == Overdue(overdue=True, due_at="2026-07-08T00:00:00+00:00")
+
+
+def test_the_maps_do_not_change_the_rows() -> None:
+    before = copy.deepcopy(PAST_ROWS)
+    compute_overdue(PAST_ROWS, policy=SlaPolicy(), now=NOW, kev=PAST_KEV, clock=PAST_CLOCK)
+    assert before == PAST_ROWS
+
+
+def test_overdue_is_a_tuple_of_two_fields() -> None:
+    verdict = Overdue(overdue=True, due_at="2026-07-09T00:00:00+00:00")
+    assert isinstance(verdict, tuple)
+    assert verdict._fields == ("overdue", "due_at")
+    assert verdict == (True, "2026-07-09T00:00:00+00:00")
+
+
+async def test_a_past_time_row_keeps_its_kev_and_its_own_first_seen(monkeypatch) -> None:
+    async def policy(client, *, prefix=""):
+        return SlaPolicy()
+
+    monkeypatch.setattr(as_of_t, "read_sla_policy", policy)
+    rows = copy.deepcopy(PAST_ROWS)
+    # the policy read is replaced above, so the client is never used
+    client = cast(AsyncOpenSearch, object())
+    await AsOfTQuery()._decorate_overdue(
+        client, rows, NOW, kev=PAST_KEV, prefix="", clock=PAST_CLOCK
+    )
+    want = compute_overdue(PAST_ROWS, policy=SlaPolicy(), now=NOW, kev=PAST_KEV, clock=PAST_CLOCK)
+    for row, source in zip(rows, PAST_ROWS, strict=True):
+        assert row["kev"] is None
+        assert row["first_seen_at"] == source["first_seen_at"]
+        verdict = want[row["finding_key"]]
+        assert (row["overdue"], row["due_at"]) == (verdict.overdue, verdict.due_at)
 
 
 # --- routes (integration): read for all, write admin-gated + journaled -----------------
