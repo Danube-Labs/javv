@@ -83,8 +83,8 @@ backend:
     JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS: "3"
     # in one rebuild, the images whose history searches run at one time
     JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES: "4"
-    # the threads of the CPU work of the reads at a past time
-    JAVV_PAST_TIME_CPU_THREADS: "1"
+    # the CPU work of a read at a past time between two answers to other requests, in ms
+    JAVV_PAST_TIME_YIELD_MS: "20"
     # batches of browser warnings and errors that one user can send in one minute
     # (a batch holds 20 at most)
     JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE: "60"

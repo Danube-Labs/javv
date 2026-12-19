@@ -67,13 +67,13 @@ from backend.query.as_of_rows import (
     present_raws,
     set_first_seen,
 )
-from backend.query.cpu import run_cpu
+from backend.query.cpu import PAUSE_EVERY, Step, run_cpu
 from backend.query.human_at import decisions_active_at, finding_states_at
 from backend.query.paging import search_to_exhaustion
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters
 from backend.query.trends import ScanFilters
-from backend.sla.overdue import compute_overdue
+from backend.sla.overdue import overdue_steps
 from backend.sla.policy import SlaPolicy, read_sla_policy
 
 log = structlog.get_logger()
@@ -488,11 +488,13 @@ def _build_rows(
     humans: dict[str, dict[str, Any]],
     decisions: list[dict[str, Any]],
     iso: str,
-) -> list[dict[str, Any]]:
+) -> Step[list[dict[str, Any]]]:
     """The wire rows at T (`iso`) from the scanner rows, the human fields of the replay and the
     decisions active at T."""
     rows: list[dict[str, Any]] = []
-    for raw in raws:
+    for i, raw in enumerate(raws):
+        if not i % PAUSE_EVERY:
+            yield
         fk = raw["occurrence"]["finding_key"]
         human = dict(humans[fk])
         human["state_decision_id"] = None
@@ -509,10 +511,15 @@ def _build_rows(
     return rows
 
 
-def _kev_map(raws: list[dict[str, Any]]) -> dict[str, bool]:
+def _kev_map(raws: list[dict[str, Any]]) -> Step[dict[str, bool]]:
     """finding_key → KEV as the scan recorded it (issue 1000). A history row written before
     mapping v20 has no value, so that finding gets the deadline of its severity."""
-    return {r["occurrence"]["finding_key"]: bool(r["occurrence"].get("kev")) for r in raws}
+    kev: dict[str, bool] = {}
+    for i, r in enumerate(raws):
+        if not i % PAUSE_EVERY:
+            yield
+        kev[r["occurrence"]["finding_key"]] = bool(r["occurrence"].get("kev"))
+    return kev
 
 
 def _judge_rows(
@@ -522,11 +529,13 @@ def _judge_rows(
     now: datetime,
     kev: dict[str, bool],
     clock: dict[tuple[str, str], str] | None,
-) -> None:
+) -> Step[None]:
     """Sets `overdue` and `due_at` of each row. The two maps go to compute_overdue as they are:
     a copy of each row was the largest cost of this step on a large cluster (issue 1371)."""
-    verdicts = compute_overdue(rows, policy=policy, now=now, kev=kev, clock=clock)
-    for row in rows:
+    verdicts = yield from overdue_steps(rows, policy=policy, now=now, kev=kev, clock=clock)
+    for i, row in enumerate(rows):
+        if not i % PAUSE_EVERY:
+            yield
         v = verdicts[row["finding_key"]]
         row["overdue"] = v.overdue
         row["due_at"] = v.due_at
@@ -694,7 +703,7 @@ class AsOfTQuery:
                     client, cluster_id, t, prefix=prefix, image_digest=image_digest
                 )
                 # the rows are not shared yet: only this read changes them (issue 1371)
-                clock = await run_cpu(set_first_seen, raws, first)
+                clock = await run_cpu(set_first_seen(raws, first))
                 # one entry for each finding at T, gone ones too: free it before the build
                 del first
         steps.rows = len(raws)
@@ -783,12 +792,12 @@ class AsOfTQuery:
             )
         with steps.step("decisions"):
             decisions = await decisions_active_at(client, cluster_id, t, prefix=prefix)
-        # the CPU work of the two steps below runs in a worker thread, so the event loop answers
-        # other requests in the meantime: on a large cluster each step takes seconds (issue 1371)
+        # on a large cluster each of the two steps below takes seconds: their CPU work gives the
+        # event loop turns, so the backend answers other requests in the meantime (issue 1371)
         with steps.step("build"):
-            rows = await run_cpu(_build_rows, raws, humans, decisions, t.isoformat())
+            rows = await run_cpu(_build_rows(raws, humans, decisions, t.isoformat()))
         with steps.step("sla"):
-            kev = await run_cpu(_kev_map, raws)
+            kev = await run_cpu(_kev_map(raws))
             await self._decorate_overdue(client, rows, t, kev=kev, prefix=prefix, clock=clock)
         return rows
 
@@ -851,10 +860,9 @@ class AsOfTQuery:
         # the D21 group clock across the WHOLE reconstruction (siblings included), judged at T
         # with the recorded KEV value; the row itself keeps `kev: null` (issue 1000, D2). The
         # present rows alone do not hold the gone siblings, so their clock comes from `clock`.
-        # The policy is a search: it stays on the event loop, and the verdicts go to a worker
-        # thread (issue 1371)
+        # The policy is a search, and the verdicts are a step (issue 1371)
         policy = await read_sla_policy(client, prefix=prefix)
-        await run_cpu(_judge_rows, rows, policy=policy, now=t, kev=kev, clock=clock)
+        await run_cpu(_judge_rows(rows, policy=policy, now=t, kev=kev, clock=clock))
 
     # --- the protocol surface ------------------------------------------------
 
@@ -1007,15 +1015,26 @@ class AsOfTQuery:
         reconstructed = await self._rows(
             client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
         )
-        # the filter step of each read runs in a worker thread: on a large cluster it takes
-        # seconds, and the event loop answers other requests in the meantime (issue 1371)
+        # the filter step of each read gives the event loop turns: on a large cluster it takes
+        # seconds, and the backend answers other requests in the meantime (issue 1371)
         with steps.step("filter"):
-            return await run_cpu(self._sort_rows, reconstructed, filters, sort, order)
+            return await run_cpu(self._sort_rows(reconstructed, filters, sort, order))
+
+    def _filtered(self, rows: list[dict[str, Any]], f: SearchFilters) -> Step[list[dict[str, Any]]]:
+        """`_apply_filters` as a step (`query/cpu.py`), in blocks of `PAUSE_EVERY` rows. Each
+        block goes through `self._apply_filters`, so a subclass that changes it changes the step."""
+        if not rows:
+            return self._apply_filters(rows, f)
+        out: list[dict[str, Any]] = []
+        for start in range(0, len(rows), PAUSE_EVERY):
+            yield
+            out += self._apply_filters(rows[start : start + PAUSE_EVERY], f)
+        return out
 
     def _sort_rows(
         self, reconstructed: list[dict[str, Any]], filters: SearchFilters, sort: str, order: str
-    ) -> list[dict[str, Any]]:
-        rows = self._apply_filters(reconstructed, filters)
+    ) -> Step[list[dict[str, Any]]]:
+        rows = yield from self._filtered(reconstructed, filters)
 
         def _key(r: dict[str, Any]) -> Any:
             v = r.get(sort)
@@ -1055,7 +1074,7 @@ class AsOfTQuery:
             )
             with steps.step("filter"):
                 page, next_cursor = await run_cpu(
-                    self._page_of, rows, cursor, sort, order, size, locations
+                    self._page_of(rows, cursor, sort, order, size, locations)
                 )
             page = await self._with_paths(
                 client, cluster_id, page, filters, locations=locations, steps=steps, prefix=prefix
@@ -1074,7 +1093,7 @@ class AsOfTQuery:
         order: str,
         size: int,
         locations: bool,
-    ) -> tuple[list[dict[str, Any]], str | None]:
+    ) -> Step[tuple[list[dict[str, Any]], str | None]]:
         """The page after `cursor` and the cursor of the next page."""
         if cursor is not None:
             c = _decode(cursor)
@@ -1082,7 +1101,13 @@ class AsOfTQuery:
             if c.get("s") != sort or c.get("o") != order:
                 raise ValueError("invalid cursor")
             last_key = c.get("k")
-            idx = next((i for i, r in enumerate(rows) if r["finding_key"] == last_key), None)
+            idx = None
+            for i, r in enumerate(rows):
+                if not i % PAUSE_EVERY:
+                    yield
+                if r["finding_key"] == last_key:
+                    idx = i
+                    break
             rows_after = rows[idx + 1 :] if idx is not None else rows
         else:
             rows_after = rows
@@ -1124,7 +1149,7 @@ class AsOfTQuery:
             )
             with steps.step("filter"):
                 out = await run_cpu(
-                    self._count_facets, reconstructed, filters, chosen, all_filters, contains
+                    self._count_facets(reconstructed, filters, chosen, all_filters, contains)
                 )
         return out
 
@@ -1135,8 +1160,8 @@ class AsOfTQuery:
         chosen: list[str],
         all_filters: bool,
         contains: str | None,
-    ) -> dict[str, Any]:
-        rows = self._apply_filters(reconstructed, filters)
+    ) -> Step[dict[str, Any]]:
+        rows = yield from self._filtered(reconstructed, filters)
         facets: dict[str, list[dict[str, Any]]] = {}
         for field in chosen:
             if field in _EMPTY_FACETS:  # whitelisted but unrecorded at T — explicit empty
@@ -1145,10 +1170,14 @@ class AsOfTQuery:
             # mirrors the live facet: the same filters per facet (issues 949, 979 and 999)
             own_filters = filters if all_filters else counting_filters(filters, field)
             counted = (
-                rows if own_filters == filters else self._apply_filters(reconstructed, own_filters)
+                rows
+                if own_filters == filters
+                else (yield from self._filtered(reconstructed, own_filters))
             )
             counts: dict[Any, dict[str, Any]] = {}
-            for r in counted:
+            for i, r in enumerate(counted):
+                if not i % PAUSE_EVERY:
+                    yield
                 if field == "unassigned":
                     # issue 349 §1: an expression, not a stored key — an owner is a NON-EMPTY
                     # assignee (a cleared one is ""), the same reading as the live filter agg
@@ -1207,7 +1236,7 @@ class AsOfTQuery:
             )
             with steps.step("filter"):
                 page, next_cursor = await run_cpu(
-                    self._count_groups, reconstructed, filters, by, after, size
+                    self._count_groups(reconstructed, filters, by, after, size)
                 )
         return {"data": page, "next_cursor": next_cursor}
 
@@ -1218,10 +1247,13 @@ class AsOfTQuery:
         by: str,
         after: str | None,
         size: int,
-    ) -> tuple[list[dict[str, Any]], str | None]:
+    ) -> Step[tuple[list[dict[str, Any]], str | None]]:
         """The page of groups after the key `after`, and the cursor of the next page."""
         buckets: dict[str, dict[str, Any]] = {}
-        for r in self._apply_filters(reconstructed, filters):
+        rows = yield from self._filtered(reconstructed, filters)
+        for i, r in enumerate(rows):
+            if not i % PAUSE_EVERY:
+                yield
             keys = r[by] if by == "namespaces" else [r[by]]
             for key in keys or []:
                 if key is None:
@@ -1259,15 +1291,18 @@ class AsOfTQuery:
                 client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
             with steps.step("filter"):
-                ranked = await run_cpu(self._rank_images, reconstructed, filters, digests)
+                ranked = await run_cpu(self._rank_images(reconstructed, filters, digests))
         return {"images": ranked}
 
     def _rank_images(
         self, reconstructed: list[dict[str, Any]], filters: SearchFilters, digests: list[str]
-    ) -> list[dict[str, Any]]:
+    ) -> Step[list[dict[str, Any]]]:
         running = set(digests)
         counts: dict[str, dict[str, dict[str, int]]] = {}
-        for r in self._apply_filters(reconstructed, filters):
+        rows = yield from self._filtered(reconstructed, filters)
+        for i, r in enumerate(rows):
+            if not i % PAUSE_EVERY:
+                yield
             if r["image_digest"] not in running:
                 continue
             per = counts.setdefault(r["image_digest"], {}).setdefault(r["scanner"], {})
@@ -1340,7 +1375,7 @@ class AsOfTQuery:
             start = t.date() - timedelta(days=days)
             end = t.date()
             with steps.step("filter"):
-                new, resolved = await run_cpu(self._count_trend, raws, start, end)
+                new, resolved = await run_cpu(self._count_trend(raws, start, end))
 
         return {
             "new": _day_axis(new, start, end),
@@ -1351,7 +1386,7 @@ class AsOfTQuery:
 
     def _count_trend(
         self, raws: list[dict[str, Any]], start: date, end: date
-    ) -> tuple[dict[str, dict[date, int]], dict[str, dict[date, int]]]:
+    ) -> Step[tuple[dict[str, dict[date, int]], dict[str, dict[date, int]]]]:
         """scanner → day → the findings first seen, and the findings resolved, on that day."""
 
         def _day(iso: str | None) -> date | None:
@@ -1361,7 +1396,9 @@ class AsOfTQuery:
 
         new: dict[str, dict[date, int]] = {}
         resolved: dict[str, dict[date, int]] = {}
-        for raw in raws:
+        for i, raw in enumerate(raws):
+            if not i % PAUSE_EVERY:
+                yield
             scanner = raw["occurrence"]["scanner"]
             first = _day(raw["first_seen_at"])
             if first is not None and start <= first <= end:
@@ -1396,15 +1433,18 @@ class AsOfTQuery:
             start = t.date() - timedelta(days=days)
             end = t.date()
             with steps.step("filter"):
-                per_severity = await run_cpu(self._count_new, reconstructed, filters, start, end)
+                per_severity = await run_cpu(self._count_new(reconstructed, filters, start, end))
         return {"series": _day_axis(per_severity, start, end), "days": days, "interval": "day"}
 
     def _count_new(
         self, reconstructed: list[dict[str, Any]], filters: SearchFilters, start: date, end: date
-    ) -> dict[str, dict[date, int]]:
+    ) -> Step[dict[str, dict[date, int]]]:
         """severity → day → the filtered rows first seen on that day."""
         per_severity: dict[str, dict[date, int]] = {}
-        for row in self._apply_filters(reconstructed, filters):
+        rows = yield from self._filtered(reconstructed, filters)
+        for i, row in enumerate(rows):
+            if not i % PAUSE_EVERY:
+                yield
             if row["first_seen_at"] is None:
                 continue
             first = datetime.fromisoformat(row["first_seen_at"]).date()

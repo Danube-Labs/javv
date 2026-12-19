@@ -1,46 +1,51 @@
-"""The worker threads of the CPU steps of a read at a past time (issue 1371).
+"""The CPU steps of a read at a past time give the event loop a turn (issue 1371).
 
-On a large cluster each of these steps takes seconds, so they leave the event loop. They run in a
-small pool of their own (`JAVV_PAST_TIME_CPU_THREADS`), not in the default pool of asyncio:
+On a large cluster each of these steps takes seconds. A step is a generator: it pauses after each
+`PAUSE_EVERY` items, and `run_cpu` gives the event loop a turn at a pause when the step has worked
+for `JAVV_PAST_TIME_YIELD_MS` since the last turn. Thus the backend answers other requests during
+the step, also `/healthz`.
 
-- The interpreter lock runs one thread of Python at a time. More CPU threads give no more speed.
-  Each one only makes the event loop wait longer for its turn, and each answer with it, also
-  `/healthz`.
-- The default pool also runs the DNS lookups of the client of the store. A long step there delays
-  each new connection to the store.
+A worker thread did the same with 2 to 6 times the CPU on the mock store: the event loop and the
+thread gave the interpreter lock to each other, and each change cost a sleep and a wake-up in the
+kernel. The steps stay on the event loop for that reason.
 """
 
 import asyncio
-import contextvars
-import functools
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+import time
+from collections.abc import Generator
 
 from backend.core.settings import get_settings
 
-THREAD_NAME = "javv-cpu"
+# the items between two pauses: a pause costs a `yield` and a clock read, so it comes after a
+# block of items, not after each one
+PAUSE_EVERY = 1000
 
-_pool_state: tuple[asyncio.AbstractEventLoop, ThreadPoolExecutor] | None = None
-
-
-def _pool() -> ThreadPoolExecutor:
-    # one pool for each event loop, as the guard of the rebuilds: the backend has one loop, a test
-    # run has one for each test
-    global _pool_state
-    loop = asyncio.get_running_loop()
-    if _pool_state is None or _pool_state[0] is not loop:
-        if _pool_state is not None:
-            _pool_state[1].shutdown(wait=False)
-        pool = ThreadPoolExecutor(
-            max_workers=get_settings().past_time_cpu_threads, thread_name_prefix=THREAD_NAME
-        )
-        _pool_state = (loop, pool)
-    return _pool_state[1]
+type Step[T] = Generator[None, None, T]
 
 
-async def run_cpu[T](fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
-    """`fn(*args, **kwargs)` in a thread of the pool, with the context of the caller, as
-    `asyncio.to_thread` does. A step waits when each thread of the pool is busy."""
-    call = functools.partial(contextvars.copy_context().run, fn, *args, **kwargs)
-    return await asyncio.get_running_loop().run_in_executor(_pool(), call)
+async def run_cpu[T](step: Step[T]) -> T:
+    """Runs `step` to its end on the event loop and gives its value. At each pause after
+    `JAVV_PAST_TIME_YIELD_MS` of work, the other tasks of the loop run once."""
+    slice_s = get_settings().past_time_yield_ms / 1000
+    last = time.perf_counter()
+    while True:
+        try:
+            next(step)
+        except StopIteration as done:
+            return done.value
+        if time.perf_counter() - last >= slice_s:
+            # one `sleep(0)` puts the step back in the queue before the callbacks that the poll
+            # of the same turn makes ready (a socket, a timer), so they would wait for the next
+            # block of work: the second one puts the step behind them
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            last = time.perf_counter()
+
+
+def run_all[T](step: Step[T]) -> T:
+    """Runs `step` to its end with no pause, for a caller with no event loop to give a turn to."""
+    while True:
+        try:
+            next(step)
+        except StopIteration as done:
+            return done.value

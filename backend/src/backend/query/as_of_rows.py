@@ -18,7 +18,7 @@ from typing import Any
 
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
-from backend.query.cpu import run_cpu
+from backend.query.cpu import PAUSE_EVERY, Step, run_all, run_cpu
 from backend.query.paging import search_to_exhaustion
 from backend.query.pit import _ROW_PAGE, _TERMS_CHUNK, _lte
 
@@ -62,19 +62,21 @@ async def present_raws(
             body=body,
             params={"ignore_unavailable": "true"},
         )
-        # a batch can hold the rows of a whole cluster: the loop runs in a worker thread, so the
-        # event loop answers other requests in the meantime (issue 1371)
-        raws += await run_cpu(rows_of_hits, hits, by_key, seen)
+        # a batch can hold the rows of a whole cluster: the step gives the event loop turns, so
+        # the backend answers other requests in the meantime (issue 1371)
+        raws += await run_cpu(rows_of_hits(hits, by_key, seen))
     return raws
 
 
 def rows_of_hits(
     hits: list[dict[str, Any]], by_key: dict[str, dict[str, Any]], seen: set[str]
-) -> list[dict[str, Any]]:
+) -> Step[list[dict[str, Any]]]:
     """The rows of one batch of `present_raws`. `seen` holds the finding keys of the batches
     before it: the copy of a row in a second backing index is left out."""
     raws: list[dict[str, Any]] = []
-    for occ in hits:
+    for i, occ in enumerate(hits):
+        if not i % PAUSE_EVERY:
+            yield
         if occ["finding_key"] in seen:
             continue
         seen.add(occ["finding_key"])
@@ -162,17 +164,21 @@ async def first_seen_by_finding(
             agg = (resp.get("aggregations") or {}).get("k")
             if agg is None:
                 break
-            # up to 50,000 buckets: in a worker thread, as the rows (issue 1371)
-            await run_cpu(merge_first_seen, out, agg["buckets"])
+            # up to 50,000 buckets: a step, as the rows (issue 1371)
+            await run_cpu(merge_first_seen(out, agg["buckets"]))
             after = agg.get("after_key")
             if after is None or not agg["buckets"]:
                 break
     return out
 
 
-def merge_first_seen(out: dict[str, tuple[str, str, str]], buckets: list[dict[str, Any]]) -> None:
+def merge_first_seen(
+    out: dict[str, tuple[str, str, str]], buckets: list[dict[str, Any]]
+) -> Step[None]:
     """Adds one page of the composite read of `first_seen_by_finding` to `out`."""
-    for b in buckets:
+    for i, b in enumerate(buckets):
+        if not i % PAUSE_EVERY:
+            yield
         key = b["key"]["key"]
         seen = b["first"]["value_as_string"]
         # the findings of two batches can overlap: keep the earlier time
@@ -237,8 +243,15 @@ async def page_paths(
 def group_clock(first: dict[str, tuple[str, str, str]]) -> dict[tuple[str, str], str]:
     """(cve_id, image_digest) → the earliest first seen time of the group, gone findings too:
     the clock of the SLA verdict (`compute_overdue`)."""
+    return run_all(group_clock_steps(first))
+
+
+def group_clock_steps(first: dict[str, tuple[str, str, str]]) -> Step[dict[tuple[str, str], str]]:
+    """`group_clock` as a step (`query/cpu.py`)."""
     clock: dict[tuple[str, str], str] = {}
-    for cve, digest, seen in first.values():
+    for i, (cve, digest, seen) in enumerate(first.values()):
+        if not i % PAUSE_EVERY:
+            yield
         group = (cve, digest)
         if group not in clock or datetime.fromisoformat(seen) < datetime.fromisoformat(
             clock[group]
@@ -249,13 +262,15 @@ def group_clock(first: dict[str, tuple[str, str, str]]) -> dict[tuple[str, str],
 
 def set_first_seen(
     raws: list[dict[str, Any]], first: dict[str, tuple[str, str, str]]
-) -> dict[tuple[str, str], str]:
+) -> Step[dict[tuple[str, str], str]]:
     """Sets the first seen time of each row from `first_seen_by_finding`, and gives the clock of
     the SLA verdict (`group_clock`). A retention sweep can drop an index between the two reads:
     a row with no entry then keeps its own time, as its earliest row that is still in the
     store."""
-    for raw in raws:
+    for i, raw in enumerate(raws):
+        if not i % PAUSE_EVERY:
+            yield
         occ = raw["occurrence"]
         seen = first.get(occ["finding_key"])
         raw["first_seen_at"] = seen[2] if seen else occ["@timestamp"]
-    return group_clock(first)
+    return (yield from group_clock_steps(first))

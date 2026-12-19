@@ -27,7 +27,8 @@ from backend.auth.passwords import hash_password
 from backend.main import create_app
 from backend.query import as_of_t
 from backend.query.as_of_t import AsOfTQuery
-from backend.sla.overdue import Overdue, compute_overdue
+from backend.query.cpu import PAUSE_EVERY
+from backend.sla.overdue import Overdue, compute_overdue, overdue_steps
 from backend.sla.policy import SlaPolicy
 from os_env import OS_URL, requires_opensearch
 
@@ -362,3 +363,29 @@ async def test_a_stored_policy_with_a_field_this_release_lacks_still_reads(env) 
         assert r.json()["sla"] == SlaPolicy().model_dump()
     finally:
         await write_sla_policy(client, SlaPolicy(), updated_by="test-restore")
+
+
+def test_the_step_form_pauses_in_each_pass_over_the_rows() -> None:
+    """Issue 1371: a past-time read judges each row of a cluster with `overdue_steps`, which
+    pauses every `PAUSE_EVERY` rows in each of its two passes, so the event loop gets turns. Its
+    verdicts are those of `compute_overdue`."""
+    rows = [
+        f(
+            f"fk-{i}",
+            image_digest=f"sha256:{i % 7}",
+            first_seen_at=f"2026-07-0{1 + i % 9}T00:00:00+00:00",
+        )
+        for i in range(2 * PAUSE_EVERY + 1)
+    ]
+    step = overdue_steps(rows, policy=SlaPolicy(), now=NOW)
+    pauses = 0
+    while True:
+        try:
+            next(step)
+        except StopIteration as done:
+            got = done.value
+            break
+        pauses += 1
+    assert pauses == 6
+    assert got == compute_overdue(rows, policy=SlaPolicy(), now=NOW)
+    assert len(got) == len(rows)
