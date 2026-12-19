@@ -17,7 +17,7 @@ from backend.sla.policy import SlaPolicy
 HANDLED_STATES = frozenset({"risk_accepted", "not_affected", "resolved"})
 
 
-# a tuple, not a dataclass: a past-time read makes one for each of its 260,000 rows (issue 1371)
+# a tuple, not a dataclass: a past-time read makes one for each row of a cluster (issue 1371)
 class Overdue(NamedTuple):
     overdue: bool
     due_at: str | None  # ISO; None = no SLA for this finding

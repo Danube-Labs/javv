@@ -823,8 +823,8 @@ class AsOfTQuery:
         # the D21 group clock across the WHOLE reconstruction (siblings included), judged at T
         # with the recorded KEV value; the row itself keeps `kev: null` (issue 1000, D2). The
         # present rows alone do not hold the gone siblings, so their clock comes from `clock`.
-        # The two maps go to compute_overdue as they are: a copy of each row cost 9.4% of the
-        # CPU of a read of 228,000 rows (issue 1371)
+        # The two maps go to compute_overdue as they are: a copy of each row was the largest
+        # cost of this step on a large cluster (issue 1371)
         verdicts = compute_overdue(
             rows,
             policy=await read_sla_policy(client, prefix=prefix),
