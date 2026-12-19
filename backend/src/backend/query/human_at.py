@@ -23,6 +23,7 @@ from typing import Any
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
 from backend.decisions.lifecycle import DECISIONS_INDEX
+from backend.query.cpu import PAUSE_EVERY, Step, run_cpu
 from backend.query.paging import search_to_exhaustion
 
 REPLAY_FIELDS = ("state", "assignee", "notes", "vex_justification")
@@ -119,7 +120,7 @@ def _state_events(order_key: tuple[str, str], revision: int, state: Any, vex: An
 
 def _expand(
     direct: list[dict[str, Any]], bulk: list[dict[str, Any]], keys: set[str]
-) -> dict[str, dict[str, list[_Event]]]:
+) -> Step[dict[str, dict[str, list[_Event]]]]:
     """(finding → field → candidate events), grouped so same-(entity, field) collapses by
     revision BEFORE the cross-entity (@timestamp, event_id) comparison. Group key = entity_id,
     which is the finding for direct rows and the bulk row's own id for bulk rows."""
@@ -128,7 +129,9 @@ def _expand(
     def _add(fk: str, field: str, entity: str, ev: _Event) -> None:
         groups.setdefault(fk, {}).setdefault(field, {}).setdefault(entity, []).append(ev)
 
-    for row in direct:
+    for i, row in enumerate(direct):
+        if not i % PAUSE_EVERY:
+            yield
         fk = row.get("finding_key")
         if fk not in keys:
             continue
@@ -145,7 +148,9 @@ def _expand(
         else:
             _add(fk, field, row["entity_id"], (order_key, revision, field, value))
 
-    for row in bulk:
+    for i, row in enumerate(bulk):
+        if not i % PAUSE_EVERY:
+            yield
         payload = row.get("new_value_json") or {}
         patch = payload.get("patch") or {}
         order_key = (row["@timestamp"], row["event_id"])
@@ -164,7 +169,9 @@ def _expand(
     # collapse: within one entity group the max revision wins (then order key); across groups
     # the max (@timestamp, event_id) wins — the documented replay contract, verbatim
     out: dict[str, dict[str, list[_Event]]] = {}
-    for fk, fields in groups.items():
+    for i, (fk, fields) in enumerate(groups.items()):
+        if not i % PAUSE_EVERY:
+            yield
         for field, entities in fields.items():
             finalists = [max(evs, key=lambda e: (e[1], e[0])) for evs in entities.values()]
             out.setdefault(fk, {})[field] = finalists
@@ -180,13 +187,23 @@ async def finding_states_at(
     prefix: str = "",
 ) -> dict[str, dict[str, Any]]:
     """finding_key → the human fields as they stood at T (defaults for untouched findings)."""
-    keys = set(finding_keys)
     direct = await _direct_rows(client, cluster_id, t, finding_keys, prefix)
     bulk = await _bulk_rows(client, cluster_id, t, prefix)
-    candidates = _expand(direct, bulk, keys)
+    # one state for each finding of a cluster: a step that gives the event loop turns, so the
+    # backend answers other requests in the meantime (issue 1371)
+    return await run_cpu(states_of(direct, bulk, finding_keys))
 
+
+def states_of(
+    direct: list[dict[str, Any]], bulk: list[dict[str, Any]], finding_keys: list[str]
+) -> Step[dict[str, dict[str, Any]]]:
+    """The human fields of each finding of `finding_keys` from the audit rows of
+    `finding_states_at`."""
+    candidates = yield from _expand(direct, bulk, set(finding_keys))
     result: dict[str, dict[str, Any]] = {}
-    for fk in finding_keys:
+    for i, fk in enumerate(finding_keys):
+        if not i % PAUSE_EVERY:
+            yield
         state = dict(HUMAN_DEFAULTS)
         for field, finalists in candidates.get(fk, {}).items():
             order_key, _, _, value = max(finalists, key=lambda e: e[0])

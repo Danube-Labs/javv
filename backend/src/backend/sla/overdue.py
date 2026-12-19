@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
+from backend.query.cpu import PAUSE_EVERY, Step, run_all
 from backend.sla.policy import SlaPolicy
 
 # shared with the DSL overdue filter (issue 363) — chip and filter must use the SAME set
@@ -41,8 +42,23 @@ def compute_overdue(
     time of each `(cve_id, image_digest)` group, gone rows included. An entry in `clock` is the
     clock of its group, also over an earlier own time of a row; a group with no entry takes the
     earliest own time of its rows."""
+    return run_all(overdue_steps(findings, policy=policy, now=now, kev=kev, clock=clock))
+
+
+def overdue_steps(
+    findings: list[dict[str, Any]],
+    *,
+    policy: SlaPolicy,
+    now: datetime,
+    kev: Mapping[str, bool] | None = None,
+    clock: Mapping[tuple[str, str], str] | None = None,
+) -> Step[dict[str, Overdue]]:
+    """`compute_overdue` as a step (`query/cpu.py`): a past-time read judges each row of a
+    cluster (issue 1371)."""
     earliest: dict[tuple[str, str], datetime] = {}
-    for doc in findings:
+    for i, doc in enumerate(findings):
+        if not i % PAUSE_EVERY:
+            yield
         key = (doc["cve_id"], doc["image_digest"])
         if clock is not None and key in clock:
             if key not in earliest:
@@ -53,7 +69,9 @@ def compute_overdue(
             earliest[key] = seen
 
     out: dict[str, Overdue] = {}
-    for doc in findings:
+    for i, doc in enumerate(findings):
+        if not i % PAUSE_EVERY:
+            yield
         is_kev = kev[doc["finding_key"]] if kev is not None else doc.get("kev")
         days = policy.days_for(severity=doc["severity"], kev=bool(is_kev))
         if days is None or doc.get("state") in HANDLED_STATES:
