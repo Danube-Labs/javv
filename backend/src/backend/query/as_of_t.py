@@ -65,6 +65,7 @@ from backend.query.as_of_rows import (
     first_seen_by_finding,
     page_paths,
     present_raws,
+    runs_in_parts,
     set_first_seen,
 )
 from backend.query.cpu import PAUSE_EVERY, Step, run_cpu
@@ -696,12 +697,33 @@ class AsOfTQuery:
         raws: list[dict[str, Any]] = []
         clock: dict[tuple[str, str], str] = {}
         if runs:  # no scan at T: no rows, so the two steps do not run, as in the rebuild
-            with steps.step("rows"):
-                raws = await present_raws(client, cluster_id, runs, prefix=prefix)
+            # the two reads do not depend on each other, so they run at one time, and the rows
+            # in parts: the read of the first seen times takes one place of the limit, and the
+            # parts take the others. Thus a backend keeps the limit of its history searches. The
+            # two step times overlap (issue 1371)
+            limit = get_settings().max_concurrent_past_time_history_searches
+            parts = runs_in_parts(runs, max(1, limit - 1))
+
+            async def _rows() -> list[dict[str, Any]]:
+                with steps.step("rows"):
+                    found = await _each_limited(
+                        [
+                            lambda p=p: present_raws(client, cluster_id, p, prefix=prefix)
+                            for p in parts
+                        ],
+                        max(1, limit - 1),
+                    )
+                return [row for part in found for row in part]
+
+            async def _first() -> dict[str, tuple[str, str, str]]:
+                with steps.step("first_seen"):
+                    return await first_seen_by_finding(
+                        client, cluster_id, t, prefix=prefix, image_digest=image_digest
+                    )
+
+            reads: list[Callable[[], Awaitable[Any]]] = [_rows, _first]
+            raws, first = await _each_limited(reads, 1 if limit == 1 else 2)
             with steps.step("first_seen"):
-                first = await first_seen_by_finding(
-                    client, cluster_id, t, prefix=prefix, image_digest=image_digest
-                )
                 # the rows are not shared yet: only this read changes them (issue 1371)
                 clock = await run_cpu(set_first_seen(raws, first))
                 # one entry for each finding at T, gone ones too: free it before the build
