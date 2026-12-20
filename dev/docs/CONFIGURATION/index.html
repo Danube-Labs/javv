@@ -2680,7 +2680,7 @@ description.</p>
 <li><code>past-time read started</code> comes when the read starts its work. It gives <code>read</code>, <code>cluster_id</code> and <code>as_of</code>. Thus a read that does not end still shows in the log.</li>
 <li><code>past-time read</code> comes when the read ends. It gives <code>read</code>, <code>cluster_id</code>, <code>as_of</code>, <code>rows</code>, <code>pairs</code>, <code>total_ms</code> and the fields of the table below. <code>pairs</code> is the number of pairs of one scanner and one image that the read used. A read with a Digest filter reads that image only, so <code>rows</code>, <code>pairs</code> and <code>runs</code> are those of that image.</li>
 </ul>
-<p>Each field that ends in <code>_ms</code> is the time of one step, in milliseconds, except <code>total_ms</code>, <code>wait_ms</code> and <code>loop_block_max_ms</code>. A step that did not run has no field. The steps <code>rows</code>, <code>first_seen</code>, <code>replay</code>, <code>build</code>, <code>sla</code> and <code>filter</code> stop their CPU work at times, and the backend then answers other requests, also <code>/healthz</code> (<code>JAVV_PAST_TIME_YIELD_MS</code>). The time of a step is its wall time, with the time of those other requests.</p>
+<p>Each field that ends in <code>_ms</code> is the time of one step, in milliseconds, except <code>total_ms</code>, <code>wait_ms</code> and <code>loop_block_max_ms</code>. A step that did not run has no field. The steps <code>rows</code>, <code>first_seen</code>, <code>replay</code>, <code>build</code>, <code>sla</code> and <code>filter</code> stop their CPU work at times, and the backend then answers other requests, also <code>/healthz</code> (<code>JAVV_PAST_TIME_YIELD_MS</code>). The time of a step is its wall time, with the time of those other requests. A read of present rows reads its rows and the first seen times at one time. Thus <code>rows_ms</code> and <code>first_seen_ms</code> overlap, and the sum of the steps can be more than <code>total_ms</code>.</p>
 <table>
 <thead>
 <tr>
@@ -2711,7 +2711,7 @@ description.</p>
 </tr>
 <tr>
 <td><code>first_seen_ms</code></td>
-<td>Only for a read of present rows: the step of the first time that each finding was in its image. The SLA deadlines use it too.</td>
+<td>Only for a read of present rows: the step of the first time that each finding was in its image. The SLA deadlines use it too. The step holds the read of these times, which runs at the same time as the step <code>rows</code>. It also holds the work on each row after the two reads.</td>
 </tr>
 <tr>
 <td><code>decisions_ms</code></td>
@@ -2925,7 +2925,7 @@ description.</p>
 <tr>
 <td><code>JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES</code></td>
 <td><code>4</code></td>
-<td>The most pairs (one scanner and one image) whose searches run at one time in one rebuild of the scan history. The pairs do not depend on each other, so their searches can run side by side. With the default values, one backend sends at most 12 history searches at one time: 3 rebuilds of 4 pairs. A higher number makes a rebuild faster, but it puts more load on OpenSearch. With <code>1</code>, the rebuild reads one pair at a time.</td>
+<td>The most pairs (one scanner and one image) whose searches run at one time in one rebuild of the scan history. The pairs do not depend on each other, so their searches can run side by side. With the default values, one backend sends at most 12 history searches at one time: 3 rebuilds of 4 pairs. A read of present rows uses this limit too. It reads the rows of the latest scans in parts, and the first seen times at the same time. The read of the first seen times takes one place, and the parts take the other places. Thus the limit of 12 stays. A higher number makes a read faster, but it puts more load on OpenSearch. With <code>1</code>, the rebuild reads one pair at a time, and a read of present rows reads its rows before the first seen times.</td>
 </tr>
 <tr>
 <td><code>JAVV_PAST_TIME_YIELD_MS</code></td>
