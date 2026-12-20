@@ -428,6 +428,7 @@ The chart sets no memory request, no memory limit and no CPU request for the bac
 - A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read holds the present rows of the cluster without their paths, and the first time of each finding at that time. The page reads the paths of its own rows only. Thus one Findings screen makes one read of the present rows and no rebuild.
 - An export of present rows at a past time reads the present rows too. It then reads the paths of the rows of the export that have paths, and holds these rows with their paths until the export ends.
 - `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` (default 3) is the most rebuilds and reads of present rows at one time ([Settings](CONFIGURATION.md#triage-search-and-exports)). Each read that runs holds its own rows. Thus the peak memory grows with this number.
+- After a read of present rows, the backend keeps a copy of its rows. A later read with the same inputs takes the copy ([Settings](CONFIGURATION.md#triage-search-and-exports)). A copy holds memory until the backend deletes it. `JAVV_PAST_TIME_KEEP_COPIES` (default 1) is the most copies. `JAVV_PAST_TIME_KEEP_SECONDS` (default 120) is how long the backend keeps a copy. The backend keeps no copy of a read with more than `JAVV_PAST_TIME_KEEP_MAX_ROWS` rows (default 300,000).
 - `JAVV_PAST_TIME_YIELD_MS` (default 20) is the CPU work of these reads between two stops ([Settings](CONFIGURATION.md#triage-search-and-exports)). At each stop, the backend answers the other requests, also `/healthz`. A lower value gives them a shorter wait and makes the reads slower.
 - `JAVV_GC_FULL_COLLECTION_THRESHOLD` (default 100) sets how seldom the garbage collector makes a full collection ([Settings](CONFIGURATION.md#deployment)). The collections of the young objects free most garbage with cycles. Garbage with cycles that gets old waits for a full collection. A higher number uses less CPU, but this old garbage stays longer in memory. With `100` and with the value of Python, `10`, two runs gave these peaks of memory:
     - A run of 2 hours on a test store: 319 MiB with `100`, 322 MiB with `10`.
@@ -456,14 +457,28 @@ Several Findings screens at one time, each at a different past time, on the clus
 | 3 | 2 | 2,185 to 2,193 MiB | 54.6 to 56.0 s |
 | 3 | 3 | 3,163 to 3,214 MiB | 60.8 to 92.5 s |
 
-Each read that runs at one time adds the memory of one read. With the value 1, a second read waits until the first read ends. To find a memory limit, use this rule:
+Each read that runs at one time adds the memory of one read. With the value 1, a second read waits until the first read ends. These two tables had no kept copies.
+
+A kept copy is smaller than a read, because a read holds more data while it runs. The next values come from a test on 2026-12-20 on the cluster with 259,931 rows, with the default settings:
+
+| Case | One kept copy | No kept copy |
+|---|---|---|
+| A second screen at the same past time | 3.0 to 4.0 s | 20.4 to 22.9 s |
+| Peak memory of one screen at a new past time, after other screens | 1,658 to 1,660 MiB | 1,164 MiB |
+| Peak memory of two screens at one time, after one screen | 2,686 to 2,687 MiB | 2,040 to 2,184 MiB |
+
+Thus one kept copy adds about 2 MiB for each 1,000 present rows. 40 screens at 10 past times, with 130 s with no reads after the first 20, did not raise the peak memory.
+
+To find a memory limit, use this rule:
 
 1. Find the cluster with the most present rows.
 2. Calculate the memory of one read of that cluster: 4 MiB for each 1,000 present rows.
-3. Multiply it by the value of `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`, and add 140 MiB.
-4. Set the limit higher than the result.
+3. Multiply it by the value of `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`.
+4. For each kept copy (`JAVV_PAST_TIME_KEEP_COPIES`), add 2 MiB for each 1,000 present rows.
+5. Add 140 MiB.
+6. Set the limit higher than the result.
 
-For example, a cluster of 259,931 rows needs about 1.2 GiB with the value 1, 2.2 GiB with 2 and 3.2 GiB with 3.
+For example, a cluster of 259,931 rows needs about 1.2 GiB with the value 1 and no kept copy. With the value 2 and no kept copy, it needs about 2.2 GiB. With the default values, 3 and one kept copy, it needs about 3.7 GiB.
 
 After a read, the process keeps a part of this memory. After one screen of 259,931 rows, the process held 651 to 806 MiB. Three screens of that cluster, one after the other in one process, gave the same peak as one screen: 1,160 to 1,164 MiB.
 
