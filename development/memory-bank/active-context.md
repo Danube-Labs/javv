@@ -29,15 +29,10 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   an image (PR 1361), and it sends fewer history searches, several at one time (PR 1364).
 - Issue 1365 closed on 2026-12-11. On All clusters, a change of the scanner switch moves the page
   with motion, not in one frame (PR 1366).
-- The release PR 1389 (0.10.2) is open. It holds the six PRs of issue 1371 (see Next). It merges
-  only on the word of the operator.
-- The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
-
-## Next
-
-- Issue 1371: the Findings screen at a past time took 30 to 43 s on a cluster with about
-  260,000 rows. Comment 7731290470 has the plan, after an adversarial review. The operator added
-  slice 2b before slice 3 (comment 7839417012). All slices merged from 2026-12-17 to 2026-12-20:
+- Issue 1371 closed on 2026-12-20. Before it, the Findings screen at a past time took 30 to 43 s
+  on a cluster with about 260,000 rows. Comment 7731290470 has the plan, after an adversarial
+  review. The operator added slice 2b before slice 3 (comment 7839417012). All slices merged
+  from 2026-12-17 to 2026-12-20:
   - PR 1388 (slice 1): the end line of a past-time read gives `path`, `rows_ms` and
     `loop_block_max_ms`.
   - PR 1392 (slice 2): a past-time read of one image reads the rows of that image only. On a
@@ -58,9 +53,21 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - With two screens, the longest `/healthz` is 1.3 to 1.8 s. The goal is below 1 s.
   - With two screens at day 29, the peak memory is 7% to 13% more. The goal is at most 10%.
 
-  By the word of the operator, the issue stays open for problem 3 (the result of a read after the
-  read ends) and problem 6 (the docs of the memory of the backend). Comment 7886954044 has the
-  status. Each step starts on the word of the operator.
+  Problem 3 (the result of a read after the read ends) and problem 6 (the docs of the memory of
+  the backend) moved to issue 1404 (see Next). Comment 7887167277 closes the issue.
+- The release PR 1389 (0.10.2) is open. It holds the six PRs of issue 1371. It merges only on
+  the word of the operator.
+- The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
+
+## Next
+
+- Issue 1404 holds the two problems that issue 1371 did not solve:
+  - The docs give no memory size above 113,607 rows (the table "The memory of the backend" in
+    `docs/DEPLOYING.md`). This part needs a new measurement on `main` first.
+  - A past-time read keeps no result after it ends. This part needs a decision of the operator
+    about memory first: how long JAVV keeps a copy, how many copies, and a limit in MiB.
+
+  The issue does the docs first. Each part starts on the word of the operator.
 - Issue 1362: OpenSearch pages and counts the present rows at a past time. It changes ruling
   Q14 B of issue 1318, so it waits for a ruling of the operator.
 - Issue 1344: the history indices made before mapping v20 do not index `kev`.

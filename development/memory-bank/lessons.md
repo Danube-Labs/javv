@@ -56,6 +56,7 @@ looks like when it happens again. A number is a GitHub issue or PR.
 | 2026-11-14 (1205): a text rewrite renamed the legend item "Fixed" to "Resolved". Only a person sets Resolved. A finding that a scan no longer reports gets `present=false`. | Before a rename of a state or a term, read its meaning in the backend. |
 | 2026-11-25 (1318): a deployment log showed three reads of 6.7 to 7.2 s, at a past time. The request line had only the total time. So the log did not show the slow step, and a probe on the dev store had to find it. | A read or a job that can take more than about one second logs the time of its steps at `info` (`.claude/rules/logging.md`). |
 | 2026-12-08 (1341): a backend at a memory limit of 1Gi got an OOM kill while the Findings screen read at a past time. The log named no request, because a past-time read wrote its only line at its end. | A past-time read also writes a line when its work starts (`.claude/rules/logging.md`). |
+| 2026-12-19 (1371): slice 4 first moved the CPU steps of a past-time read to a worker thread. The thread cut the stops of the event loop. But two Findings screens then used 2 to 6 times the CPU of `main` on the mock store. The loop and the thread gave the interpreter lock to each other. PR 1399 keeps the steps on the loop and gives the loop turns. | Before you build a speed change, measure its cost with a short probe. Measure the CPU and the memory, not only the time that it saves. Slice 5 ran this probe before its code. |
 
 ## Docs
 
