@@ -520,12 +520,12 @@ async def test_the_rows_are_equal_with_one_search_and_with_four(
     await _seed_two_scanners(client, prefix)
     await _refresh(client, prefix)
     events, _ = await _event_times(client, prefix)
-    history_searches(1)
+    one: list[dict[str, Any]] = []
     for t in _grid(events):
+        history_searches(1)
         one = await _present_rows(client, prefix, t)
         history_searches(4)
         assert await _present_rows(client, prefix, t) == one, t.isoformat()
-        history_searches(1)
     assert len(one) == 74  # the last time: Trivy 25 and Grype 20 on image 1, 29 on image 2
 
 

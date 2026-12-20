@@ -7,6 +7,7 @@ ValueError), tombstone parity, and stateless paging."""
 
 import asyncio
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -1809,7 +1810,7 @@ async def test_a_refused_past_read_logs_no_line(monkeypatch: pytest.MonkeyPatch)
     assert capture.entries == []
 
 
-def _serial_ms(line: dict[str, Any], steps: set[str]) -> float:
+def _serial_ms(line: Mapping[str, Any], steps: set[str]) -> float:
     """The sum of the step times, less the shorter of `rows_ms` and `first_seen_ms`: a read of
     present rows reads its rows and its first seen times at one time (issue 1371), and the overlap
     of the two steps is at most the shorter one."""
