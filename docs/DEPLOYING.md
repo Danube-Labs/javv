@@ -420,20 +420,56 @@ to the backend.
 
 #### The memory of the backend
 
-The chart sets no memory request and no memory limit for the backend. If you set a limit, give room for the reads at a past time.
+The chart sets no memory request, no memory limit and no CPU request for the backend. If you set a memory limit, give room for the reads at a past time.
 
 - Two reads at a past time rebuild all the rows of the cluster: the gone findings and the findings trend. A page and an export of gone findings do the same. The rebuild holds these rows in memory until it ends.
 - Reads with the same inputs at the same past time share one rebuild.
 - A read with a Digest filter holds only the rows of that image. It shares them only with reads of the same image. Thus one Image page makes one small read. The page of one finding makes two reads: one of its image, and one of its cluster.
 - A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read holds the present rows of the cluster without their paths, and the first time of each finding at that time. The page reads the paths of its own rows only. Thus one Findings screen makes one read of the present rows and no rebuild.
 - An export of present rows at a past time reads the present rows too. It then reads the paths of the rows of the export that have paths, and holds these rows with their paths until the export ends.
-- `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` (default 3) is the most rebuilds and reads of present rows at one time ([Settings](CONFIGURATION.md#triage-search-and-exports)). More rebuilds at one time use more memory.
+- `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` (default 3) is the most rebuilds and reads of present rows at one time ([Settings](CONFIGURATION.md#triage-search-and-exports)). Each read that runs holds its own rows. Thus the peak memory grows with this number.
 - `JAVV_PAST_TIME_YIELD_MS` (default 20) is the CPU work of these reads between two stops ([Settings](CONFIGURATION.md#triage-search-and-exports)). At each stop, the backend answers the other requests, also `/healthz`. A lower value gives them a shorter wait and makes the reads slower.
 - `JAVV_GC_FULL_COLLECTION_THRESHOLD` (default 100) sets how seldom the garbage collector makes a full collection ([Settings](CONFIGURATION.md#deployment)). The collections of the young objects free most garbage with cycles. Garbage with cycles that gets old waits for a full collection. A higher number uses less CPU, but this old garbage stays longer in memory. With `100` and with the value of Python, `10`, two runs gave these peaks of memory:
     - A run of 2 hours on a test store: 319 MiB with `100`, 322 MiB with `10`.
     - Two Findings screens at a past time on a cluster of 260,000 rows: 2,124 MiB with `100`, 2,075 MiB with `10`. With `10` alone, the same two screens gave 2,077 to 2,557 MiB in other runs.
 
-The tables give measured values. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time.
+The next tables give the values of a test on 2026-12-20, with the code after release 0.10.1. A test store held four clusters. Each case started a new backend process with the default settings, and ran three times. Each value is the peak memory of the whole process. The Findings screen showed the Paths column.
+
+One Findings screen at a past time:
+
+| Present rows of the cluster | Peak memory | Time of the screen |
+|---|---|---|
+| 34,813 | 274 to 275 MiB | 2.6 to 3.5 s |
+| 90,249 | 495 to 510 MiB | 6.0 to 8.0 s |
+| 154,096 | 734 MiB | 12.6 to 17.0 s |
+| 259,931 | 1,160 to 1,164 MiB | 20.5 to 22.8 s, and 40.6 s in the first run after a start of the store |
+
+Thus the peak of one screen is about 140 MiB, plus 4 MiB for each 1,000 present rows of the cluster. A new backend process uses about 120 MiB before its first read.
+
+Several Findings screens at one time, each at a different past time, on the cluster with 259,931 rows:
+
+| Screens | `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` | Peak memory | Time of all screens |
+|---|---|---|---|
+| 2 | 1 | 1,180 to 1,188 MiB | 43.4 to 61.2 s |
+| 2 | 2 | 2,189 to 2,195 MiB | 41.1 to 70.6 s |
+| 2 | 3 | 2,188 to 2,193 MiB | 39.2 to 49.8 s |
+| 3 | 2 | 2,185 to 2,193 MiB | 54.6 to 56.0 s |
+| 3 | 3 | 3,163 to 3,214 MiB | 60.8 to 92.5 s |
+
+Each read that runs at one time adds the memory of one read. With the value 1, a second read waits until the first read ends. To find a memory limit, use this rule:
+
+1. Find the cluster with the most present rows.
+2. Calculate the memory of one read of that cluster: 4 MiB for each 1,000 present rows.
+3. Multiply it by the value of `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`, and add 140 MiB.
+4. Set the limit higher than the result.
+
+For example, a cluster of 259,931 rows needs about 1.2 GiB with the value 1, 2.2 GiB with 2 and 3.2 GiB with 3.
+
+After a read, the process keeps a part of this memory. After one screen of 259,931 rows, the process held 651 to 806 MiB. Three screens of that cluster, one after the other in one process, gave the same peak as one screen: 1,160 to 1,164 MiB.
+
+A read uses less than one CPU. One screen of 259,931 rows used 12.3 to 15.2 s of CPU in 20.5 to 22.8 s. With no CPU request, Kubernetes can give the CPU to other pods during a read. For clusters of this size, set `backend.resources.requests.cpu` to `1`. A read on a node where other pods use all the CPUs is not tested.
+
+The next tables give the values of earlier tests. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time.
 
 The Findings screen shows the Paths column by default. Then its page asks for the paths:
 
