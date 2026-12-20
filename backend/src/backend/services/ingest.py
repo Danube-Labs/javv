@@ -14,6 +14,7 @@ from typing import Any
 import structlog
 from opensearchpy import AsyncOpenSearch
 
+from backend.core.settings import get_settings
 from backend.models.envelope import COUNT_COLUMN, LOCATIONS_CAP, IngestEnvelope
 from backend.query.as_of_keep import drop_kept
 from backend.repositories.bulk import bulk_write
@@ -171,6 +172,20 @@ def build_docs(env: IngestEnvelope) -> dict[str, Any]:
 log = structlog.get_logger()
 
 
+async def _drop_kept_rows(client: AsyncOpenSearch, cluster_id: str, prefix: str) -> None:
+    """Drop the kept copies of the past-time reads of the cluster (issue 1404). A read takes a scan
+    by its start time, so a commit can change the rows of a copy at a T after that start. The
+    commit and its rows are not searchable until a refresh: a read that starts after the drop
+    and before the refresh would keep the rows without them. So the refresh comes first. With
+    the copies off, no read keeps rows, and the ingest sends no refresh."""
+    if get_settings().past_time_keep_copies:
+        await client.indices.refresh(
+            index=f"{prefix}javv-scan-events-{cluster_id},{prefix}{OCCURRENCES_SERIES}-{cluster_id}",
+            params={"ignore_unavailable": "true"},
+        )
+    drop_kept(cluster_id)
+
+
 async def ingest_envelope(client: AsyncOpenSearch, env: IngestEnvelope, *, prefix: str = "") -> int:
     """Write one envelope in commit-then-cache order (D39). Returns findings written.
     `prefix` isolates index names (tests only), same convention as `bootstrap`."""
@@ -202,13 +217,15 @@ async def ingest_envelope(client: AsyncOpenSearch, env: IngestEnvelope, *, prefi
             occ_actions += [{"index": {"_index": occ, "_id": row_id}}, row]
         await bulk_write(client, occ_actions)
     # 2) the commit doc — the catalog marker; a clean scan (0 findings) still commits (D30)
-    await bulk_write(
-        client,
-        [{"index": {"_index": seq, "_id": docs["scan_event_id"]}}, docs["scan_event"]],
-    )
-    # a past-time read takes a scan by its start time, so this commit can change the rows of a
-    # kept copy at a T after that start (issue 1404)
-    drop_kept(env.cluster_id)
+    try:
+        await bulk_write(
+            client,
+            [{"index": {"_index": seq, "_id": docs["scan_event_id"]}}, docs["scan_event"]],
+        )
+    except Exception:
+        drop_kept(env.cluster_id)  # a write that failed can still have landed
+        raise
+    await _drop_kept_rows(client, env.cluster_id, prefix)
     # 3a) advance the per-digest watermark (CAS at commit, D40) — the create+update guard; a
     #     stale/out-of-order run (scan_order < max_committed) skips ALL cache writes so it can never
     #     resurrect a since-retired finding (history above is idempotent + scan_order-ordered)

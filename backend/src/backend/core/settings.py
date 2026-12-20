@@ -101,8 +101,8 @@ class Settings(BaseSettings):
     # most 0.9 s, with the CPU of a read that gives no turn
     past_time_yield_ms: int = Field(default=20, ge=1)
     # issue 1404: the copies of the reads of present rows at a past time that the backend keeps
-    # after a read ends (`query/as_of_keep.py`). A copy holds about 2 MiB for each 1,000 rows, half
-    # of a read that runs (measured at 259,931 rows). 0 copies turns the copies off
+    # after a read ends (`query/as_of_keep.py`). A copy held 1.9 to 2.5 MiB for each 1,000 rows at
+    # 259,931 rows, about half of a read that runs. 0 copies turns the copies off
     past_time_keep_copies: int = Field(default=1, ge=0)
     past_time_keep_seconds: int = Field(default=120, ge=1)
     past_time_keep_max_rows: int = Field(default=300_000, ge=1)

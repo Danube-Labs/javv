@@ -694,7 +694,9 @@ class AsOfTQuery:
         are not an input, so the page, the facets and the new findings of one screen share one
         read, and the page reads the paths of its own rows (`page_paths`)."""
         steps.path = "present_rows"
-        key = ("present", id(client), cluster_id, t, prefix, image_digest)
+        # the text of T, not the datetime: two equal times with other offsets compare as equal,
+        # but a decision compares its times as text, so their answers can differ (issue 1404)
+        key = ("present", id(client), cluster_id, t.isoformat(), prefix, image_digest)
         return await _guarded(
             key,
             lambda: self._read_present(

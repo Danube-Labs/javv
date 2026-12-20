@@ -467,18 +467,18 @@ A kept copy is smaller than a read, because a read holds more data while it runs
 | Peak memory of one screen at a new past time, after other screens | 1,658 to 1,660 MiB | 1,164 MiB |
 | Peak memory of two screens at one time, after one screen | 2,686 to 2,687 MiB | 2,040 to 2,184 MiB |
 
-Thus one kept copy adds about 2 MiB for each 1,000 present rows. 40 screens at 10 past times, with 130 s with no reads after the first 20, did not raise the peak memory.
+Thus one kept copy added 1.9 to 2.5 MiB for each 1,000 present rows. The test also read 40 screens at 10 past times, with 130 s with no reads after the first 20. From the third screen to the last, the peak memory stayed at 1,658 to 1,660 MiB.
 
 To find a memory limit, use this rule:
 
 1. Find the cluster with the most present rows.
 2. Calculate the memory of one read of that cluster: 4 MiB for each 1,000 present rows.
 3. Multiply it by the value of `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`.
-4. For each kept copy (`JAVV_PAST_TIME_KEEP_COPIES`), add 2 MiB for each 1,000 present rows.
+4. For each kept copy (`JAVV_PAST_TIME_KEEP_COPIES`), add 2.5 MiB for each 1,000 present rows.
 5. Add 140 MiB.
 6. Set the limit higher than the result.
 
-For example, a cluster of 259,931 rows needs about 1.2 GiB with the value 1 and no kept copy. With the value 2 and no kept copy, it needs about 2.2 GiB. With the default values, 3 and one kept copy, it needs about 3.7 GiB.
+For example, a cluster of 259,931 rows needs about 1.2 GiB with the value 1 and no kept copy. With the value 2 and no kept copy, it needs about 2.2 GiB. With the default values, 3 and one kept copy, it needs about 3.8 GiB.
 
 After a read, the process keeps a part of this memory. After one screen of 259,931 rows, the process held 651 to 806 MiB. Three screens of that cluster, one after the other in one process, gave the same peak as one screen: 1,160 to 1,164 MiB.
 

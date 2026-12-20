@@ -1,11 +1,12 @@
 """The kept copies of the past-time reads in the reader (issue 1404), on the test store. The test
 session turns the copies off (`conftest.py`); the `copies` fixture turns them on for one test."""
 
+import asyncio
 import copy as copy_module
 import gc
 import weakref
 from collections.abc import Callable, Iterator
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -25,6 +26,7 @@ from test_as_of_t_parity import (
     _all_cases,
     _event_times,
     _ingest,
+    _mark,
     _refresh,
     _report,
     _scan,
@@ -355,3 +357,87 @@ async def test_a_kept_copy_answers_each_case_as_the_rebuild(
 
     assert not diffs, f"{len(diffs)} of {len(cases)} cases differ:\n{_report(diffs)}"
     assert hits > 0
+
+
+async def test_a_drop_during_a_read_keeps_nothing(
+    real_os: tuple[AsyncOpenSearch, str], copies: Callable[..., None]
+) -> None:
+    """A commit while a read runs can change its rows: the read takes the count of drops when it
+    starts, so it keeps nothing, and the next read reads again."""
+    client, prefix = real_os
+    t = await _seeded(client, prefix)
+    copies()
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class _Held(_Counting):
+        async def _read_present(self, *args: Any, **kw: Any) -> list[dict[str, Any]]:
+            entered.set()
+            await release.wait()
+            return await super()._read_present(*args, **kw)
+
+    reader = _Held()
+    read = asyncio.create_task(_page(reader, client, prefix, t))
+    await entered.wait()
+    as_of_keep.drop_kept(CLUSTER)
+    release.set()
+    await read
+    assert len(as_of_keep.kept()) == 0
+    await _page(reader, client, prefix, t)
+    assert reader.reads == 2 and len(as_of_keep.kept()) == 1
+
+
+async def test_a_read_just_after_a_commit_sees_the_commit(
+    real_os: tuple[AsyncOpenSearch, str], copies: Callable[..., None]
+) -> None:
+    """The ingest makes the commit and its rows searchable before it drops the copies, so a read
+    that starts at once after the ingest, with no refresh of its own, keeps the new rows."""
+    client, prefix = real_os
+    await _seeded(client, prefix)
+    copies()
+    await _ingest(client, prefix, _scan(None, 3, image_digest="sha256:" + "e" * 64))
+    t = await _mark()
+    reader = _Counting()
+    first = await _page(reader, client, prefix, t)
+    assert first["total"]["value"] == 103  # 74, and the 29 rows of the new image
+    assert await _page(reader, client, prefix, t) == first and reader.reads == 1
+
+
+async def test_equal_times_with_other_offsets_keep_apart(
+    real_os: tuple[AsyncOpenSearch, str], copies: Callable[..., None]
+) -> None:
+    """Two equal times with other offsets do not share a copy: a decision compares its times as
+    text, so the two reads can give other answers."""
+    client, prefix = real_os
+    t = await _seeded(client, prefix)
+    copies(2)
+    reader = _Counting()
+    await _page(reader, client, prefix, t)
+    await _page(reader, client, prefix, t.astimezone(timezone(timedelta(hours=2))))
+    assert reader.reads == 2
+
+
+async def test_a_commit_write_that_fails_drops_the_copies(
+    real_os: tuple[AsyncOpenSearch, str],
+    copies: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A write of the commit record that fails can still have landed, so the copies go too."""
+    from backend.services import ingest
+
+    client, prefix = real_os
+    await _seeded(client, prefix)
+    copies()
+    dropped: list[str | None] = []
+    monkeypatch.setattr(ingest, "drop_kept", dropped.append)
+    real_bulk = ingest.bulk_write
+
+    async def _bulk(c: AsyncOpenSearch, actions: list[dict[str, Any]], **kw: Any) -> Any:
+        if "javv-scan-events" in actions[0]["index"]["_index"]:
+            raise RuntimeError("planted")
+        return await real_bulk(c, actions, **kw)
+
+    monkeypatch.setattr(ingest, "bulk_write", _bulk)
+    env = _scan(None, 3, image_digest="sha256:" + "e" * 64)
+    with pytest.raises(RuntimeError, match="planted"):
+        await ingest.ingest_envelope(client, env, prefix=prefix)
+    assert dropped == [CLUSTER]
