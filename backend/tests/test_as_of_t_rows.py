@@ -6,15 +6,24 @@ facets of present rows use them. Each test compares the facets with the rebuild
 (`RebuildReader` of the parity test) on an edge case of the history, and checks one fact of it.
 """
 
+import asyncio
 import dataclasses
+import time
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from opensearchpy import AsyncOpenSearch
 
-from backend.query import as_of_rows
-from backend.query.as_of_rows import first_seen_by_finding, group_clock, present_raws
+from backend.core.settings import get_settings
+from backend.query import as_of_rows, as_of_t
+from backend.query.as_of_rows import (
+    first_seen_by_finding,
+    group_clock,
+    present_raws,
+    runs_in_parts,
+)
 from backend.query.as_of_t import AsOfTQuery, _Steps
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters
@@ -461,3 +470,132 @@ async def _image_reads(
         await reader.findings_top_images(client, digests=[f.image_digest or ""], **base),
         await reader.trends_new_findings(client, days=30, **base),
     ]
+
+
+@pytest.fixture
+def history_searches(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[int], None]]:
+    """Sets `JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES` for one test."""
+
+    def _set(limit: int) -> None:
+        monkeypatch.setenv("JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES", str(limit))
+        get_settings.cache_clear()
+
+    yield _set
+    get_settings.cache_clear()
+
+
+async def _present_rows(client: AsyncOpenSearch, prefix: str, t: datetime) -> list[dict[str, Any]]:
+    """The present rows at T as the reader gives them to the filters, in the order of their keys."""
+    rows = await AsOfTQuery()._present(
+        client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix
+    )
+    return sorted(rows, key=lambda r: r["finding_key"])
+
+
+def _run(key: str, total: int | None) -> dict[str, Any]:
+    return {"commit_key": key} if total is None else {"commit_key": key, "total": total}
+
+
+def test_the_parts_balance_the_findings_of_the_runs() -> None:
+    """Each run goes into one part, the largest first, into the part with the fewest findings.
+    A run with no `total` counts as no findings. The read never makes an empty part."""
+    runs = [_run("a", 3), _run("b", 5), _run("c", 3), _run("d", None), _run("e", 4), _run("f", 3)]
+    parts = runs_in_parts(runs, 2)
+
+    assert [[r["commit_key"] for r in part] for part in parts] == [["b", "c", "d"], ["e", "a", "f"]]
+    assert sorted(r["commit_key"] for part in parts for r in part) == list("abcdef")
+    assert [[r["commit_key"] for r in part] for part in runs_in_parts(runs, 1)] == [
+        ["b", "e", "a", "c", "f", "d"]
+    ]
+    assert [len(part) for part in runs_in_parts(runs[:2], 3)] == [1, 1]
+    assert runs_in_parts([], 3) == []
+
+
+async def test_the_rows_are_equal_with_one_search_and_with_four(
+    real_os: tuple[AsyncOpenSearch, str], history_searches: Callable[[int], None]
+) -> None:
+    """With the limit 4, the read takes the rows of its 3 runs in 3 parts, and the first seen
+    times at the same time. The rows are those of the limit 1, with all their fields."""
+    client, prefix = real_os
+    await _seed_two_scanners(client, prefix)
+    await _refresh(client, prefix)
+    events, _ = await _event_times(client, prefix)
+    history_searches(1)
+    for t in _grid(events):
+        one = await _present_rows(client, prefix, t)
+        history_searches(4)
+        assert await _present_rows(client, prefix, t) == one, t.isoformat()
+        history_searches(1)
+    assert len(one) == 74  # the last time: Trivy 25 and Grype 20 on image 1, 29 on image 2
+
+
+async def test_a_row_in_two_backing_indices_counts_once_in_parts(
+    real_os: tuple[AsyncOpenSearch, str], history_searches: Callable[[int], None]
+) -> None:
+    """A retry after a rollover writes each row of a scan into a second backing index. Both
+    copies have the commit key of the run, so they are in one part, and the read keeps one."""
+    client, prefix = real_os
+    await _ingest(client, prefix, _scan(None, 3, image_digest=DIGEST_2, image_ref="app:2.0"))
+    await _seed_rollover_retry(client, prefix)
+    await _refresh(client, prefix)
+    _, scans = await _event_times(client, prefix)
+    retried = sorted(datetime.fromisoformat(s) for s in scans)[1] + timedelta(milliseconds=1)
+    history_searches(4)
+    assert len(await latest_committed_runs(client, CLUSTER, retried, prefix=prefix)) == 2
+    rows = await _present_rows(client, prefix, retried)
+
+    assert len(rows) == 58  # 29 on each image
+    assert len({r["finding_key"] for r in rows}) == 58
+    history_searches(1)
+    assert await _present_rows(client, prefix, retried) == rows
+
+
+@pytest.mark.parametrize(("limit", "parts", "both"), [(1, 1, False), (2, 1, True), (4, 3, True)])
+async def test_the_first_seen_read_runs_while_the_rows_are_read(
+    real_os: tuple[AsyncOpenSearch, str],
+    history_searches: Callable[[int], None],
+    monkeypatch: pytest.MonkeyPatch,
+    limit: int,
+    parts: int,
+    both: bool,
+) -> None:
+    """The read of `first_seen` takes one place of the limit, and the parts of the rows take the
+    others. With the limit 1, it starts after the last part ends, as before."""
+    client, prefix = real_os
+    await _seed_two_scanners(client, prefix)
+    await _refresh(client, prefix)
+    events, _ = await _event_times(client, prefix)
+    t = _grid(events)[-1]
+    spans: dict[str, list[tuple[float, float]]] = {"rows": [], "first_seen": []}
+    given: list[str] = []
+
+    def _timed(name: str, fn: Any) -> Any:
+        async def wrapper(*a: Any, **kw: Any) -> Any:
+            start = time.perf_counter()
+            await asyncio.sleep(0.1)
+            out = await fn(*a, **kw)
+            spans[name].append((start, time.perf_counter()))
+            return out
+
+        return wrapper
+
+    real_rows = as_of_t.present_raws
+
+    async def _rows(client: Any, cluster_id: str, runs: list[dict[str, Any]], **kw: Any) -> Any:
+        given.extend(r["commit_key"] for r in runs)
+        return await real_rows(client, cluster_id, runs, **kw)
+
+    monkeypatch.setattr(as_of_t, "present_raws", _timed("rows", _rows))
+    monkeypatch.setattr(
+        as_of_t, "first_seen_by_finding", _timed("first_seen", as_of_t.first_seen_by_finding)
+    )
+    history_searches(limit)
+    rows = await _present_rows(client, prefix, t)
+
+    assert len(rows) == 74
+    runs = await latest_committed_runs(client, CLUSTER, t, prefix=prefix)
+    assert sorted(given) == sorted(r["commit_key"] for r in runs)  # each run in one part
+    assert len(spans["rows"]) == parts
+    (first,) = spans["first_seen"]
+    rows_end = max(end for _, end in spans["rows"])
+    assert (first[0] < rows_end) is both

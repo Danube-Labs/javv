@@ -1779,8 +1779,8 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         want = 24 if read in _PRESENT_READS else len(set(seeded["fks"]))
         assert line["rows"] == want, read
         assert line["pairs"] == 1  # one scanner and one image
-        assert all(line[s] >= 0 for s in steps)
-        assert sum(line[s] for s in steps) <= line["total_ms"] + 0.1 * len(steps), read
+        assert all(0 <= line[s] <= line["total_ms"] + 0.1 for s in steps), read
+        assert _serial_ms(line, steps) <= line["total_ms"] + 0.1 * len(steps), read
 
 
 async def test_a_refused_past_read_logs_no_line(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1809,6 +1809,16 @@ async def test_a_refused_past_read_logs_no_line(monkeypatch: pytest.MonkeyPatch)
     assert capture.entries == []
 
 
+def _serial_ms(line: dict[str, Any], steps: set[str]) -> float:
+    """The sum of the step times, less the shorter of `rows_ms` and `first_seen_ms`: a read of
+    present rows reads its rows and its first seen times at one time (issue 1371), and the overlap
+    of the two steps is at most the shorter one."""
+    total = sum(line[s] for s in steps)
+    if {"rows_ms", "first_seen_ms"} <= steps:
+        total -= min(line["rows_ms"], line["first_seen_ms"])
+    return total
+
+
 @requires_opensearch
 @pytest.mark.parametrize("present", [True, False])
 async def test_each_step_time_holds_the_work_of_its_step(
@@ -1816,9 +1826,10 @@ async def test_each_step_time_holds_the_work_of_its_step(
 ) -> None:
     """Issue 1318: a delay in the work of each step shows in the field of that step, so a timer
     around the wrong code fails. The steps still fit in the total, so a timer that is too wide
-    fails too. The page read times its own paging as well as the filters of the snapshot, so its
-    `filter_ms` holds two delays. A page of present rows reads the rows of the latest runs; a
-    page of gone rows reads the rebuild (slice 4)."""
+    fails too: the rows and the first seen times of present rows overlap (issue 1371), so that
+    sum leaves out the shorter of the two. The page read times its own paging as well as the
+    filters of the snapshot, so its `filter_ms` holds two delays. A page of present rows reads the
+    rows of the latest runs; a page of gone rows reads the rebuild (slice 4)."""
     import time
 
     import backend.query.as_of_t as as_of_t
@@ -1888,8 +1899,8 @@ async def test_each_step_time_holds_the_work_of_its_step(
     for step in names - {"filter_ms"}:
         assert line[step] >= floor, step
     assert line["filter_ms"] >= 2 * floor
-    steps = sum(line[s] for s in names)
-    assert steps <= line["total_ms"] + 0.1 * len(names)
+    assert all(line[s] <= line["total_ms"] + 0.1 for s in names)
+    assert _serial_ms(line, names) <= line["total_ms"] + 0.1 * len(names)
 
 
 @requires_opensearch

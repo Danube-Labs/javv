@@ -68,6 +68,21 @@ async def present_raws(
     return raws
 
 
+def runs_in_parts(runs: list[dict[str, Any]], parts: int) -> list[list[dict[str, Any]]]:
+    """`runs` in at most `parts` parts, with no empty part, for searches that run at one time.
+    Each run goes, the largest first, into the part with the fewest findings (`total` of its
+    scan record): on a cluster with few runs, one large image can otherwise make one part much
+    longer than the others. A run stays whole, so the two copies of its rows after a rollover
+    are in one part (issue 1371)."""
+    out: list[list[dict[str, Any]]] = [[] for _ in range(min(parts, len(runs)))]
+    findings = [0] * len(out)
+    for run in sorted(runs, key=lambda r: (-(r.get("total") or 0), r["commit_key"])):
+        i = findings.index(min(findings))
+        out[i].append(run)
+        findings[i] += run.get("total") or 0
+    return out
+
+
 def rows_of_hits(
     hits: list[dict[str, Any]], by_key: dict[str, dict[str, Any]], seen: set[str]
 ) -> Step[list[dict[str, Any]]]:
