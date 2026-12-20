@@ -435,3 +435,24 @@ async def test_sweep_logs_rollover_and_drop_at_info(real_os) -> None:
     assert rolled and rolled[0]["alias"] == alias and rolled[0]["log_level"] == "info"
     assert dropped and dropped[0]["index"] == f"{alias}-000001"
     assert dropped[0]["retention_days"] == 90.0  # the drop line says WHY (window it violated)
+
+
+@requires_opensearch
+async def test_a_retention_drop_drops_the_kept_past_time_rows_of_its_cluster(
+    real_os, monkeypatch
+) -> None:
+    """A kept copy of a past-time read can hold rows of the dropped index (issue 1404)."""
+    from backend.jobs import lifecycle as lifecycle_job
+
+    client, prefix = real_os
+    dropped: list[str | None] = []
+    monkeypatch.setattr(lifecycle_job, "drop_kept", dropped.append)
+    alias = f"{prefix}javv-scan-events-{CLUSTER}"
+    await ensure_write_alias(client, alias)
+    await _seed_event(client, alias, at=NOW - timedelta(days=200))
+    await client.indices.rollover(alias=alias)
+
+    result = await run_lifecycle_sweep(client, now=NOW, prefix=prefix)
+
+    assert result["dropped"] == 1
+    assert dropped == [CLUSTER]

@@ -15,6 +15,7 @@ import structlog
 from opensearchpy import AsyncOpenSearch
 
 from backend.models.envelope import COUNT_COLUMN, LOCATIONS_CAP, IngestEnvelope
+from backend.query.as_of_keep import drop_kept
 from backend.repositories.bulk import bulk_write
 from backend.services.aliases import ensure_write_alias
 from backend.services.disagreement import (
@@ -205,6 +206,9 @@ async def ingest_envelope(client: AsyncOpenSearch, env: IngestEnvelope, *, prefi
         client,
         [{"index": {"_index": seq, "_id": docs["scan_event_id"]}}, docs["scan_event"]],
     )
+    # a past-time read takes a scan by its start time, so this commit can change the rows of a
+    # kept copy at a T after that start (issue 1404)
+    drop_kept(env.cluster_id)
     # 3a) advance the per-digest watermark (CAS at commit, D40) — the create+update guard; a
     #     stale/out-of-order run (scan_order < max_committed) skips ALL cache writes so it can never
     #     resurrect a since-retired finding (history above is idempotent + scan_order-ordered)

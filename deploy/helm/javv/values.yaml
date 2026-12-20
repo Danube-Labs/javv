@@ -85,6 +85,12 @@ backend:
     JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES: "4"
     # the CPU work of a read at a past time between two answers to other requests, in ms
     JAVV_PAST_TIME_YIELD_MS: "20"
+    # copies of the reads of present rows at a past time that the backend keeps (0 = off)
+    JAVV_PAST_TIME_KEEP_COPIES: "1"
+    # how long the backend keeps such a copy, in seconds
+    JAVV_PAST_TIME_KEEP_SECONDS: "120"
+    # the backend keeps no copy of a read with more rows
+    JAVV_PAST_TIME_KEEP_MAX_ROWS: "300000"
     # batches of browser warnings and errors that one user can send in one minute
     # (a batch holds 20 at most)
     JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE: "60"

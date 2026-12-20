@@ -100,6 +100,12 @@ class Settings(BaseSettings):
     # (`query/cpu.py`). With 20 ms, one Findings screen at 260,000 rows answered `/healthz` in at
     # most 0.9 s, with the CPU of a read that gives no turn
     past_time_yield_ms: int = Field(default=20, ge=1)
+    # issue 1404: the copies of the reads of present rows at a past time that the backend keeps
+    # after a read ends (`query/as_of_keep.py`). A copy holds the memory of one read: about 4 MiB
+    # for each 1,000 rows. 0 copies turns the copies off
+    past_time_keep_copies: int = Field(default=1, ge=0)
+    past_time_keep_seconds: int = Field(default=120, ge=1)
+    past_time_keep_max_rows: int = Field(default=300_000, ge=1)
     # client-events beacon (issue 453): per-principal cap on browser warn/error BATCHES per
     # minute, the same sliding-window shape as the ingest limiter and in-memory per pod (N
     # replicas ⇒ N× budget). It bounds log VOLUME, not correctness. Sized well above a normal

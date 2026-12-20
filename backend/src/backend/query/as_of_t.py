@@ -44,7 +44,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any, Self
+from typing import Any, Self, cast
 
 import structlog
 from opensearchpy import AsyncOpenSearch, NotFoundError
@@ -61,6 +61,7 @@ from backend.query.aggs import (
     severity_buckets,
     top_images_rank,
 )
+from backend.query.as_of_keep import kept
 from backend.query.as_of_rows import (
     first_seen_by_finding,
     page_paths,
@@ -172,6 +173,7 @@ class _Steps:
         self.rows = 0
         self.runs: int | None = None  # only a read whose rows come from a rebuild of the history
         self.shared = False  # the rows came from the rebuild of another read
+        self.kept_age_s: float | None = None  # only a read that took a kept copy (issue 1404)
         self.wait_ms: float | None = None  # only a read that ran the rebuild waited for a place
         self.rss_start: float | None = None
         self.announced = False
@@ -235,11 +237,13 @@ class _Steps:
             pairs=self.pairs,
             total_ms=round((time.perf_counter() - self.started) * 1000, 1),
             shared=self.shared,
+            kept=self.kept_age_s is not None,
             path=self.path,
             loop_block_max_ms=round(self.loop_block_max_ms, 1),
             rss_start_mib=self.rss_start,
             rss_end_mib=_rss_mib(),
             **({} if self.wait_ms is None else {"wait_ms": round(self.wait_ms, 1)}),
+            **({} if self.kept_age_s is None else {"kept_age_s": round(self.kept_age_s, 1)}),
             **({} if self.runs is None else {"runs": self.runs}),
             **{f"{name}_ms": round(ms, 1) for name, ms in self.ms.items()},
         )
@@ -271,20 +275,40 @@ def _guard() -> _Guard:
     return _guard_state[1]
 
 
-async def _guarded[T](key: tuple[Any, ...], work: Callable[[], Awaitable[T]], steps: _Steps) -> T:
+async def _guarded[T](
+    key: tuple[Any, ...],
+    work: Callable[[], Awaitable[T]],
+    steps: _Steps,
+    *,
+    keep: str | None = None,
+) -> T:
     """One rebuild for reads with the same inputs, and at most the configured number of rebuilds
     at one time (issue 1341). The rebuild runs as a task of its own, so a read whose client goes
-    away does not stop it for the other reads. No copy stays after the rebuild ends."""
+    away does not stop it for the other reads. No copy stays after the rebuild ends, except for a
+    read with `keep`, the cluster of its rows: the store of `as_of_keep.py` keeps its rows for a
+    later read with the same inputs (issue 1404). A read that fails keeps nothing."""
     guard = _guard()
     steps.announce()
+    store = kept() if keep is not None else None
+    if store is not None:
+        copy = store.get(key)
+        if copy is not None:
+            steps.kept_age_s = store.age(copy)
+            steps.rows, steps.pairs = len(copy.rows), copy.pairs
+            return cast(T, copy.rows)  # only the rows of a read of present rows are kept
     running = guard.running.get(key)
     if running is None:
+        since = store.drops(keep) if store is not None and keep is not None else None
 
         async def _lead() -> T:
             waited = time.perf_counter()
             async with guard.places:
                 steps.wait_ms = (time.perf_counter() - waited) * 1000
-                return await work()
+                result = await work()
+            if store is not None and keep is not None and since is not None:
+                rows = cast(list[dict[str, Any]], result)
+                store.put(key, keep, rows, pairs=steps.pairs, since=since)
+            return result
 
         task = asyncio.get_running_loop().create_task(_lead())
         running = guard.running[key] = _Running(task, steps)
@@ -677,6 +701,7 @@ class AsOfTQuery:
                 client, cluster_id, t, steps=steps, prefix=prefix, image_digest=image_digest
             ),
             steps,
+            keep=cluster_id,
         )
 
     async def _read_present(

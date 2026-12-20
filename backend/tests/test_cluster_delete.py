@@ -809,3 +809,24 @@ async def test_a_live_cluster_with_a_stray_marker_is_not_retired(env) -> None:
         await client.delete(
             index="system-config", id=delete_marker_id(cid), params={"refresh": "true"}
         )
+
+
+@requires_opensearch
+async def test_a_delete_drops_the_kept_past_time_rows_also_when_a_step_stops_it(
+    real_os, monkeypatch
+) -> None:
+    """A kept copy of a past-time read can hold the rows that a delete removes, also the rows of
+    a delete that a step stopped halfway (issue 1404)."""
+    client, prefix = real_os
+    await _seed(client, prefix, GONE)
+    dropped: list[str | None] = []
+    monkeypatch.setattr(cluster_delete, "drop_kept", dropped.append)
+
+    async def _stop() -> None:
+        raise RuntimeError("stopped")
+
+    with pytest.raises(RuntimeError, match="stopped"):
+        await cluster_delete._delete_data(client, GONE, prefix, before_step=_stop)
+    assert dropped == [GONE]
+    await cluster_delete._delete_data(client, GONE, prefix)
+    assert dropped == [GONE, GONE]
