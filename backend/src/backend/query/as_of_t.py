@@ -703,7 +703,9 @@ class AsOfTQuery:
                 client, cluster_id, t, steps=steps, prefix=prefix, image_digest=image_digest
             ),
             steps,
-            keep=cluster_id,
+            # a read of one image is small and fast: a copy of it would push out the copy of the
+            # cluster that the Findings screen uses, when the page of a finding opens (issue 1404)
+            keep=cluster_id if image_digest is None else None,
         )
 
     async def _read_present(

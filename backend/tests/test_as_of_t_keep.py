@@ -162,22 +162,23 @@ async def test_a_read_above_the_limit_of_rows_is_not_kept(
     assert reader.reads == 2
 
 
-async def test_a_read_of_one_image_and_of_the_cluster_keep_apart(
+async def test_a_read_of_one_image_keeps_no_copy(
     real_os: tuple[AsyncOpenSearch, str], copies: Callable[..., None]
 ) -> None:
+    """A read with a Digest filter is small and keeps no copy, so the page of a finding does not
+    push out the copy of the cluster that the Findings screen uses (operator, review round 1)."""
     client, prefix = real_os
     t = await _seeded(client, prefix)
-    copies(2)
+    copies()
     reader = _Counting()
     cluster = await _page(reader, client, prefix, t)
     image = await _page(reader, client, prefix, t, SearchFilters(image_digest=DIGEST))
-    assert reader.reads == 2 and len(as_of_keep.kept()) == 2
-    assert await _page(reader, client, prefix, t, SearchFilters(image_digest=DIGEST)) == image
+    assert reader.reads == 2 and len(as_of_keep.kept()) == 1
     assert await _page(reader, client, prefix, t) == cluster
-    assert reader.reads == 2
-    assert (
-        image["total"]["value"] == 45 and cluster["total"]["value"] == 74
-    )  # Trivy 25 and Grype 20 on image 1
+    assert reader.reads == 2  # the copy of the cluster is still there
+    assert await _page(reader, client, prefix, t, SearchFilters(image_digest=DIGEST)) == image
+    assert reader.reads == 3
+    assert image["total"]["value"] == 45 and cluster["total"]["value"] == 74
 
 
 async def test_a_full_rebuild_is_not_kept(
