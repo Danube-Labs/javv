@@ -1828,9 +1828,10 @@ async def test_each_step_time_holds_the_work_of_its_step(
     """Issue 1318: a delay in the work of each step shows in the field of that step, so a timer
     around the wrong code fails. The steps still fit in the total, so a timer that is too wide
     fails too: the rows and the first seen times of present rows overlap (issue 1371), so that
-    sum leaves out the shorter of the two. The page read times its own paging as well as the
-    filters of the snapshot, so its `filter_ms` holds two delays. A page of present rows reads the
-    rows of the latest runs; a page of gone rows reads the rebuild (slice 4)."""
+    sum leaves out the shorter of the two. A timer around those two reads is the case of
+    `test_the_two_overlapping_steps_time_their_own_reads`. The page read times its own paging as
+    well as the filters of the snapshot, so its `filter_ms` holds two delays. A page of present
+    rows reads the rows of the latest runs; a page of gone rows reads the rebuild (slice 4)."""
     import time
 
     import backend.query.as_of_t as as_of_t
@@ -1902,6 +1903,49 @@ async def test_each_step_time_holds_the_work_of_its_step(
     assert line["filter_ms"] >= 2 * floor
     assert all(line[s] <= line["total_ms"] + 0.1 for s in names)
     assert _serial_ms(line, names) <= line["total_ms"] + 0.1 * len(names)
+
+
+@requires_opensearch
+@pytest.mark.parametrize("slow", ["rows", "first_seen"])
+async def test_the_two_overlapping_steps_time_their_own_reads(
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch, slow: str
+) -> None:
+    """Issue 1371: a read of present rows reads its rows and its first seen times at one time.
+    Each of the two steps times its own read. With one read slow and the other fast, the step of
+    the fast read stays short, so a timer of that step around the two reads fails."""
+    import backend.query.as_of_t as as_of_t
+
+    client, prefix = real_os
+    seeded = await _seed(client, prefix)
+    capture = _capture(monkeypatch)
+    slow_s, fast_s = 0.3, 0.05
+    fast = "first_seen" if slow == "rows" else "rows"
+
+    def _delayed(fn: Any, name: str) -> Any:
+        async def wrapper(*a: Any, **kw: Any) -> Any:
+            await asyncio.sleep(slow_s if name == slow else fast_s)
+            return await fn(*a, **kw)
+
+        return wrapper
+
+    monkeypatch.setattr(as_of_t, "present_raws", _delayed(as_of_t.present_raws, "rows"))
+    monkeypatch.setattr(
+        as_of_t, "first_seen_by_finding", _delayed(as_of_t.first_seen_by_finding, "first_seen")
+    )
+    await READER.findings_facets(
+        client,
+        cluster_id=CLUSTER,
+        t=seeded["t2"],
+        filters=SearchFilters(),
+        fields=None,
+        prefix=prefix,
+    )
+    line = capture.entries[-1]
+    assert line["event"] == "past-time read"
+    assert line["path"] == "present_rows"
+    assert line[f"{slow}_ms"] >= slow_s * 1000 * 0.9  # a sleep can wake a little early
+    # a timer around the two reads holds the slow read too
+    assert line[f"{fast}_ms"] < (slow_s - 0.1) * 1000, line
 
 
 @requires_opensearch

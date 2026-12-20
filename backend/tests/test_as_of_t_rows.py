@@ -498,8 +498,10 @@ def _run(key: str, total: int | None) -> dict[str, Any]:
 
 def test_the_parts_balance_the_findings_of_the_runs() -> None:
     """Each run goes into one part, the largest first, into the part with the fewest findings.
-    A run with no `total` counts as no findings. The read never makes an empty part."""
-    runs = [_run("a", 3), _run("b", 5), _run("c", 3), _run("d", None), _run("e", 4), _run("f", 3)]
+    Runs with equal findings go in the order of their commit keys. Between parts with equal
+    findings, the part with fewer runs wins. A run with no `total` counts as no findings. The read
+    never makes an empty part, also when the runs have no findings."""
+    runs = [_run("f", 3), _run("b", 5), _run("c", 3), _run("d", None), _run("e", 4), _run("a", 3)]
     parts = runs_in_parts(runs, 2)
 
     assert [[r["commit_key"] for r in part] for part in parts] == [["b", "c", "d"], ["e", "a", "f"]]
@@ -509,6 +511,14 @@ def test_the_parts_balance_the_findings_of_the_runs() -> None:
     ]
     assert [len(part) for part in runs_in_parts(runs[:2], 3)] == [1, 1]
     assert runs_in_parts([], 3) == []
+    clean = [_run("a", 0), _run("b", 0)]
+    assert [[r["commit_key"] for r in part] for part in runs_in_parts(clean, 3)] == [["a"], ["b"]]
+    unknown = [_run(key, None) for key in "abcd"]
+    assert [[r["commit_key"] for r in part] for part in runs_in_parts(unknown, 3)] == [
+        ["a", "d"],
+        ["b"],
+        ["c"],
+    ]
 
 
 async def test_the_rows_are_equal_with_one_search_and_with_four(
