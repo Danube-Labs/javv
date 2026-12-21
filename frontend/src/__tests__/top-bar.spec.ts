@@ -78,9 +78,9 @@ describe('the wide controls wear the bar skin', () => {
     ['layouts/AppShell.vue', '.global-search'],
     ['components/chrome/ClusterSwitcher.vue', '.cluster-btn'],
     ['components/time-travel/GlobalTimePicker.vue', '.time-range'],
-  ])('%s %s takes .bar-control and sets none of its values again', (file, selector) => {
+  ])('%s %s takes .bar-control and .press and sets none of their values again', (file, selector) => {
     const cls = selector.slice(1)
-    expect(sfc(file).template!.content).toMatch(new RegExp(`class="${cls} bar-control"`))
+    expect(sfc(file).template!.content).toMatch(new RegExp(`class="${cls} bar-control press"`))
     const bodies = controlRules(styles(file), selector)
     expect(bodies.length).toBeGreaterThan(0)
     expect(bodies.flatMap(skinCopies)).toEqual([])
@@ -104,11 +104,14 @@ describe('the wide controls wear the bar skin', () => {
     expect(rule(base, '.bar-control')).toContain('box-shadow: var(--bar-control-edge);')
     expect(rule(base, '.bar-control:hover')).toContain('background: var(--bar-control-hover-bg);')
     expect(rule(base, '.bar-control:hover')).toContain('border-color: var(--bar-control-hover-line);')
-    expect(rule(base, '.bar-control:active')).toContain('transform: translateY(1px);')
+    // the drop goes away on a press; the sink of 1px is the .press skin (issue 1409)
+    expect(rule(base, '.bar-control:active')).toContain('box-shadow: var(--bar-control-press-edge);')
+    expect(rule(base, '.bar-control:active')).not.toContain('transform')
+    expect(rule(base, '.bar-control')).toContain('translate var(--dur-quick) var(--ease-out)')
     expect(rule(base, '.bar-control:focus-visible')).toContain('outline: var(--focus-ring);')
     const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*\.bar-control \{[\s\S]*?\n\}/.exec(base)?.[0] ?? ''
     expect(reduced).toContain('transition: none;')
-    expect(reduced).toMatch(/\.bar-control:active \{\s*transform: none;\s*background: var\(--slate2\);/)
+    expect(reduced).toMatch(/\.bar-control:active \{\s*background: var\(--slate2\);/)
   })
 })
 

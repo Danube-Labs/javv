@@ -127,12 +127,12 @@ Never an icon font / emoji / other icon library in app chrome.
 bar            var(--slate), 57px with its line var(--side-foot-line)
 wide control   .bar-control (base.css): fill var(--slate3), rim var(--bar-control-line),
                edge var(--bar-control-edge); hover var(--bar-control-hover-bg) +
-               var(--bar-control-hover-line); press translateY(1px) + var(--bar-control-press-edge)
+               var(--bar-control-hover-line); press .press (1px) + var(--bar-control-press-edge)
 control text   var(--side-fg-hover)   cluster name var(--side-brand-fg)
 dim text       cluster ID, chevron, key hint: var(--side-fg), hover var(--side-fg-hover) (AA)
 past time      rim var(--amber), text var(--hist-bg), icon var(--amber)
 bell           no fill at rest; hover var(--side-control-hover-bg) + var(--bar-icon-hover-line);
-               press translateY(1px) + var(--bar-control-press-edge)
+               press .press (1px) + var(--bar-control-press-edge)
 avatar         var(--slate3), press var(--slate2), hover ring var(--slate) + var(--side-label)
 cluster glyph  ClusterGlyph: 28px, var(--r-sm), var(--text-glyph) bold, own layer
 state dot      6px before the cluster name (system/clusterDot.ts): ok var(--health-ok-dot),
@@ -142,8 +142,8 @@ state dot      6px before the cluster name (system/clusterDot.ts): ok var(--heal
 ### Cluster cards and Needs attention (All clusters, issue 1347, operator rulings 2026-12-10 on the live page)
 ```
 cluster card     .card, edge transparent at rest, var(--control-hover-line) on hover, white fill always,
-                 press translateY(1px), focus ring on the card only
-count link       hover var(--coral-text) + underline, press top: 1px
+                 press .press-card (1px), focus ring on the card only
+count link       hover var(--coral-text) + underline, press .press (1px)
 scanner box      1px dashed var(--scanner-box-line) (--soft at 45%), hover var(--scanner-<name>-bg) + -line,
                  press var(--scanner-<name>-press)
 large numbers    var(--text-card-kpi) 500, red var(--sev-critical-fg) only for a critical or KEV count above 0
@@ -384,6 +384,21 @@ issue 817):** on press the primary button sinks 1px and shrinks to 97%. A slate 
 (`--slate-drop`, coral until issue 1004) shows and fades on release, so a click lands with force. The ring is a
 pseudo-element whose opacity animates (transform and opacity only). Under reduced motion nothing
 moves; the darker fill and the ring still show the press. Owned by `UiButton`.
+
+**One shared press (operator ruling 2026-12-21, issue 1409, on a demo page of the options):** each
+button and each surface that a user presses sinks 1px (`--press-shift`). The `.press` skin of
+base.css holds the sink, its time `--dur-quick` and the curve `--ease-out`. Under reduced motion
+nothing moves. `UiButton` puts `.press` on each button, so each kind sinks: control, mini, quiet,
+ghost, head and wide. The primary adds its 97% and its ring (issue 817).
+
+The top bar controls, the bell and the count links of a cluster card take `.press` too. A card
+that the `::after` of its link covers takes `.press-card`, and its link takes `.press-card-link`.
+The card then sinks when a user presses that link, and not when the user presses a link inside
+the card. The skin moves `translate`, so the `transform` of an element stays its own. An element
+with a transition list of its own adds `translate` to it.
+
+The scanner switch (`UiSegControl`) does not sink: the operator kept it as it is.
+`style-rules.spec.ts` fails a press that moves an element outside base.css and `UiButton.vue`.
 
 **Screen head controls (operator ruling 2026-10-29 on built specimens, issue 1039, option D):**
 every control in a screen head is one height, 30px: the buttons and the scanner switch. A primary

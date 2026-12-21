@@ -31,7 +31,7 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 <template>
   <UiDropdown v-if="selected" class="cluster-dd">
     <template #trigger="{ toggle, open }">
-      <button class="cluster-btn bar-control" @click="toggle">
+      <button class="cluster-btn bar-control press" @click="toggle">
         <ClusterGlyph :name="selected.cluster_name" />
         <span class="info">
           <span class="name"><i class="cl-dot" :class="`cl-dot--${dot}`" aria-hidden="true" />{{ selected.cluster_name }}</span>
