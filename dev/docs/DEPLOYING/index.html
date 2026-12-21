@@ -2719,6 +2719,8 @@ to the backend.</p>
 <li>A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read holds the present rows of the cluster without their paths, and the first time of each finding at that time. The page reads the paths of its own rows only. Thus one Findings screen makes one read of the present rows and no rebuild.</li>
 <li>An export of present rows at a past time reads the present rows too. It then reads the paths of the rows of the export that have paths, and holds these rows with their paths until the export ends.</li>
 <li><code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code> (default 3) is the most rebuilds and reads of present rows at one time (<a href="../CONFIGURATION/#triage-search-and-exports">Settings</a>). Each read that runs holds its own rows. Thus the peak memory grows with this number.</li>
+<li>After a read of present rows, the backend keeps a copy of its rows. It keeps no copy of a read with a Digest filter. A later read with the same inputs takes the copy (<a href="../CONFIGURATION/#triage-search-and-exports">Settings</a>). A copy holds memory until the backend deletes it.</li>
+<li><code>JAVV_PAST_TIME_KEEP_COPIES</code> (default 1) is the most copies. <code>JAVV_PAST_TIME_KEEP_SECONDS</code> (default 120) is how long the backend keeps a copy. The backend keeps no copy of a read with more than <code>JAVV_PAST_TIME_KEEP_MAX_ROWS</code> rows (default 300,000).</li>
 <li><code>JAVV_PAST_TIME_YIELD_MS</code> (default 20) is the CPU work of these reads between two stops (<a href="../CONFIGURATION/#triage-search-and-exports">Settings</a>). At each stop, the backend answers the other requests, also <code>/healthz</code>. A lower value gives them a shorter wait and makes the reads slower.</li>
 <li><code>JAVV_GC_FULL_COLLECTION_THRESHOLD</code> (default 100) sets how seldom the garbage collector makes a full collection (<a href="../CONFIGURATION/#deployment">Settings</a>). The collections of the young objects free most garbage with cycles. Garbage with cycles that gets old waits for a full collection. A higher number uses less CPU, but this old garbage stays longer in memory. With <code>100</code> and with the value of Python, <code>10</code>, two runs gave these peaks of memory:<ul>
 <li>A run of 2 hours on a test store: 319 MiB with <code>100</code>, 322 MiB with <code>10</code>.</li>
@@ -2803,14 +2805,45 @@ to the backend.</p>
 </tr>
 </tbody>
 </table>
-<p>Each read that runs at one time adds the memory of one read. With the value 1, a second read waits until the first read ends. To find a memory limit, use this rule:</p>
+<p>Each read that runs at one time adds the memory of one read. With the value 1, a second read waits until the first read ends. These two tables had no kept copies.</p>
+<p>A kept copy is smaller than a read, because a read holds more data while it runs. The next values come from a test on 2026-12-20 on the cluster with 259,931 rows, with the default settings:</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>One kept copy</th>
+<th>No kept copy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A second screen at the same past time</td>
+<td>3.0 to 4.0 s</td>
+<td>20.4 to 22.9 s</td>
+</tr>
+<tr>
+<td>Peak memory of one screen at a new past time, after other screens</td>
+<td>1,658 to 1,660 MiB</td>
+<td>1,164 MiB</td>
+</tr>
+<tr>
+<td>Peak memory of two screens at one time, after one screen</td>
+<td>2,686 to 2,687 MiB</td>
+<td>2,040 to 2,184 MiB</td>
+</tr>
+</tbody>
+</table>
+<p>Thus one kept copy added 1.9 to 2.5 MiB for each 1,000 present rows. The test also read 40 screens at 10 past times, with 130 s with no reads after the first 20. From the third screen to the last, the peak memory stayed at 1,658 to 1,660 MiB.</p>
+<p>To find a memory limit, use this rule:</p>
 <ol>
 <li>Find the cluster with the most present rows.</li>
 <li>Calculate the memory of one read of that cluster: 4 MiB for each 1,000 present rows.</li>
-<li>Multiply it by the value of <code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code>, and add 140 MiB.</li>
+<li>Multiply it by the value of <code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code>.</li>
+<li>For each kept copy (<code>JAVV_PAST_TIME_KEEP_COPIES</code>), add 2.5 MiB for each 1,000 present rows.</li>
+<li>Add 140 MiB.</li>
 <li>Set the limit higher than the result.</li>
 </ol>
-<p>For example, a cluster of 259,931 rows needs about 1.2 GiB with the value 1, 2.2 GiB with 2 and 3.2 GiB with 3.</p>
+<p>For example, a cluster of 259,931 rows needs about 1.2 GiB with the value 1 and no kept copy. With the value 2 and no kept copy, it needs about 2.2 GiB. With the default values, 3 and one kept copy, it needs about 3.8 GiB.</p>
 <p>After a read, the process keeps a part of this memory. After one screen of 259,931 rows, the process held 651 to 806 MiB. Three screens of that cluster, one after the other in one process, gave the same peak as one screen: 1,160 to 1,164 MiB.</p>
 <p>A read uses less than one CPU. One screen of 259,931 rows used 12.3 to 15.2 s of CPU in 20.5 to 22.8 s. With no CPU request, Kubernetes can give the CPU to other pods during a read. For clusters of this size, set <code>backend.resources.requests.cpu</code> to <code>1</code>. A read on a node where other pods use all the CPUs is not tested.</p>
 <p>The next tables give the values of earlier tests. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time.</p>
