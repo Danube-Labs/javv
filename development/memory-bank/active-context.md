@@ -1,6 +1,6 @@
 # Active context
 
-As of: 2026-12-20
+As of: 2026-12-21
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
@@ -55,19 +55,24 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 
   Problem 3 (the result of a read after the read ends) and problem 6 (the docs of the memory of
   the backend) moved to issue 1404 (see Next). Comment 7887167277 closes the issue.
-- The release PR 1389 (0.10.2) is open. It holds the six PRs of issue 1371. It merges only on
+- Issue 1404 closed on 2026-12-21. It held problems 3 and 6 of issue 1371. Comment 7891207421
+  has the plan.
+  - PR 1406 (slice 1): `docs/DEPLOYING.md` gives the memory of the backend for clusters up to
+    259,931 rows. One read needs about 141 MiB and 4 KiB for each row. Each read that runs at the
+    same time adds about 1 GiB at 260,000 rows.
+  - PR 1407 (slice 2): after a read of present rows at a past time, the backend keeps a copy of
+    its rows. A later read at the same time takes the copy. On the mock store, a second Findings
+    screen took 3.0 to 4.0 s, against 20.4 to 22.9 s. A copy holds about 2 to 2.5 MiB for each
+    1,000 rows. The A/B rig gave 1,836 equal answers out of 1,836. `rulings.md` has the six
+    rulings of the slice (2026-12-20).
+  - An open question stays from slice 1: 4 runs of the measurement used 6.9 to 30 s of system
+    CPU. The cause is not known (comment 7891664488).
+- The release PR 1389 (0.10.2) is open. It holds the PRs of issues 1371 and 1404. It merges only on
   the word of the operator.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
 
-- Issue 1404 holds the two problems that issue 1371 did not solve:
-  - The docs give no memory size above 113,607 rows (the table "The memory of the backend" in
-    `docs/DEPLOYING.md`). This part needs a new measurement on `main` first.
-  - A past-time read keeps no result after it ends. This part needs a decision of the operator
-    about memory first: how long JAVV keeps a copy, how many copies, and a limit in MiB.
-
-  The issue does the docs first. Each part starts on the word of the operator.
 - Issue 1362: OpenSearch pages and counts the present rows at a past time. It changes ruling
   Q14 B of issue 1318, so it waits for a ruling of the operator.
 - Issue 1344: the history indices made before mapping v20 do not index `kev`.
