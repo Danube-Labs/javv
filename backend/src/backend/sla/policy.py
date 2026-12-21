@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.core.stored_settings import parse_stored_setting
 from backend.models.envelope import canonical_severity
+from backend.query.as_of_keep import drop_kept
 
 SLA_KEY = "sla"  # the fleet-wide system-config doc _id
 
@@ -67,3 +68,5 @@ async def write_sla_policy(
     await client.index(
         index=f"{prefix}system-config", id=SLA_KEY, body=body, params={"refresh": "true"}
     )
+    # a kept past-time copy holds the SLA verdicts of the policy it read (issue 1404)
+    drop_kept()

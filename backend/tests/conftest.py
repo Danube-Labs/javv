@@ -27,6 +27,12 @@ from os_env import OS_URL, drop_prefix, opensearch_up
 # (issue 691) a sweep could land in the middle of another test's data, so it is off for every
 # test; `test_scheduler.py` builds its own schedulers on a private prefix with a fixed clock.
 os.environ.setdefault("JAVV_SCHEDULER_ENABLED", "false")
+# A kept copy of a past-time read (issue 1404) answers a second read with the same inputs before
+# the read runs. Many tests read one T twice to compare two settings or to count the work of a
+# read, and a copy would answer the second read: the comparison would pass with nothing compared.
+# So the copies are off for every test; `test_as_of_keep.py` and `test_as_of_t_keep.py` turn them
+# on, and read each parity case from a copy too.
+os.environ.setdefault("JAVV_PAST_TIME_KEEP_COPIES", "0")
 
 
 async def _bootstrap_once() -> None:

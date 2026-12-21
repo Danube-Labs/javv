@@ -1694,6 +1694,7 @@ _LINE_FIELDS = {
     "pairs",
     "total_ms",
     "shared",
+    "kept",
     "path",
     "loop_block_max_ms",
     "rss_start_mib",

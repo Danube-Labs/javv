@@ -69,6 +69,7 @@ from backend.core.metrics import CLUSTER_DELETE_LEFTOVERS, CLUSTER_DELETE_RECHEC
 from backend.jobs.findings_cleanup import FINDINGS_CLEANUP_KEY
 from backend.jobs.lifecycle import LIFECYCLE_KEY, SERIES
 from backend.jobs.staleness import STALENESS_KEY
+from backend.query.as_of_keep import drop_kept
 from backend.query.paging import search_to_exhaustion
 from backend.reports.models import NOTIFICATIONS_INDEX, REPORT_CHUNKS_INDEX, REPORTS_INDEX
 
@@ -239,29 +240,34 @@ async def _delete_data(
         if before_step is not None:
             await before_step()
 
-    if tokens:
-        counts["tokens"] = await _delete_rows(client, f"{prefix}system-tokens", term)
+    try:
+        if tokens:
+            counts["tokens"] = await _delete_rows(client, f"{prefix}system-tokens", term)
 
-    await step()
-    indices = await _history_indices(client, cluster_id, prefix)
-    for name in indices:
-        with contextlib.suppress(NotFoundError):  # a retry after this drop landed
-            await client.indices.delete(index=name)
-            log.info("index dropped", index=name, cluster_id=cluster_id)
-    counts["history_indices"] = len(indices)
-
-    for index in SHARED_INDICES:
         await step()
-        counts[index] = await _delete_rows(client, f"{prefix}{index}", term)
+        indices = await _history_indices(client, cluster_id, prefix)
+        for name in indices:
+            with contextlib.suppress(NotFoundError):  # a retry after this drop landed
+                await client.indices.delete(index=name)
+                log.info("index dropped", index=name, cluster_id=cluster_id)
+        counts["history_indices"] = len(indices)
 
-    await step()
-    report_ids = await _report_ids(client, cluster_id, prefix)
-    if report_ids:
-        counts[REPORT_CHUNKS_INDEX] = await _delete_rows(
-            client, f"{prefix}{REPORT_CHUNKS_INDEX}", {"terms": {"report_id": report_ids}}
-        )
-    counts[REPORTS_INDEX] = await _delete_rows(client, f"{prefix}{REPORTS_INDEX}", term)
-    return counts
+        for index in SHARED_INDICES:
+            await step()
+            counts[index] = await _delete_rows(client, f"{prefix}{index}", term)
+
+        await step()
+        report_ids = await _report_ids(client, cluster_id, prefix)
+        if report_ids:
+            counts[REPORT_CHUNKS_INDEX] = await _delete_rows(
+                client, f"{prefix}{REPORT_CHUNKS_INDEX}", {"terms": {"report_id": report_ids}}
+            )
+        counts[REPORTS_INDEX] = await _delete_rows(client, f"{prefix}{REPORTS_INDEX}", term)
+        return counts
+    finally:
+        # also when a step stops the rest: kept past-time rows can hold the deleted rows
+        # (issue 1404)
+        drop_kept(cluster_id)
 
 
 async def _count_data(client: AsyncOpenSearch, cluster_id: str, prefix: str) -> dict[str, int]:
