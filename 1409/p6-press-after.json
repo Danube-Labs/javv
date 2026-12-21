@@ -1,0 +1,156 @@
+{
+ "no-preference control-pretty": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference primary-run": {
+  "shift_px": 1.51,
+  "width_ratio": 0.97,
+  "translate": "0px 1px",
+  "transform": "matrix(0.97, 0, 0, 0.97, 0, 0)"
+ },
+ "no-preference topbar-cluster": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference topbar-time": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference topbar-search": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference bell": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference mini-button": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference quiet-button": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference ghost-button": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference head-button": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference cluster-card": {
+  "shift_px": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference card-count-link": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "no-preference card-foot-link": {
+  "shift_px": 1,
+  "width_ratio": 1,
+  "translate": "0px 1px",
+  "transform": "none"
+ },
+ "reduce control-pretty": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce primary-run": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce topbar-cluster": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce topbar-time": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce topbar-search": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce bell": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce mini-button": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce quiet-button": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce ghost-button": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce head-button": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce cluster-card": {
+  "shift_px": 0,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce card-count-link": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ },
+ "reduce card-foot-link": {
+  "shift_px": 0,
+  "width_ratio": 1,
+  "translate": "none",
+  "transform": "none"
+ }
+}
