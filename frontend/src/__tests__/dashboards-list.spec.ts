@@ -30,6 +30,7 @@ import {
   VALUE_ERROR_WORDS,
 } from '@/dashboards/files'
 import { useAuthStore } from '@/stores/auth'
+import { useClusterStore } from '@/stores/cluster'
 import { useToastStore } from '@/stores/toast'
 import DashboardsView from '@/views/DashboardsView.vue'
 
@@ -137,6 +138,34 @@ describe('the list', () => {
     expect(link.attributes('href')).toBe(`/dashboards/${'a'.repeat(32)}`)
     await link.trigger('click', { button: 0 })
     await flushPromises()
+    expect(router.currentRoute.value.path).toBe(`/dashboards/${'a'.repeat(32)}`)
+  })
+
+  it('opens a dashboard on its saved cluster while the list of clusters has it (issue 1409)', async () => {
+    signIn([])
+    const clusters = useClusterStore()
+    clusters.clusters = [
+      { cluster_id: 'c-alpha-0001', cluster_name: 'alpha' },
+      { cluster_id: 'c-beta-00002', cluster_name: 'beta' },
+    ]
+    clusters.selectedId = 'c-alpha-0001'
+    vi.mocked(listDashboardsApiV1DashboardsGet).mockResolvedValue(
+      ok({ dashboards: [{ ...DOCS[0], cluster_id: 'c-beta-00002' }, { ...DOCS[1], cluster_id: 'c-gone-00003' }] }),
+    )
+    const { w, router } = await mountList()
+    const [saved, gone] = w.findAll('a.vc-link')
+    // the link of a new tab carries the cluster; a cluster that is gone is left out
+    expect(saved!.attributes('href')).toBe(`/dashboards/${'a'.repeat(32)}?cluster=c-beta-00002`)
+    expect(gone!.attributes('href')).toBe(`/dashboards/${'b'.repeat(32)}`)
+
+    await gone!.trigger('click', { button: 0 })
+    await flushPromises()
+    expect(clusters.selectedId).toBe('c-alpha-0001')
+    await router.push('/dashboards')
+    await flushPromises()
+    await w.findAll('a.vc-link')[0]!.trigger('click', { button: 0 })
+    await flushPromises()
+    expect(clusters.selectedId).toBe('c-beta-00002')
     expect(router.currentRoute.value.path).toBe(`/dashboards/${'a'.repeat(32)}`)
   })
 

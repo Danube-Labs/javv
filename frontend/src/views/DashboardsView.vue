@@ -24,13 +24,14 @@ import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { usePagedSlice } from '@/composables/usePagedSlice'
 import { useCsvExport } from '@/composables/useCsvExport'
 import type { DashboardPanel } from '@/api/generated'
-import { NEW_DETAILS, createFailureCopy, newDashboardBody, type DashboardDetails } from '@/dashboards/details'
+import { NEW_DETAILS, createFailureCopy, newDashboardBody, openingCluster, type DashboardDetails } from '@/dashboards/details'
 import { EXPORT_PATH, NO_IMPORT_NOTE } from '@/dashboards/files'
 import { changedLine, sharingLine } from '@/dashboards/layout'
 import { lastDataAt } from '@/system/freshness'
 import { readFailureCopy } from '@/findings/failureCopy'
 import { logger } from '@/lib/logger'
 import { useAuthStore } from '@/stores/auth'
+import { useClusterStore } from '@/stores/cluster'
 import { useToastStore } from '@/stores/toast'
 
 interface DashboardDoc {
@@ -38,6 +39,8 @@ interface DashboardDoc {
   name: string
   description: string
   owner: string
+  /** the cluster it opens with (issue 1409); missing on a dashboard stored before */
+  cluster_id?: string | null
   panels: DashboardPanel[]
   sharing: string
   roles: string[]
@@ -48,6 +51,20 @@ interface DashboardDoc {
 const auth = useAuthStore()
 const toast = useToastStore()
 const router = useRouter()
+const clusterStore = useClusterStore()
+
+/** A dashboard opens on its saved cluster while the cluster list has it (issue 1409). The link
+ *  carries the cluster for a new tab. A click selects it, then opens the page, as a fleet row
+ *  does, so the stamp of the URL takes the new cluster. */
+function openLocation(d: DashboardDoc) {
+  const cluster = openingCluster(d, clusterStore.clusters)
+  return { path: `/dashboards/${d.dashboard_id}`, query: cluster ? { cluster } : {} }
+}
+function openDashboard(d: DashboardDoc) {
+  const cluster = openingCluster(d, clusterStore.clusters)
+  if (cluster) clusterStore.select(cluster)
+  void router.push(`/dashboards/${d.dashboard_id}`)
+}
 
 const dashboards = ref<DashboardDoc[]>([])
 const loaded = ref(false)
@@ -175,11 +192,11 @@ function exportDashboard(d: DashboardDoc) {
         v-for="d in pager.shown.value"
         :key="d.dashboard_id"
         :title="d.name"
-        :to="`/dashboards/${d.dashboard_id}`"
+        :to="openLocation(d)"
         :description="d.description"
         :owner="d.owner"
         :badge-tone="d.sharing === 'everyone' || d.sharing === 'roles' ? d.sharing : 'private'"
-        @open="router.push(`/dashboards/${d.dashboard_id}`)"
+        @open="openDashboard(d)"
       >
         <template #badge>
           <AppIcon :name="d.sharing === 'private' ? 'key' : 'users'" :size="12" /><span

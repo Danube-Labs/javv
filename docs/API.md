@@ -730,6 +730,7 @@ The fields that you set:
 | `name` | 1 to 128 characters |
 | `description` | At most 1,024 characters |
 | `scanner` | `all` (default), `trivy` or `grype`: the scanner that the dashboard opens with |
+| `cluster_id` | The cluster that the dashboard opens with, or `null` (default). The dashboard list selects it when you open the dashboard. A dashboard with no cluster, or with a cluster that is not in `GET /api/v1/clusters`, opens on the selected cluster. The field has the shape of a `cluster_id`. The route does not examine that the cluster exists. In a change, `null` clears it. A dashboard of schema version 1 has no `cluster_id`. |
 | `sharing` | `private` (default), `everyone` or `roles` |
 | `roles` | The roles that can see the dashboard, with `sharing: roles` only. At least one. |
 | `panels` | At most 24 panels |
@@ -774,8 +775,10 @@ change adds 1 to `revision`. The audit log has a row for each change (`dashboard
 #### Dashboard files
 
 A dashboard file is NDJSON: one dashboard on each line, then one summary line. A line has
-`dashboard_id`, `schema_version`, `name`, `description`, `scanner`, `panels`, `sharing` and
-`roles`. A line has no owner, user names or times. The summary line is
+`dashboard_id`, `schema_version`, `name`, `description`, `scanner`, `cluster_id`, `panels`,
+`sharing` and `roles`. The export writes `schema_version` 2. The import takes 1 and 2. A line of
+version 1 has no `cluster_id`, so its dashboard opens on the selected cluster. A line has no
+owner, user names or times. The summary line is
 `{"exported_count": N, "missing_ids": [...]}`. A missing ID is an ID that does not exist or a
 dashboard that you cannot see. The export does not need `can_export`.
 

@@ -4,6 +4,7 @@
 import { computed } from 'vue'
 
 import ClusterGlyph from '@/components/chrome/ClusterGlyph.vue'
+import ClusterMenu from '@/components/chrome/ClusterMenu.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import UiDropdown from '@/components/ui/UiDropdown.vue'
 import { useNow } from '@/composables/useNow'
@@ -25,7 +26,6 @@ const dot = computed(() =>
     ? clusterDot(retirementStatus(selected.value, now.value), freshness.check, staleness.bannerThresholdS)
     : 'none',
 )
-const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 </script>
 
 <template>
@@ -41,22 +41,11 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
       </button>
     </template>
     <template #default="{ close }">
-      <div class="menu">
-        <div class="head">Clusters · by ID</div>
-        <button
-          v-for="c in clusterStore.clusters"
-          :key="c.cluster_id"
-          class="item"
-          :class="{ on: c.cluster_id === clusterStore.selectedId }"
-          @click="clusterStore.select(c.cluster_id); close()"
-        >
-          <span class="glyph sm">{{ glyph(c.cluster_name) }}</span>
-          <span class="info">
-            <span class="name">{{ c.cluster_name }}</span>
-            <span class="id mono">{{ c.cluster_id }}</span>
-          </span>
-        </button>
-      </div>
+      <ClusterMenu
+        :clusters="clusterStore.clusters"
+        :selected-id="clusterStore.selectedId"
+        @select="(id) => { clusterStore.select(id); close() }"
+      />
     </template>
   </UiDropdown>
 </template>
@@ -127,23 +116,6 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 .cl-dot--retiring {
   background: var(--bar-dot-degraded);
 }
-.glyph {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--slate);
-  color: var(--side-brand-fg);
-  display: grid;
-  place-items: center;
-  font-weight: 600;
-  font-size: var(--text-body);
-  flex: none;
-}
-.glyph.sm {
-  width: 24px;
-  height: 24px;
-  font-size: var(--text-mono-cell);
-}
 .info {
   display: flex;
   flex-direction: column;
@@ -171,45 +143,5 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 }
 .chev.open {
   transform: rotate(90deg);
-}
-.menu {
-  position: absolute;
-  top: 110%;
-  left: 0;
-  z-index: 30;
-  min-width: 300px;
-  padding: 6px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  box-shadow: var(--dd-shadow);
-}
-.head {
-  font-family: var(--font-mono);
-  font-size: var(--text-facet-label);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--soft);
-  padding: 6px 8px;
-}
-.item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 6px 8px;
-  border: none;
-  border-radius: var(--r-chip);
-  background: none;
-  color: var(--ink);
-  cursor: default;
-  text-align: left;
-}
-.item:hover {
-  background: var(--row-hover);
-}
-.item.on {
-  background: var(--panel);
 }
 </style>

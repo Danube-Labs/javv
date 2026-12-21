@@ -8,12 +8,13 @@
  */
 import { computed } from 'vue'
 
-const props = defineProps<{ name: string }>()
+/** `small` is the 24px tile of a menu row and of the cluster switch of a dashboard */
+const props = defineProps<{ name: string; small?: boolean }>()
 const letter = computed(() => (props.name[0] ?? '?').toUpperCase())
 </script>
 
 <template>
-  <span class="cluster-glyph" aria-hidden="true">{{ letter }}</span>
+  <span class="cluster-glyph" :class="{ 'cluster-glyph--sm': small }" aria-hidden="true">{{ letter }}</span>
 </template>
 
 <style scoped>
@@ -29,5 +30,10 @@ const letter = computed(() => (props.name[0] ?? '?').toUpperCase())
   font-size: var(--text-glyph);
   font-weight: 700;
   will-change: transform;
+}
+.cluster-glyph--sm {
+  width: 24px;
+  height: 24px;
+  font-size: var(--text-mono-cell);
 }
 </style>

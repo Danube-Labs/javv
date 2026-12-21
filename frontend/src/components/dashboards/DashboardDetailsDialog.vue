@@ -17,6 +17,7 @@ import ModalShell from '@/components/ui/ModalShell.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiSegControl from '@/components/ui/UiSegControl.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiToggleGroup from '@/components/ui/UiToggleGroup.vue'
 import {
@@ -33,6 +34,7 @@ import {
 import { readFailureCopy } from '@/findings/failureCopy'
 import { logger } from '@/lib/logger'
 import { SCANNER_SWITCH_OPTS } from '@/lib/scannerLens'
+import { useClusterStore } from '@/stores/cluster'
 
 const props = defineProps<{
   details: DashboardDetails
@@ -44,6 +46,23 @@ const emit = defineEmits<{ close: []; apply: [details: DashboardDetails] }>()
 
 const form = ref<DashboardDetails>(detailsOf(props.details))
 const problem = computed(() => detailsProblem(form.value))
+
+const clusterStore = useClusterStore()
+/** the listed clusters, and a saved one that the list no longer has, so a saved choice shows */
+const clusterOptions = computed(() => {
+  const saved = form.value.cluster_id
+  const listed = clusterStore.clusters
+  return saved === null || listed.some((c) => c.cluster_id === saved)
+    ? listed
+    : [...listed, { cluster_id: saved, cluster_name: saved }]
+})
+/** the select holds '' for "the cluster of the top bar", which is null in the details */
+const clusterChoice = computed({
+  get: () => form.value.cluster_id ?? '',
+  set: (v: string) => {
+    form.value.cluster_id = v === '' ? null : v
+  },
+})
 
 const listed = ref<string[]>([])
 const rolesLoaded = ref(false)
@@ -71,7 +90,7 @@ function apply() {
 <template>
   <ModalShell
     :title="mode === 'create' ? 'New dashboard' : 'Name and sharing'"
-    subtitle="Its name, who can see it and the scanner it opens on. The owner and an admin can change it."
+    subtitle="Its name, who can see it and the scanner and cluster it opens on. The owner and an admin can change it."
     :width="560"
     @close="close"
   >
@@ -103,6 +122,12 @@ function apply() {
       </UiField>
       <UiField label="Opens on" hint="The scanner that the page shows first.">
         <UiSegControl v-model="form.scanner" :options="SCANNER_SWITCH_OPTS" label="Opens on" />
+      </UiField>
+      <UiField label="Opens on cluster" hint="The cluster that the page selects when you open it from the list." for="dash-cluster">
+        <UiSelect id="dash-cluster" v-model="clusterChoice">
+          <option value="">The cluster of the top bar</option>
+          <option v-for="c in clusterOptions" :key="c.cluster_id" :value="c.cluster_id">{{ c.cluster_name }}</option>
+        </UiSelect>
       </UiField>
       <p v-if="problem" id="dd-problem" class="dd-help">{{ problem }}</p>
       <p v-if="error" class="modal-error" role="alert">{{ error }}</p>

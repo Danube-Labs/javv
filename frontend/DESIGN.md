@@ -422,6 +422,11 @@ the radius fall on whole screen pixels at 1x to 2x.
 With its own layer, the browser smooths the white letter in gray. With subpixel smoothing, the letter showed red and blue edges, and these
 looked pixelated at 1x to 1.5x. The menu of the switcher keeps its small glyph.
 
+**The cluster switch of a dashboard (operator ruling 2026-12-21 on pictures, issue 1409, K2).** A
+head `UiButton` (`control`, `head`) with the small glyph, the name and a chevron, next to the scanner
+switch. It opens `ClusterMenu`, the one menu of the clusters, which the switcher of the top bar opens
+too. K1, a `UiSelect` in the head, lost: the operator wanted the menu of the top bar.
+
 **The state dot of the selected cluster ("Inline", operator ruling 2026-12-10).** A 6px dot stands
 before the cluster name in the switcher. It reads the data of the two banners (`system/clusterDot.ts`):
 - gray after the retirement

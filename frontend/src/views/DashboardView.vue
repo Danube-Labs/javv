@@ -29,6 +29,7 @@ import DashboardGrid from '@/components/dashboards/DashboardGrid.vue'
 import PanelSettings from '@/components/dashboards/PanelSettings.vue'
 import RemoveDashboardDialog from '@/components/dashboards/RemoveDashboardDialog.vue'
 import SaveBar from '@/components/settings/SaveBar.vue'
+import DashboardClusterSwitch from '@/components/dashboards/DashboardClusterSwitch.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -81,6 +82,8 @@ interface DashboardDoc {
   description: string
   owner: string
   scanner: ScannerLens
+  /** missing on a dashboard stored before issue 1409 */
+  cluster_id?: string | null
   panels: DashboardPanel[]
   sharing: Sharing
   roles: string[]
@@ -286,6 +289,7 @@ async function save() {
         </template>
       </div>
       <div v-if="dash" class="head-actions">
+        <DashboardClusterSwitch />
         <UiSegControl v-model="scanner" :options="SCANNER_SWITCH_OPTS" label="Scanner" head />
         <!-- the save bar holds the only ways out of unsaved changes: Discard and Save changes -->
         <template v-if="editing">

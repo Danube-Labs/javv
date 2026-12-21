@@ -329,6 +329,17 @@
         "additionalProperties": false,
         "description": "Everything an owner sets. A create is this model; a change is merged onto the stored\ndashboard and checked again by this model, so a change can never store what a create can't.\nThe one exception: a change that sends no panels keeps the stored ones unchecked.",
         "properties": {
+          "cluster_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cluster Id"
+          },
           "description": {
             "default": "",
             "maxLength": 1024,
@@ -1845,6 +1856,17 @@
         "additionalProperties": false,
         "description": "A change: the revision the user read, and the fields to change. `owner` and the audit\nfields are not fields here, so a write of them is unrepresentable (extra=forbid).",
         "properties": {
+          "cluster_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cluster Id"
+          },
           "description": {
             "anyOf": [
               {

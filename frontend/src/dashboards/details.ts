@@ -1,5 +1,6 @@
 /**
- * The name, description, sharing and opening scanner of a dashboard (issue 440, S8c). The
+ * The name, description, sharing, opening scanner and opening cluster of a dashboard (issue 440,
+ * S8c; the cluster: issue 1409). The
  * details window edits them for a new dashboard and in edit mode; in edit mode the save bar
  * saves them with the panels, and a save sends only the fields that changed.
  */
@@ -13,6 +14,8 @@ export interface DashboardDetails {
   name: string
   description: string
   scanner: ScannerLens
+  /** the cluster the dashboard opens with, or null: the cluster of the top bar (issue 1409) */
+  cluster_id: string | null
   sharing: Sharing
   roles: string[]
 }
@@ -35,15 +38,18 @@ export const NEW_DETAILS: DashboardDetails = {
   name: '',
   description: '',
   scanner: 'all',
+  cluster_id: null,
   sharing: 'private',
   roles: [],
 }
 
-export function detailsOf(doc: DashboardDetails): DashboardDetails {
+/** A dashboard stored before issue 1409 has no `cluster_id`. */
+export function detailsOf(doc: Omit<DashboardDetails, 'cluster_id'> & { cluster_id?: string | null }): DashboardDetails {
   return {
     name: doc.name,
     description: doc.description,
     scanner: doc.scanner,
+    cluster_id: doc.cluster_id ?? null,
     sharing: doc.sharing,
     roles: [...doc.roles],
   }
@@ -81,6 +87,8 @@ export function detailsChange(before: DashboardDetails, after: DashboardDetails)
   if (a.name !== b.name) change.name = b.name
   if (a.description !== b.description) change.description = b.description
   if (a.scanner !== b.scanner) change.scanner = b.scanner
+  // null clears the saved cluster
+  if (a.cluster_id !== b.cluster_id) change.cluster_id = b.cluster_id
   if (a.sharing !== b.sharing || a.roles.join() !== b.roles.join()) {
     change.sharing = b.sharing
     change.roles = b.roles
@@ -95,6 +103,17 @@ export function sameDetails(a: DashboardDetails, b: DashboardDetails): boolean {
 /** The body of a new dashboard: the details and no panels. */
 export function newDashboardBody(d: DashboardDetails): DashboardFields {
   return { ...normalized(d), panels: [] }
+}
+
+/** The cluster that opening `doc` selects: its saved cluster while the cluster list has it, else
+ *  null, and the top bar keeps its cluster (issue 1409). A retired or deleted cluster is not
+ *  listed. */
+export function openingCluster(
+  doc: { cluster_id?: string | null },
+  clusters: readonly { cluster_id: string }[],
+): string | null {
+  const saved = doc.cluster_id ?? null
+  return saved !== null && clusters.some((c) => c.cluster_id === saved) ? saved : null
 }
 
 /** The roles that the window offers: the server's list, and a role of the dashboard that the
