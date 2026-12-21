@@ -1417,6 +1417,51 @@ textarea.set-input {
   cursor: not-allowed;
 }
 
+/* ---- the tone of a cluster (issue 1409, operator ruling 2026-12-21, option A3):
+   clusterToneClass() of lib/clusterColor.ts puts one of these on a glyph or a cluster card. Each
+   sets --cl (the tone) and --cl-band with --cl-band-line (the band of a card head) for the element
+   and its children. */
+.cl-tone-1 {
+  --cl: var(--cluster-1);
+  --cl-band: var(--cluster-1-band);
+  --cl-band-line: var(--cluster-1-band-line);
+}
+.cl-tone-2 {
+  --cl: var(--cluster-2);
+  --cl-band: var(--cluster-2-band);
+  --cl-band-line: var(--cluster-2-band-line);
+}
+.cl-tone-3 {
+  --cl: var(--cluster-3);
+  --cl-band: var(--cluster-3-band);
+  --cl-band-line: var(--cluster-3-band-line);
+}
+.cl-tone-4 {
+  --cl: var(--cluster-4);
+  --cl-band: var(--cluster-4-band);
+  --cl-band-line: var(--cluster-4-band-line);
+}
+.cl-tone-5 {
+  --cl: var(--cluster-5);
+  --cl-band: var(--cluster-5-band);
+  --cl-band-line: var(--cluster-5-band-line);
+}
+.cl-tone-6 {
+  --cl: var(--cluster-6);
+  --cl-band: var(--cluster-6-band);
+  --cl-band-line: var(--cluster-6-band-line);
+}
+.cl-tone-7 {
+  --cl: var(--cluster-7);
+  --cl-band: var(--cluster-7-band);
+  --cl-band-line: var(--cluster-7-band-line);
+}
+.cl-tone-8 {
+  --cl: var(--cluster-8);
+  --cl-band: var(--cluster-8-band);
+  --cl-band-line: var(--cluster-8-band-line);
+}
+
 /* ---- the wide controls of the slate top bar (issue 1347, operator rulings 2026-12-09 on the
    live page): the cluster switcher, the time picker and the search. They are "Lighter" with the
    weight "Raised". Hover makes the fill one step lighter and the rim clearly lighter. A press

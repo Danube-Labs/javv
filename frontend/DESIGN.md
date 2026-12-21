@@ -26,6 +26,7 @@ shadows in the slate hue (§4, §12 tip 7) set the parts apart. The app has no d
 | **Brand** | `--coral` `--coral-d` `--amber` `--teal` `--slate*` | Chrome, active nav, focus, links. **The primary button is slate (`--slate2`, hover `--slate`), not coral** (operator ruling 2026-10-29 on built specimens, issue 1004). Coral shares the red-orange of critical, KEV and "down". **The slate accent (`--slate2`) also marks a lead that is not an alarm** (operator ruling 2026-11-08 on built pictures, issue 1140, R8): first place on the Contributors podium (line and badge), the "SLA met" dot, and the one-series activity charts (`CHART_ACCENT`: Contributors, Audit log, Approval list, the Triage activity panel). The coral hover line of a clickable card stays. The cluster card of All clusters is the one ruled exception: it shows its hover by a gray edge (`--control-hover-line`), with no lift (issue 1347). Coral/amber must **never** encode severity. Teal = info only. |
 | **Severity** | `--sev-<severity>-{fg,bg,line,solid}` | **DATA ONLY.** Six D46 canonicals: `critical high medium low negligible unknown`. `negligible` is muted, never red (A-1). From script use `SEV_COLOR` / `CHART_SEV` (`@/styles/tokens`). **Chip language A (operator 2026-07-11):** `-bg`/`-line` are DERIVED from the level's `-solid` (10% / 30% flattened on white — never hand-picked pastels); weight ESCALATES: critical renders solid + inner highlight (`--chip-hi`), high the heavy `--sev-high-ring`, tails near-neutral. State pills = soft 9% tint + `--state-*-solid` dot, no ring (workflow reads quieter than severity). Alarms (KEV `--kev-grad`, SLA overdue) carry the ONE depth treatment: `inset 0 1px 0 var(--chip-hi)` + a soft drop (`--chip-crit-drop`/`--kev-drop`). The primary button has a bevel, `--shadow-primary`: a light line inside its top edge and a close drop. It is the button level of the layered shadows (operator ruling 2026-12-09 on A/B pictures, issue 1347). It replaces the flat fill of 2026-07-17. **Chart ramp (issue 659):** `CHART_SEV` also steps lighter at every level, critical to unknown, so mix bars and charts keep their bands in grayscale; critical and high stay the full solids. |
 | **Status** | `--state-<open\|stale\|ack\|resolved>-*` · `--health-{ok,degraded,down}-*` · `--kev-*` · `--scanner-{trivy,grype}-*` · `--scope-{cluster,scanner,org}` | Finding state pills, health ramp (the same ramp as the degraded banner), KEV tag, scanner tags, settings scope dots/badges (M9e — darkened from the prototype so the white badge label computes AA). **Status has its own hues (operator rulings 2026-10-02 on built specimens, issue 659):** open is rose, acknowledged is indigo; a status token is never a copy of a severity token (`tokens.spec.ts` fails one; `--health-down-fg` is the one listed leftover). **One caution amber:** `--hist-*` (viewing history, picker and banner alike), `--health-degraded-fg/-bg` and `--sla-tight-fg` share one set of values. **Overdue** is `--sla-over-bg`, the KEV maroon, not critical's red. **Lightness carries it too:** the triage bar (`--triage-seg-handled`, `--state-open-solid`, `--triage-seg-ack`, `--state-stale-line`) and the health dots (`--health-ok-dot` / `--health-degraded-dot`) are a lightness step apart, so they read in grayscale. |
+| **Identity** | `--cluster-1` to `--cluster-8` | **Which cluster it is, never a severity or a state** (operator ruling 2026-12-21 on pictures, issue 1409, option A3). The glyph of a cluster takes its tone, and the head of a cluster card a band of 10% of it. `clusterToneClass()` of `lib/clusterColor.ts` picks the tone from the `cluster_id`, so a cluster has one tone on each screen and after a rename. The 8 deep tones keep away from the severity colors (`cluster-color.spec.ts`). Two clusters can share a tone. |
 
 ### Surfaces & text
 ```
@@ -134,7 +135,8 @@ past time      rim var(--amber), text var(--hist-bg), icon var(--amber)
 bell           no fill at rest; hover var(--side-control-hover-bg) + var(--bar-icon-hover-line);
                press translateY(1px) + var(--bar-control-press-edge)
 avatar         var(--slate3), press var(--slate2), hover ring var(--slate) + var(--side-label)
-cluster glyph  ClusterGlyph: 28px, var(--r-sm), var(--text-glyph) bold, own layer
+cluster glyph  ClusterGlyph: 28px, var(--r-sm), var(--text-glyph) bold, own layer,
+               fill the tone of the cluster, rim var(--bar-glyph-rim) on the bar
 state dot      6px before the cluster name (system/clusterDot.ts): ok var(--health-ok-dot),
                silent var(--bar-dot-down), retiring var(--bar-dot-degraded), none var(--health-none-dot)
 ```
@@ -142,6 +144,7 @@ state dot      6px before the cluster name (system/clusterDot.ts): ok var(--heal
 ### Cluster cards and Needs attention (All clusters, issue 1347, operator rulings 2026-12-10 on the live page)
 ```
 cluster card     .card, edge transparent at rest, var(--control-hover-line) on hover, white fill always,
+                 head band var(--cl-band) (10% of the tone), line var(--cl-band-line) (25%) (issue 1409, A3),
                  press translateY(1px), focus ring on the card only
 count link       hover var(--coral-text) + underline, press top: 1px
 scanner box      1px dashed var(--scanner-box-line) (--soft at 45%), hover var(--scanner-<name>-bg) + -line,
@@ -420,7 +423,15 @@ of another class can set its own rim and text, as `.time-range-hist` does at a p
 the radius fall on whole screen pixels at 1x to 2x.
 
 With its own layer, the browser smooths the white letter in gray. With subpixel smoothing, the letter showed red and blue edges, and these
-looked pixelated at 1x to 1.5x. The menu of the switcher keeps its small glyph.
+looked pixelated at 1x to 1.5x.
+
+**The color of a cluster (operator ruling 2026-12-21 on pictures, issue 1409, option A3).** The glyph
+takes the `cluster_id` and fills with the tone of the cluster (the Identity bucket of §2). Without an
+ID it stays slate. On the slate bar, a deep tone has a weak edge, so the glyph there gets a light rim
+(`--bar-glyph-rim`). The menu of the switcher uses the same glyph in its small size of 24px.
+
+The head of a cluster card is a band of 10% of the tone, with a line of 25%. Options A1 (the glyph
+only) and A2 (the glyph and the name) lost to A3.
 
 **The state dot of the selected cluster ("Inline", operator ruling 2026-12-10).** A 6px dot stands
 before the cluster name in the switcher. It reads the data of the two banners (`system/clusterDot.ts`):
