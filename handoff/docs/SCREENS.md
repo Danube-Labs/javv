@@ -1489,6 +1489,11 @@ on is `development/RUNNING-THE-STACK.md` § R1.
 
 ## 19. Data inspector: the job cards (issue 556)
 
+**The Response pane (issue 1409):** after a query, a Copy button (`UiCopyButton`, the `control`
+variant) sits at the right of the label row of the pane. It copies the whole answer, as the pane
+shows it. After a copy it says "Copied ✓", and a new query puts "Copy" back. The two label rows have
+the height of the button, so the two panes start at one line.
+
 Two cards under the console, both fed by `GET /api/v1/admin/jobs` (one fetch, one poll while
 anything runs), both drawn as the same table (`components/system/JobsTable.vue`, on the shared
 table skin). Ruled on built specimens, 2026-10-02: first a status chip on every row, then (after

@@ -1,0 +1,80 @@
+/**
+ * THE copy button (issue 1409, problem 5): it copies its text, says "Copied ✓", says "Copy" again
+ * for a new text, and a blocked clipboard gets the toast of `copyText` with no "Copied ✓".
+ */
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/lib/logger', () => ({
+  logger: { debug: vi.fn<() => void>(), info: vi.fn<() => void>(), warn: vi.fn<() => void>(), error: vi.fn<() => void>() },
+}))
+
+import UiCopyButton from '@/components/ui/UiCopyButton.vue'
+import { logger } from '@/lib/logger'
+import { useToastStore } from '@/stores/toast'
+
+const writeText = vi.fn<(text: string) => Promise<void>>()
+const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  writeText.mockReset()
+  vi.mocked(logger.warn).mockReset()
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+})
+afterEach(() => {
+  if (original) Object.defineProperty(navigator, 'clipboard', original)
+  else Reflect.deleteProperty(navigator, 'clipboard')
+})
+
+describe('UiCopyButton', () => {
+  it('copies its whole text and says "Copied ✓"', async () => {
+    writeText.mockResolvedValue()
+    const w = mount(UiCopyButton, { props: { text: '{\n  "took": 3\n}', label: 'Copy the response' } })
+    expect(w.text()).toBe('Copy')
+    expect(w.attributes('aria-label')).toBe('Copy the response')
+    await w.trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('{\n  "took": 3\n}')
+    expect(w.text()).toBe('Copied ✓')
+    expect(useToastStore().toasts).toEqual([])
+  })
+
+  it('says "Copy" again when its text changes', async () => {
+    writeText.mockResolvedValue()
+    const w = mount(UiCopyButton, { props: { text: 'one' } })
+    await w.trigger('click')
+    await flushPromises()
+    expect(w.text()).toBe('Copied ✓')
+    await w.setProps({ text: 'two' })
+    expect(w.text()).toBe('Copy')
+  })
+
+  it('a blocked clipboard gets the toast and the log line, and no "Copied ✓"', async () => {
+    writeText.mockRejectedValue(new DOMException('denied', 'NotAllowedError'))
+    const w = mount(UiCopyButton, { props: { text: 'one' } })
+    await w.trigger('click')
+    await flushPromises()
+    expect(w.text()).toBe('Copy')
+    expect(useToastStore().toasts.map((t) => [t.kind, t.message])).toEqual([
+      ['error', 'The browser blocked the clipboard, so JAVV did not copy the text. Select the text, then copy it.'],
+    ])
+    expect(logger.warn).toHaveBeenCalledWith('clipboard_blocked', { reason: 'NotAllowedError' })
+  })
+
+  it('a page with no clipboard (plain http) gets the same toast', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    const w = mount(UiCopyButton, { props: { text: 'one' } })
+    await w.trigger('click')
+    await flushPromises()
+    expect(w.text()).toBe('Copy')
+    expect(useToastStore().toasts.map((t) => t.kind)).toEqual(['error'])
+    expect(logger.warn).toHaveBeenCalledWith('clipboard_blocked', { reason: 'NotSupportedError' })
+  })
+
+  it('passes its variant to the button', () => {
+    const w = mount(UiCopyButton, { props: { text: 'one', variant: 'control' } })
+    expect(w.classes()).toContain('ui-btn--control')
+  })
+})
