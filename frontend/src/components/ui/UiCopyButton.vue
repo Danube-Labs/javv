@@ -26,7 +26,9 @@ watch(
 )
 
 async function onCopy() {
-  copied.value = await copyText(props.text)
+  const text = props.text
+  const done = await copyText(text)
+  copied.value = done && props.text === text
 }
 </script>
 

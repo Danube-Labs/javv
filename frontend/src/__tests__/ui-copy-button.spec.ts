@@ -51,6 +51,18 @@ describe('UiCopyButton', () => {
     expect(w.text()).toBe('Copy')
   })
 
+  it('a copy that ends after its text changed does not say "Copied ✓"', async () => {
+    let end = () => {}
+    writeText.mockReturnValue(new Promise<void>((resolve) => { end = resolve }))
+    const w = mount(UiCopyButton, { props: { text: 'one' } })
+    await w.trigger('click')
+    await w.setProps({ text: 'two' })
+    end()
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('one')
+    expect(w.text()).toBe('Copy')
+  })
+
   it('a blocked clipboard gets the toast and the log line, and no "Copied ✓"', async () => {
     writeText.mockRejectedValue(new DOMException('denied', 'NotAllowedError'))
     const w = mount(UiCopyButton, { props: { text: 'one' } })
