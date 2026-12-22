@@ -94,6 +94,7 @@ function onDragEnd() {
         class="facet-row"
         :class="{
           'facet-on': !hidden.has(key),
+          press: !props.reorderable,
           'row-reorderable': props.reorderable,
           'row-dragging': dragKey === key,
           'row-drop-target': dragKey !== null && dragKey !== key && overIndex === index,

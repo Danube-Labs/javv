@@ -136,7 +136,7 @@ function toggleOpen(g: Group) {
       <button
         v-for="it in rows(g)"
         :key="it.value"
-        class="facet-row"
+        class="facet-row press"
         :class="{
           'facet-on': activeMode(g.field, it.value) === 'is',
           'facet-out': activeMode(g.field, it.value) === 'not',
@@ -166,7 +166,7 @@ function toggleOpen(g: Group) {
       </div>
       <button
         v-if="hasMore(g) && !searching(g)"
-        class="facet-more"
+        class="facet-more press"
         :aria-expanded="isOpen(g)"
         @click="toggleOpen(g)"
       >

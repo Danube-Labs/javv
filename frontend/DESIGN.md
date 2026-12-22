@@ -117,7 +117,7 @@ active item    coral bar + coral icon (one accent; ruled 2026-10-02, issue 659)
 collapse       var(--side-control-bg) at rest, -hover-bg, -active-bg; icon var(--side-fg)
                (a resting fill so it reads as a button; ruled on specimens 2026-10-02)
 group label    var(--side-label)      brand word   var(--side-brand-fg)  credit var(--side-credit)
-hover wash     var(--side-hover-bg)   pressed      var(--side-active-bg) footer var(--side-foot-*)
+hover wash     var(--side-hover-bg)   pressed      var(--side-active-bg) + .press (1px) footer var(--side-foot-*)
 sweep dot      var(--health-ok-dot) + ring var(--sweep-ok-ring)          version var(--side-version)
 ```
 Icons in chrome: `<AppIcon name="…">` — the javv stroke set ported verbatim from the prototype.
@@ -407,7 +407,21 @@ row opens, so it sinks the row. `.press-stop` marks a part of a row where a pres
 A scanner box in a cluster card is a `.press-card` too: a press of the box sinks the box, not the
 card. `row-press.spec.ts` holds these rules.
 
-The scanner switch (`UiSegControl`) does not sink: the operator kept it as it is.
+The rows of menus, the bell, the command palette, the filter lists and the other lists take
+`.press` too. So do the cells of the numbers strips, the podium, and the items of the sidebar and
+of the section list. Each small button that is not a `UiButton` does the same. The filter pill is a
+`.press-card`, because its label covers it. `press-surfaces.spec.ts` reads each template and fails
+a button or a link with no press. Its list names each surface that does not sink, with the reason:
+- the options of a switch (`UiSegControl`, `UiToggleGroup`).
+- a handle that starts a drag, such as a row of the Columns menu. The column heads are the same.
+- a link inside a sentence.
+- the card of a saved view or a dashboard: it lifts on hover, and a press puts it down 1px.
+
+A sink moves the first pixel of a surface away from the pointer, and the browser then sends no
+click. A pressed surface thus catches the pointer 1px above itself. The skin does this, and
+nothing is drawn.
+
+The operator kept the scanner switch (`UiSegControl`) as it is.
 `style-rules.spec.ts` fails a press that moves an element outside base.css and `UiButton.vue`.
 
 **Screen head controls (operator ruling 2026-10-29 on built specimens, issue 1039, option D):**

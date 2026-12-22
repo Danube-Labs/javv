@@ -16,8 +16,10 @@ export interface TemplateElement {
   /** the expression of `:class`, or an empty string */
   classExpr: string
   attrs: Record<string, string>
-  /** the events with a handler, such as `click` */
+  /** the events with a handler, such as `click`. A bare `@click.stop` has none */
   events: string[]
+  /** the tags around the element, the nearest one last */
+  parents: string[]
 }
 
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any -- the compiler does not export its node types here */
@@ -36,7 +38,7 @@ export function vueFiles(dir = SRC): string[] {
 
 export function templateElements(file: string, source = readFileSync(join(SRC, file), 'utf8')): TemplateElement[] {
   const out: TemplateElement[] = []
-  const visit = (node: Node) => {
+  const visit = (node: Node, parents: string[]) => {
     if (node.type === ELEMENT) {
       const props: Node[] = node.props
       const attrs = Object.fromEntries(props.filter((p) => p.type === ATTRIBUTE).map((p) => [p.name, p.value?.content ?? '']))
@@ -48,12 +50,14 @@ export function templateElements(file: string, source = readFileSync(join(SRC, f
         classes: (attrs.class ?? '').split(/\s+/).filter(Boolean),
         classExpr: directives.find((p) => p.name === 'bind' && p.arg?.content === 'class')?.exp?.content ?? '',
         attrs,
-        events: directives.filter((p) => p.name === 'on' && p.arg).map((p) => p.arg.content),
+        events: directives.filter((p) => p.name === 'on' && p.arg && p.exp).map((p) => p.arg.content),
+        parents,
       })
     }
-    for (const child of node.children ?? []) visit(child)
+    const inner = node.type === ELEMENT ? [...parents, node.tag] : parents
+    for (const child of node.children ?? []) visit(child, inner)
   }
   const ast = parseSfc(source).descriptor.template?.ast
-  if (ast) visit(ast)
+  if (ast) visit(ast, [])
   return out
 }

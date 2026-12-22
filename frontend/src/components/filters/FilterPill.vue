@@ -36,10 +36,10 @@ const shown = computed(() =>
 </script>
 
 <template>
-  <div class="fpill" :class="{ 'fpill-not': mode === 'not' }">
+  <div class="fpill press-card" :class="{ 'fpill-not': mode === 'not' }">
     <button
       type="button"
-      class="fpill-open fpill-field"
+      class="fpill-open fpill-field press-card-link"
       :aria-label="`Edit the filter ${inText(field.label)}: ${opText} ${labels.join(', ')}${note ? `, ${note}` : ''}`"
       @click="emit('open')"
     >
@@ -50,7 +50,7 @@ const shown = computed(() =>
     <button
       v-if="isNegatable(field)"
       type="button"
-      class="fpill-op fpill-op-btn"
+      class="fpill-op fpill-op-btn press"
       :aria-label="`Switch to ${mode === 'not' ? 'include' : 'exclude'}`"
       :title="mode === 'not' ? 'Select to include' : 'Select to exclude'"
       @click="emit('toggleMode')"

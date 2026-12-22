@@ -24,7 +24,7 @@ const sla = computed(() =>
 
 <template>
   <RouterLink
-    class="podium"
+    class="podium press"
     :class="{ 'podium-first': rank === 1 }"
     :to="{ name: 'audit', query: { actor: row.actor } }"
     :title="`${row.actor}'s actions in the audit log`"
@@ -56,7 +56,8 @@ const sla = computed(() =>
   text-decoration: none;
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
   background: var(--panel);
   position: relative;
 }

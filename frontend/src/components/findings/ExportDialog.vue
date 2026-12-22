@@ -254,7 +254,7 @@ const downloadHref = computed(() =>
               <div v-if="report" class="report-status">
                 <template v-if="report.status === 'done' && downloadHref">
                   <AppIcon name="check" :size="13" />
-                  <a :href="downloadHref" class="dl-link">Download</a>
+                  <a :href="downloadHref" class="dl-link press">Download</a>
                   <span class="ex-dim">{{ expiresIn(report.expires_at) }}</span>
                 </template>
                 <template v-else-if="report.status === 'failed'">

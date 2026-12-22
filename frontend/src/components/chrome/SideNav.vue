@@ -70,7 +70,7 @@ onMounted(async () => {
          with the in-flow fade, in step with the width of the sidebar -->
     <div class="side-top">
       <button
-        class="side-collapse"
+        class="side-collapse press"
         :aria-expanded="!collapsed"
         :title="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
         @click="toggleSidebar"
@@ -78,7 +78,7 @@ onMounted(async () => {
         <AppIcon name="sidebar" :size="16" />
       </button>
       <Transition name="t-fade">
-        <RouterLink v-if="!collapsed" to="/overview" class="side-brand">
+        <RouterLink v-if="!collapsed" to="/overview" class="side-brand press">
           <img :src="iconSvg" alt="" width="32" height="32" />
           <span class="side-word"><b>javv</b><span>by Danube Labs</span></span>
         </RouterLink>
@@ -93,7 +93,7 @@ onMounted(async () => {
           v-for="i in g.items"
           :key="i.to"
           :to="i.to"
-          class="side-item"
+          class="side-item press"
           :title="collapsed ? i.label : undefined"
         >
           <AppIcon :name="i.icon" :size="17" />
@@ -115,7 +115,7 @@ onMounted(async () => {
       <RouterLink
         v-if="!collapsed && versionLines.length"
         to="/about"
-        class="side-version"
+        class="side-version press"
         title="The JAVV release, the database schema and the newest scanner schema that JAVV accepts. About shows all the versions."
       >
         <span v-for="line in versionLines" :key="line">{{ line }}</span>
@@ -184,7 +184,8 @@ onMounted(async () => {
   color: var(--side-fg);
   transition:
     background var(--dur-quick) var(--ease-out),
-    color var(--dur-quick) var(--ease-out);
+    color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .side-collapse:hover {
   background: var(--side-control-hover-bg);
@@ -257,7 +258,9 @@ onMounted(async () => {
   color: var(--side-fg);
   font-size: var(--text-nav-item);
   text-decoration: none;
-  transition: color var(--dur-quick) var(--ease-out);
+  transition:
+    color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
   position: relative;
   white-space: nowrap;
 }
@@ -268,6 +271,9 @@ onMounted(async () => {
 .side-item:hover {
   background: var(--side-hover-bg);
   color: var(--side-fg-hover);
+}
+.side-item:active {
+  background: var(--side-active-bg);
 }
 .side-item.router-link-active {
   background: var(--side-on-bg);
@@ -354,7 +360,8 @@ onMounted(async () => {
   text-decoration: none;
   transition:
     background var(--dur-quick) var(--ease-out),
-    color var(--dur-quick) var(--ease-out);
+    color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 /* the side-item grammar: the sidebar's own wash, pressed and focus ring */
 .side-version:hover {

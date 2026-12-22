@@ -116,7 +116,7 @@ async function submit() {
               v-for="ns in namespaces"
               :key="ns"
               type="button"
-              class="ra-chip"
+              class="ra-chip press"
               :class="{ 'ra-chip-on': nsSel.has(ns) }"
               @click="toggle(nsSel, ns)"
             >
@@ -129,7 +129,7 @@ async function submit() {
           <div class="ra-chips">
             <button
               type="button"
-              class="ra-chip mono-cell"
+              class="ra-chip mono-cell press"
               :class="{ 'ra-chip-on': imgSel.has(image) }"
               @click="toggle(imgSel, image)"
             >

@@ -36,7 +36,7 @@ withDefaults(
       v-for="item in items"
       :key="item.key"
       :to="item.to"
-      class="snav-item"
+      class="snav-item press"
       :class="{ 'snav-on': active === item.key }"
       :aria-current="active === item.key ? current : undefined"
     >
@@ -83,7 +83,8 @@ withDefaults(
   transition:
     background var(--dur-quick) var(--ease-out),
     border-color var(--dur-quick) var(--ease-out),
-    color var(--dur-quick) var(--ease-out);
+    color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .snav-item:hover {
   background: var(--control-hover-bg);

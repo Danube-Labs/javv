@@ -91,6 +91,22 @@ describe('a press inside a card that holds a box', () => {
   })
 })
 
+/** The sink takes the first pixel of a surface away from the pointer, and the click is then lost. */
+describe('a pressed surface keeps the click on its first pixel', () => {
+  const motion = /@media \(prefers-reduced-motion: no-preference\) \{\s*:where\(\.press[\s\S]*?\n\}/.exec(base)?.[0] ?? ''
+  const sink = sinkRule.split(/,\s*(?=\.press-card)/)[0]!.trim()
+
+  it('a surface and the cells of a row reach above themselves, for the selector that sinks', () => {
+    expect(motion).toContain(`:where(${sink}:not(tr))::before,`)
+    expect(motion).toContain(`:where(tr${sink}) > :where(td)::before {`)
+    expect(motion).toMatch(/content: '';\s*position: absolute;\s*inset: -2px -1px 100%;/)
+  })
+
+  it('a card does it with the ::after of its link', () => {
+    expect(motion).toMatch(/\.press-card-link\.press-card-link:active::after \{\s*top: -2px;/)
+  })
+})
+
 describe('the rows that open something take the press', () => {
   it('each hand-built row with a click handler', () => {
     const rows = files.flatMap(({ rel }) => templateElements(rel)).filter((e) => e.tag === 'tr' && e.events.includes('click'))

@@ -90,7 +90,7 @@ function openFinding(row: AuditEvent) {
       v-for="row in rows"
       :key="row.event_id"
       class="feed-item"
-      :class="{ 'feed-linked': row.finding }"
+      :class="{ 'feed-linked press': row.finding }"
       v-on="row.finding ? { click: () => openFinding(row) } : {}"
     >
       <ContributorIdentity :actor="row.actor" :size="30" />
@@ -112,7 +112,7 @@ function openFinding(row: AuditEvent) {
         lastDataAt(row['@timestamp'])
       }}</span>
     </component>
-    <router-link class="feed-all" :to="{ name: 'audit' }"
+    <router-link class="feed-all press" :to="{ name: 'audit' }"
       >View all in Audit log →</router-link
     >
   </div>
@@ -138,7 +138,9 @@ function openFinding(row: AuditEvent) {
   color: inherit;
 }
 .feed-linked {
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .feed-linked:hover {
   background: var(--control-hover-bg);
@@ -189,7 +191,9 @@ function openFinding(row: AuditEvent) {
   align-self: flex-start;
   padding: 4px 6px;
   border-radius: var(--r-sm);
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .feed-all:hover {
   background: var(--control-hover-bg);

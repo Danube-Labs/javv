@@ -111,7 +111,7 @@ function openLeft(severity: string) {
     <button
       v-for="r in rows"
       :key="r.severity"
-      class="prog-row"
+      class="prog-row press"
       :title="`Open the ${fmt(r.total - r.done)} ${r.severity} findings that are not triaged`"
       @click="openLeft(r.severity)"
     >
@@ -149,7 +149,9 @@ function openLeft(severity: string) {
   font: inherit;
   text-align: left;
   border-radius: var(--r-sm);
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .prog-row:hover {
   background: var(--control-hover-bg);

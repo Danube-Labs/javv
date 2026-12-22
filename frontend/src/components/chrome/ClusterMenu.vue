@@ -19,7 +19,7 @@ const emit = defineEmits<{ select: [clusterId: string] }>()
       v-for="c in clusters"
       :key="c.cluster_id"
       type="button"
-      class="item"
+      class="item press"
       :class="{ on: c.cluster_id === selectedId }"
       @click="emit('select', c.cluster_id)"
     >

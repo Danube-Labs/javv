@@ -34,7 +34,7 @@ function entries(groups: RailGroups, key: keyof RailGroups): RailEntry[] {
             v-for="e in entries(groups, s.key)"
             :key="e.pattern"
             type="button"
-            class="idx"
+            class="idx press"
             :class="{ on: activePattern === e.pattern }"
             @click="emit('pick', e.pattern)"
           >

@@ -19,7 +19,7 @@ const emit = defineEmits<{ select: [id: string] }>()
       role="radio"
       :aria-checked="selected === j.id"
       :disabled="disabled"
-      class="vex-chip"
+      class="vex-chip press"
       :class="{ 'vex-chip-on': selected === j.id }"
       @click="emit('select', j.id)"
     >

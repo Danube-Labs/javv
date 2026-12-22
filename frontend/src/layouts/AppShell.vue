@@ -130,7 +130,7 @@ onUnmounted(() => {
           <AppIcon class="sys-icon" name="rewind" :size="15" />
           History: the data as the scanners saw it at
           <span class="mono">{{ new Date(timeTravel.t as string).toLocaleString(undefined, { hour12: false }) }}</span>
-          <button class="back-to-now" @click="timeTravel.backToNow()">Back to now</button>
+          <button class="back-to-now press" @click="timeTravel.backToNow()">Back to now</button>
         </div>
       </Transition>
 

@@ -66,7 +66,7 @@ const slaTier = computed(() => {
           <em>Image</em>
           <RouterLink
             v-if="digest && primary?.image_repo"
-            class="fact-val mono-cell fact-link"
+            class="fact-val mono-cell fact-link press"
             :to="{
               path: `/images/${digest}`,
               query: { repo: primary.image_repo, ...(primary.tag ? { tag: primary.tag } : {}) },
@@ -189,7 +189,9 @@ const slaTier = computed(() => {
 }
 .fact-link {
   text-decoration: none;
-  transition: color var(--dur-quick) var(--ease-out);
+  transition:
+    color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .fact-link:hover {
   color: var(--coral-text);

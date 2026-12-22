@@ -19,7 +19,7 @@ const emit = defineEmits<{ select: [state: string] }>()
       role="radio"
       :aria-checked="(target ?? current) === t.state"
       :disabled="disabled"
-      class="state-opt"
+      class="state-opt press"
       :class="[(target ?? current) === t.state ? `state-opt-on st-${t.state}` : '']"
       @click="emit('select', t.state)"
     >

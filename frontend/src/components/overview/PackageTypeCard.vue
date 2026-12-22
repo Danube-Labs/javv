@@ -67,7 +67,7 @@ function onDonutClick(e: { name?: string }) {
           <button
             v-for="(b, i) in ptypeBuckets.slice(0, 6)"
             :key="b.key"
-            class="donut-row"
+            class="donut-row press"
             :title="`Open the ${b.key} findings`"
             @click="goFindings(b.key)"
           >
@@ -115,7 +115,9 @@ function onDonutClick(e: { name?: string }) {
   border-radius: 5px;
   cursor: default;
   text-align: left;
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .donut-row:hover {
   background: var(--control-hover-bg);

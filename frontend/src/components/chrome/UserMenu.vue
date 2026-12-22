@@ -38,7 +38,7 @@ function goSettings(close: () => void) {
     <template #trigger="{ toggle, open }">
       <button
         type="button"
-        class="avatar"
+        class="avatar press"
         :class="{ 'avatar-open': open }"
         :aria-label="`Account menu for ${auth.user?.username ?? 'unknown user'}`"
         aria-haspopup="menu"
@@ -60,13 +60,13 @@ function goSettings(close: () => void) {
         <button
           v-if="auth.hasCapability('can_manage_settings')"
           type="button"
-          class="dd-item"
+          class="dd-item press"
           role="menuitem"
           @click="goSettings(close)"
         >
           <AppIcon name="gear" :size="14" />Settings
         </button>
-        <button type="button" class="dd-item" role="menuitem" @click="signOut(close)">
+        <button type="button" class="dd-item press" role="menuitem" @click="signOut(close)">
           <AppIcon name="rewind" :size="14" />Sign out
         </button>
       </div>

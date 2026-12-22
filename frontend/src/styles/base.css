@@ -665,7 +665,8 @@ html [class*=' p-'] {
 .modal-close {
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .state-opt:hover:not(:disabled):not(.state-opt-on),
 .vex-chip:hover:not(:disabled):not(.vex-chip-on),
@@ -759,7 +760,9 @@ html [class*=' p-'] {
   border-left: 1px solid var(--line2);
 }
 button.stat-cell {
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 button.stat-cell:hover {
   background: var(--control-hover-bg);
@@ -997,7 +1000,8 @@ button.stat-cell:hover .cell-go,
   transition:
     color var(--dur-quick) var(--ease-out),
     background-color var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 /* wash + border together — a border shift alone is invisible (DESIGN.md §2) */
 .val-act-btn:hover {
@@ -1529,6 +1533,22 @@ textarea.set-input {
 .press:active:not(:disabled):not(:has(:is(button, [role='button'], a:not(.row-link), .press-stop):active)),
 .press-card:has(.press-card-link:active):not(:has(.press-card .press-card-link:active)) {
   translate: 0 var(--press-shift);
+}
+/* the sink takes the first pixel of a surface away from the pointer. The button then comes up on
+   the surface above, and the browser sends no click. So a pressed surface also catches the pointer
+   just above itself. Nothing is drawn. A row does it with its cells, because a box in a row is a
+   cell, and a card does it with the ::after of its link. :where() lets a ::before of the surface
+   keep its own place. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(.press:active:not(:disabled):not(:has(:is(button, [role='button'], a:not(.row-link), .press-stop):active)):not(tr))::before,
+  :where(tr.press:active:not(:disabled):not(:has(:is(button, [role='button'], a:not(.row-link), .press-stop):active))) > :where(td)::before {
+    content: '';
+    position: absolute;
+    inset: -2px -1px 100%;
+  }
+  .press-card:has(.press-card-link:active) .press-card-link.press-card-link:active::after {
+    top: -2px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .press,

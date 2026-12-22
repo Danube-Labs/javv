@@ -171,7 +171,7 @@ function go(e: MouseEvent, it: Item) {
     <TransitionGroup tag="ul" name="att-collapse" class="att-list" :role="items.length ? undefined : 'none'">
       <li v-for="it in items" :key="it.key">
         <div class="att-clip">
-          <a class="att-row" :href="href(it)" @click="go($event, it)">
+          <a class="att-row press" :href="href(it)" @click="go($event, it)">
             <span class="att-ico" :class="`tone-${it.tone}`" aria-hidden="true"><AppIcon :name="it.icon" :size="16" /></span>
             <FleetAttentionText :sentence="it.sentence" />
             <span class="att-go">{{ it.link }}<AppIcon name="chevron" :size="12" /></span>
@@ -296,7 +296,9 @@ function go(e: MouseEvent, it: Item) {
   font-size: var(--text-body);
   line-height: 1.5;
   text-decoration: none;
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .att-row:hover {
   background: var(--row-hover);

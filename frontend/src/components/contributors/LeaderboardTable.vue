@@ -49,7 +49,7 @@ const atCap = computed(() => props.rows.length >= props.cap)
           <td>
             <!-- the board is derived from the audit trail — the person links to their rows -->
             <RouterLink
-              class="lb-link"
+              class="lb-link press"
               :to="{ name: 'audit', query: { actor: row.actor } }"
               :title="`${row.actor}'s actions in the audit log`"
             >
@@ -90,7 +90,9 @@ const atCap = computed(() => props.rows.length >= props.cap)
   text-decoration: none;
   border-radius: var(--r-sm);
   padding: 2px 6px 2px 2px;
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .lb-link:hover {
   background: var(--control-hover-bg);

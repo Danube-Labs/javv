@@ -183,7 +183,7 @@ function backToNow() {
         <button
           v-for="[p, days] in PRESETS"
           :key="p"
-          class="time-preset"
+          class="time-preset press"
           :class="{ 'time-preset-on': timeTravel.isNow && timeTravel.windowLabel === p }"
           @click="applyPreset(p, days)"
         >
@@ -215,7 +215,7 @@ function backToNow() {
         <UiButton variant="quiet" class="time-apply" :disabled="!customValid" @click="applyCustom">Apply</UiButton>
       </div>
 
-      <button v-if="!timeTravel.isNow" class="back-now" @click="backToNow">
+      <button v-if="!timeTravel.isNow" class="back-now press" @click="backToNow">
         <AppIcon name="rewind" :size="13" /> Back to now (Last 30 days)
       </button>
     </div>
