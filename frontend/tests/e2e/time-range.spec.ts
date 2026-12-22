@@ -58,8 +58,8 @@ for (const [name, minutes] of [
         body: JSON.stringify({
           series: {
             trivy: [
-              { date: new Date(thisHour - HOUR).toISOString(), scans: 2 },
-              { date: new Date(thisHour).toISOString(), scans: 3 },
+              { date: new Date(thisHour - HOUR).toISOString(), images: 2, runs: 1, scans: 2 },
+              { date: new Date(thisHour).toISOString(), images: 3, runs: 1, scans: 3 },
             ],
           },
           days: null,

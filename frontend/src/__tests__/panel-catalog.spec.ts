@@ -1002,7 +1002,7 @@ describe('a panel with filters (issue 999)', () => {
   }
 
   it('covers every panel that takes filters', () => {
-    // Scan ingest counts scans, not findings: its own tests are below
+    // Scan ingest counts images, not findings: its own tests are below
     expect([...Object.keys(CASES), 'scan-ingest'].sort()).toEqual(PANELS.filter((p) => p.takesFilters).map((p) => p.id).sort())
   })
 

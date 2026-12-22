@@ -47,7 +47,7 @@ vi.mock('@/dashboards/catalog', () => {
         pageSize: ctx.height === 'tall' ? 25 : 10,
       }),
     },
-    // the panel that counts scans, not findings (issue 1293)
+    // the panel that counts images, not findings (issue 1293)
     'scan-ingest': {
       id: 'scan-ingest',
       name: 'Scan ingest',
@@ -57,7 +57,7 @@ vi.mock('@/dashboards/catalog', () => {
       usesScanner: true,
       framed: false,
       takesFilters: true,
-      counts: 'scans',
+      counts: 'images',
       props: () => ({}),
     },
     // the panel with audit filters (issue 1063); no test of the three above reads this entry
@@ -731,7 +731,7 @@ describe('edit mode', () => {
         const { w } = await mountView('?edit=1')
         await w.find('[aria-label="1 filter on Scan ingest"]').trigger('click')
         await flushPromises()
-        expect(w.find('.pf-intro').text()).toBe('The numbers of this panel count only these scans.')
+        expect(w.find('.pf-intro').text()).toBe('The numbers of this panel count only these images.')
       })
 
       it('shows the filters button of the panel in edit mode', async () => {
