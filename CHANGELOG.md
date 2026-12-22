@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.10.2](https://github.com/Danube-Labs/javv/compare/v0.10.1...v0.10.2) (2026-12-22)
+
+
+### Features
+
+* a dashboard opens on a saved cluster ([#1415](https://github.com/Danube-Labs/javv/issues/1415)) ([aa97a85](https://github.com/Danube-Labs/javv/commit/aa97a85e596c150865b59e9d27c75d69faf3a89b))
+* each button and each pressed surface sinks 1px through one shared skin ([#1412](https://github.com/Danube-Labs/javv/issues/1412)) ([37a072a](https://github.com/Danube-Labs/javv/commit/37a072a4059b6f848241d021bfbc8e96dce02928))
+* each cluster gets one color in its glyph and in the head of its card ([#1414](https://github.com/Danube-Labs/javv/issues/1414)) ([32c51aa](https://github.com/Danube-Labs/javv/commit/32c51aaa9f033d66866968396b9810112e60660a))
+* rows, menu rows and sidebar items sink 1px on a press ([#1417](https://github.com/Danube-Labs/javv/issues/1417)) ([ac96da1](https://github.com/Danube-Labs/javv/commit/ac96da1ff7d867c9af84f61bad4ff5a628e97f72)), closes [#1409](https://github.com/Danube-Labs/javv/issues/1409)
+* the backend keeps a copy of a past-time read of present rows for a later read ([#1407](https://github.com/Danube-Labs/javv/issues/1407)) ([1163e2b](https://github.com/Danube-Labs/javv/commit/1163e2bfd52826122e2e2def0d1323691b6dce4c)), closes [#1404](https://github.com/Danube-Labs/javv/issues/1404)
+* the data inspector copies the whole response with one button ([#1411](https://github.com/Danube-Labs/javv/issues/1411)) ([9e428f2](https://github.com/Danube-Labs/javv/commit/9e428f23e788cd36de1d92a514ad82045adb27ca))
+* the scan chart counts the images of each day and gives the runs in its hover ([#1413](https://github.com/Danube-Labs/javv/issues/1413)) ([62609af](https://github.com/Danube-Labs/javv/commit/62609af387e2bed74c28cc90833ae2496c9c7bfb))
+
+
+### Bug Fixes
+
+* a past-time read of one image reads that image only ([#1392](https://github.com/Danube-Labs/javv/issues/1392)) ([26314af](https://github.com/Danube-Labs/javv/commit/26314af176f3157a44717a5731b0a0192e7d1b48))
+* a past-time read takes its present rows in parts, with the first seen times at one time ([#1402](https://github.com/Danube-Labs/javv/issues/1402)) ([f00ee26](https://github.com/Danube-Labs/javv/commit/f00ee264d926a797f821f7913a4e06dc740b472a)), closes [#1371](https://github.com/Danube-Labs/javv/issues/1371)
+* a past-time read with no kept copy and an unknown saved cluster write a log line ([#1422](https://github.com/Danube-Labs/javv/issues/1422)) ([9369d39](https://github.com/Danube-Labs/javv/commit/9369d3934b11238b2364a4fb2459dbbb19661509))
+* the backend makes fewer full collections of the garbage collector ([#1393](https://github.com/Danube-Labs/javv/issues/1393)) ([c72b771](https://github.com/Danube-Labs/javv/commit/c72b7713036b77fc402d4beed6e8f8e677dd7fa2))
+* the cpu steps of a past-time read give the event loop turns, with no thread ([#1399](https://github.com/Danube-Labs/javv/issues/1399)) ([a8cf572](https://github.com/Danube-Labs/javv/commit/a8cf572d7d900d1a3570dc6671fe75d8b31d874c))
+* the dropdown draws its own arrow, so its text and its arrow align ([#1416](https://github.com/Danube-Labs/javv/issues/1416)) ([0682ff1](https://github.com/Danube-Labs/javv/commit/0682ff11591268bf7e7a130e3547d11ee96754a5))
+* the end line of a past-time read names its path and the stops of the event loop ([#1388](https://github.com/Danube-Labs/javv/issues/1388)) ([5499704](https://github.com/Danube-Labs/javv/commit/549970464d202978f8e1932ece6dfbed9fa6ea0e))
+* the head of a dashboard has no cluster button ([#1421](https://github.com/Danube-Labs/javv/issues/1421)) ([4339ad2](https://github.com/Danube-Labs/javv/commit/4339ad2f0cbfa5ce87083275c71d5afe2c84c690)), closes [#1409](https://github.com/Danube-Labs/javv/issues/1409)
+* the image page shows no value actions in its findings table ([#1410](https://github.com/Danube-Labs/javv/issues/1410)) ([d106ca1](https://github.com/Danube-Labs/javv/commit/d106ca1ff44561b1e836915cc19d5bb8e4eed930))
+* the scanner switch in a screen head has the same border as the buttons beside it ([#1420](https://github.com/Danube-Labs/javv/issues/1420)) ([c372423](https://github.com/Danube-Labs/javv/commit/c372423fa616f2a164cf932d47c7fb911f81eb72)), closes [#1039](https://github.com/Danube-Labs/javv/issues/1039)
+* the sla step of a past-time read does not copy each row ([#1398](https://github.com/Danube-Labs/javv/issues/1398)) ([804a244](https://github.com/Danube-Labs/javv/commit/804a244ba86ccbf348063381b4e864a293bc944e)), closes [#1371](https://github.com/Danube-Labs/javv/issues/1371)
+
 ## [0.10.1](https://github.com/Danube-Labs/javv/compare/v0.10.0...v0.10.1) (2026-12-16)
 
 
