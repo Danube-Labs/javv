@@ -265,6 +265,7 @@ async def test_a_dashboard_stored_before_the_saved_cluster_still_changes(env) ->
     r = await owner.patch(path, json={"revision": 1, "name": "renamed"})
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "renamed" and r.json()["cluster_id"] is None
+    assert r.json()["schema_version"] == 2  # the change wrote the fields of schema 2
 
 
 async def test_only_the_owner_or_an_admin_changes_or_removes_it(env) -> None:

@@ -3,7 +3,8 @@
 <video controls preload="metadata" width="100%" src="videos/build-a-dashboard.mp4"></video>
 
 A dashboard puts panels of Overview, Contributors and Scanner status on one page. Each panel
-shows the data of the cluster that you select at the top of the page.
+shows the data of the cluster that you select at the top of the page. A dashboard can also save a
+cluster. It then selects that cluster each time it opens.
 
 !!! tip "For AI agents"
     An agent can read the dashboards with the tools `list_dashboards` and `get_dashboard`. No MCP
@@ -22,7 +23,19 @@ shows the data of the cluster that you select at the top of the page.
 4. Select who can see the dashboard: Only me, Everyone or Some roles. With Some roles, select one
    role or more.
 5. Select the scanner that the dashboard opens with.
-6. Select Create. The dashboard opens in edit mode, with no panels.
+6. In Data from cluster, select the cluster that the dashboard opens with. To use the cluster that
+   the top bar shows, keep The cluster of the top bar.
+7. Select Create. The dashboard opens in edit mode, with no panels.
+
+## Change the cluster
+
+Select the cluster button next to the scanner switch, then select a cluster. All the panels show
+the data of that cluster, and the top bar changes to it too.
+
+This does not change the dashboard. The next time the dashboard opens, it selects its saved cluster
+again.
+
+If JAVV does not list the saved cluster, the dashboard opens on the cluster of the top bar.
 
 ## Add and move panels
 
@@ -96,6 +109,8 @@ also the changes before the range.
 2. Select Name and sharing. Change the fields, then select Apply.
 3. Select Save changes.
 
+The same window has the scanner and the cluster that the dashboard opens with.
+
 Only the owner of a dashboard and an admin can change it. An admin can see each dashboard.
 
 ## Delete a dashboard
@@ -105,6 +120,8 @@ Only the owner of a dashboard and an admin can change it. An admin can see each 
    a copy of the dashboard.
 
 ## Copy dashboards to a different JAVV
+
+The other JAVV must have the same release as this JAVV, or a later one.
 
 1. On the Dashboards page, select Export all. On the page of one dashboard, select Export.
 2. On the other JAVV, open Dashboards and select Import. Select the file.

@@ -430,6 +430,17 @@ describe('the saved cluster (issue 1409)', () => {
     expect(clusters.selectedId).toBe('c-2')
   })
 
+  it('a cluster list that fails first selects the saved cluster when a later read gives the list', async () => {
+    const clusters = useClusterStore()
+    Object.assign(clusters, { clusters: [], selectedId: null, loaded: true, failed: true })
+    savedOn('c-2')
+    await mountView()
+    expect(clusters.selectedId).toBeNull()
+    Object.assign(clusters, { clusters: TWO, selectedId: 'c-1', failed: false })
+    await flushPromises()
+    expect(clusters.selectedId).toBe('c-2')
+  })
+
   it('a pick in the head lasts until the page opens again', async () => {
     const clusters = useClusterStore()
     Object.assign(clusters, { clusters: TWO, selectedId: 'c-1', loaded: true })

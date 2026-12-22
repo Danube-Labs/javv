@@ -391,6 +391,7 @@ async def update_dashboard(
         "updated_by": principal.username,
         "updated_at": datetime.now(UTC).isoformat(),
         "revision": doc["revision"] + 1,
+        "schema_version": DASHBOARD_SCHEMA_VERSION,
     }
     await append_field_change(
         client,

@@ -20,6 +20,10 @@ const DOCS = onMain('docs/use/build-a-dashboard.md')
     <ul>
       <li>To make a dashboard, your role must allow dashboards.</li>
       <li>The scanner switch at the top sets the scanner of the dashboard.</li>
+      <li>
+        The cluster button next to it sets the cluster. A dashboard can save a cluster, and it selects that
+        cluster each time it opens.
+      </li>
       <li class="panel-scanner">
         Each panel has a scanner setting. <span class="ui-name">{{ FOLLOW }}</span> uses the switch.
         <code class="mono">trivy</code> or <code class="mono">grype</code> keeps the panel on one scanner.

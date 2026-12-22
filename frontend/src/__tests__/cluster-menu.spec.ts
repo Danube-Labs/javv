@@ -63,6 +63,8 @@ describe('the cluster switch of a dashboard (issue 1409, K2)', () => {
     expect(btn.classes()).toEqual(expect.arrayContaining(['ui-btn', 'ui-btn--control', 'ui-btn--head']))
     expect(btn.find('.cluster-glyph--sm').text()).toBe('A')
     expect(btn.find('.dash-cluster-name').text()).toBe('alpha')
+    // the name of the control has its visible text, for a screen reader and for voice control
+    expect(btn.attributes('aria-label')).toBe('Cluster: alpha')
     expect(btn.attributes('aria-expanded')).toBe('false')
     // the 24px glyph fits the 30px of a head control: 2px above and below (issue 1039)
     const css = parseSfc(readFileSync(join(__dirname, '..', 'components/dashboards/DashboardClusterSwitch.vue'), 'utf8'))

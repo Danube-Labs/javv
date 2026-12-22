@@ -18,7 +18,14 @@ const clusterStore = useClusterStore()
 <template>
   <UiDropdown v-if="clusterStore.selected" class="dash-cluster">
     <template #trigger="{ toggle, open }">
-      <UiButton variant="control" head class="dash-cluster-btn" aria-label="Cluster" :aria-expanded="open" @click="toggle">
+      <UiButton
+        variant="control"
+        head
+        class="dash-cluster-btn"
+        :aria-label="`Cluster: ${clusterStore.selected.cluster_name}`"
+        :aria-expanded="open"
+        @click="toggle"
+      >
         <ClusterGlyph :name="clusterStore.selected.cluster_name" small />
         <span class="dash-cluster-name">{{ clusterStore.selected.cluster_name }}</span>
         <AppIcon name="chevron" :size="13" class="dash-cluster-chev" :class="{ open }" />

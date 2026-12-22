@@ -136,7 +136,7 @@ watch(
  *  1409). It waits for that list: the shell sets the cluster of the link when the list arrives,
  *  and that set must come first. A pick in the head after that lasts until the page opens again. */
 watch(
-  () => [dash.value, clusterStore.loaded] as const,
+  () => [dash.value, clusterStore.loaded && !clusterStore.failed] as const,
   ([doc, listed]) => {
     if (!doc || !listed || openedOn === doc.dashboard_id) return
     openedOn = doc.dashboard_id
