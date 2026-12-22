@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from opensearchpy import AsyncOpenSearch
 
+from backend.core.metrics import PAST_TIME_COPIES_NOT_KEPT
 from backend.core.settings import get_settings
 from backend.query import as_of_keep
 from backend.query.as_of_t import AsOfTQuery
@@ -105,6 +106,10 @@ def _ends(capture: Any) -> list[dict[str, Any]]:
     return [e for e in capture.entries if e["event"] == "past-time read"]
 
 
+def _not_kept(capture: Any) -> list[dict[str, Any]]:
+    return [e for e in capture.entries if e["event"] == "past-time copy not kept"]
+
+
 async def test_a_second_read_takes_the_copy_and_reads_nothing(
     real_os: tuple[AsyncOpenSearch, str],
     copies: Callable[..., None],
@@ -135,6 +140,70 @@ async def test_a_second_read_takes_the_copy_and_reads_nothing(
     assert one["kept"] is False and "kept_age_s" not in one
     assert two["kept"] is True and two["kept_age_s"] >= 0 and two["shared"] is False
     assert (two["rows"], two["pairs"]) == (one["rows"], one["pairs"]) == (74, 3)
+
+
+async def test_a_read_with_too_many_rows_says_that_it_keeps_no_copy(
+    real_os: tuple[AsyncOpenSearch, str],
+    copies: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, prefix = real_os
+    t = await _seeded(client, prefix)
+    copies(max_rows=73)
+    reader = _Counting()
+    capture = _capture(monkeypatch)
+    counter = PAST_TIME_COPIES_NOT_KEPT.labels(reason="too_many_rows")
+    before = counter._value.get()
+    await _page(reader, client, prefix, t)
+    assert counter._value.get() == before + 1
+    assert _not_kept(capture) == [
+        {
+            "event": "past-time copy not kept",
+            "log_level": "warning",
+            "read": _ends(capture)[0]["read"],
+            "cluster_id": CLUSTER,
+            "as_of": t.isoformat(),
+            "reason": "too_many_rows",
+            "rows": 74,
+            "max_rows": 73,
+        }
+    ]
+    assert reader.reads == 1 and len(as_of_keep.kept()) == 0
+
+
+async def test_a_read_that_a_drop_overtakes_says_that_it_keeps_no_copy(
+    real_os: tuple[AsyncOpenSearch, str],
+    copies: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, prefix = real_os
+    t = await _seeded(client, prefix)
+    copies()
+    capture = _capture(monkeypatch)
+
+    class _Dropped(_Counting):
+        async def _read_present(self, *a: Any, **kw: Any) -> Any:
+            rows = await super()._read_present(*a, **kw)
+            as_of_keep.drop_kept(CLUSTER)  # a scan of the cluster commits during the read
+            return rows
+
+    await _page(_Dropped(), client, prefix, t)
+    (line,) = _not_kept(capture)
+    assert (line["log_level"], line["reason"]) == ("info", "changed_during_read")
+
+
+async def test_a_read_that_is_kept_or_that_keeps_nothing_by_its_setting_logs_no_such_line(
+    real_os: tuple[AsyncOpenSearch, str],
+    copies: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, prefix = real_os
+    t = await _seeded(client, prefix)
+    capture = _capture(monkeypatch)
+    for n in (1, 0):
+        copies(n)
+        await _page(_Counting(), client, prefix, t)
+    assert len(_ends(capture)) == 2 and _not_kept(capture) == []
 
 
 async def test_0_copies_keep_nothing(

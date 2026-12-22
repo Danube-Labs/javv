@@ -102,6 +102,7 @@ vi.mock('@/api/client', () => ({ client: {} }))
 import type { DashboardPanel } from '@/api/generated'
 import { getDashboardApiV1DashboardsDashboardIdGet } from '@/api/generated'
 import { changedLine, countedScanner, isPinned, pageBlocks, panelScanner, placePanels, sharingLine } from '@/dashboards/layout'
+import { logger } from '@/lib/logger'
 import { useClusterStore } from '@/stores/cluster'
 import { useTimeTravelStore } from '@/stores/timeTravel'
 import DashboardView from '@/views/DashboardView.vue'
@@ -459,11 +460,17 @@ describe('the saved cluster (issue 1409)', () => {
   it('keeps the cluster of the top bar with no saved cluster, or one that is not listed', async () => {
     const clusters = useClusterStore()
     Object.assign(clusters, { clusters: TWO, selectedId: 'c-1', loaded: true })
+    const warn = vi.spyOn(logger, 'warn')
     savedOn(null)
     await mountView()
     expect(clusters.selectedId).toBe('c-1')
+    expect(warn).not.toHaveBeenCalled()
     savedOn('c-gone')
     await mountView()
     expect(clusters.selectedId).toBe('c-1')
+    expect(warn.mock.calls).toEqual([
+      ['dashboard_cluster_unknown', { dashboard_id: DOC.dashboard_id, cluster_id: 'c-gone' }],
+    ])
+    warn.mockRestore()
   })
 })

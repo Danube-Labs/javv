@@ -49,6 +49,7 @@ from typing import Any, Self, cast
 import structlog
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
+from backend.core.metrics import PAST_TIME_COPIES_NOT_KEPT
 from backend.core.settings import get_settings
 from backend.decisions.projection import project
 from backend.models.envelope import SEVERITY_RANK, canonical_severity
@@ -275,6 +276,23 @@ def _guard() -> _Guard:
     return _guard_state[1]
 
 
+def _copy_not_kept(steps: _Steps, rows: int, max_rows: int) -> None:
+    """Says why the next read of these rows takes the full time. The limit of rows is a warning,
+    because a setting can raise it. A scan that commits during the read is normal."""
+    too_many = rows > max_rows
+    reason = "too_many_rows" if too_many else "changed_during_read"
+    PAST_TIME_COPIES_NOT_KEPT.labels(reason=reason).inc()
+    (log.warning if too_many else log.info)(
+        "past-time copy not kept",
+        read=steps.read,
+        cluster_id=steps.cluster_id,
+        as_of=steps.t.isoformat(),
+        reason=reason,
+        rows=rows,
+        max_rows=max_rows,
+    )
+
+
 async def _guarded[T](
     key: tuple[Any, ...],
     work: Callable[[], Awaitable[T]],
@@ -307,7 +325,8 @@ async def _guarded[T](
                 result = await work()
             if store is not None and keep is not None and since is not None:
                 rows = cast(list[dict[str, Any]], result)
-                store.put(key, keep, rows, pairs=steps.pairs, since=since)
+                if not store.put(key, keep, rows, pairs=steps.pairs, since=since) and store.copies:
+                    _copy_not_kept(steps, len(rows), store.max_rows)
             return result
 
         task = asyncio.get_running_loop().create_task(_lead())
