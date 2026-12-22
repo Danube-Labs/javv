@@ -66,7 +66,7 @@ New findings shows the findings first seen in each day or hour of the time range
 past time, it shows the days of the range that ends at that time. Select a bar to see the app as
 it was at the end of that day or hour.
 
-Scan ingest can count only some scans. Its Filters list has Namespace, Image, Tag, No tag and
+Scan ingest can count only some images. Its Filters list has Namespace, Image, Tag, No tag and
 Digest, because a scan record holds only these. Open in Findings on this panel opens Findings
 with its filters. The Scan ingest strip of Findings shows the same scans when the panel shows all
 scanners or a pinned scanner.

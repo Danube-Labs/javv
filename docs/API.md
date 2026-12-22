@@ -531,6 +531,12 @@ state. With a time in the past, JAVV builds the state at that time from the hist
       only from the start of the range.
 - `/trends/scans`: the committed scans. `interval` is `day` (default) or `hour`. `hour` is
   possible only for 31 days or less, else 422. At a past `as_of`, the intervals are days.
+    - It gives `{series: {<scanner>: [{date, scans, images, runs}]}, days, window_seconds,
+      interval}`. At a past `as_of`, it gives `{series, days}`.
+    - `scans` counts the committed scans: one for each image in each run.
+    - `images` counts the different images (digests) that the scanner scanned in the interval.
+    - `runs` counts the different scan runs in the interval.
+    - Example: two runs of the same 27 images on one day give `scans` 54, `images` 27 and `runs` 2.
     - It takes the filters of `GET /api/v1/findings` that a scan record holds:
         - `namespace`, `image_repo` and `tag`, and the `exclude_` filter of each
         - `untagged` and `image_digest`
@@ -1003,7 +1009,7 @@ A tool with more than one kind takes the parameter `kind`. A parameter that the 
 | `top_cves` | `GET /api/v1/findings/top-values`. `by` is `cve_id` by default, so the agent does not send it. |
 | `list_images` | `GET /api/v1/images` |
 | `image_timeline` | `GET /api/v1/images/timeline` |
-| `trends` | Kind `findings`, `scans` or `ingest_failures`: `GET /api/v1/trends/findings`, `/scans` or `/ingest-failures` |
+| `trends` | Kind `findings`, `scans` or `ingest_failures`: `GET /api/v1/trends/findings`, `/scans` or `/ingest-failures`. Kind `scans` gives the scans, the different images and the scan runs of each day |
 | `scanner_status` | Kind `freshness` or `provenance`: `GET /api/v1/scanners/freshness` or `/provenance` |
 | `scanner_ingest_failures` | `GET /api/v1/scanners/ingest-failures` |
 | `audit_log` | `GET /api/v1/audit`. The tool has no `keep_open`, and a first page closes a search as `search_findings` does. |

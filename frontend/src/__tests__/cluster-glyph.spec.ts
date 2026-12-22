@@ -59,18 +59,49 @@ describe('ClusterGlyph', () => {
     expect(read('styles/tokens.css')).toContain('--text-glyph: 15px;')
   })
 
-  it('the small glyph of a menu row keeps a thin letter and a 7px corner (issue 1409)', () => {
+  it.each([
+    ['components/chrome/ClusterSwitcher.vue'],
+    ['components/chrome/ClusterMenu.vue'],
+    ['components/dashboards/DashboardClusterSwitch.vue'],
+    ['components/dashboards/FleetCards.vue'],
+  ])(
+    '%s uses the one glyph, with the cluster_id for its tone (issue 1409)',
+    (file) => {
+      expect(template(file)).toMatch(/<ClusterGlyph :name="[^"]+" :id="[^"]+\.cluster_id"( small)? \/>/)
+    },
+  )
+
+  it('takes the tone of its cluster_id, and stays slate without one (issue 1409, option A3)', () => {
+    const toned = mount(ClusterGlyph, { props: { name: 'alpha', id: '02600464-67b9-407d-b3ce-a2783a99af9e' } })
+    expect(toned.classes()).toContain('cl-tone-1')
+    const plain = mount(ClusterGlyph, { props: { name: 'alpha' } })
+    expect(plain.classes().some((c) => c.startsWith('cl-tone-'))).toBe(false)
+    expect(styles('components/chrome/ClusterGlyph.vue')).toContain('background: var(--cl, var(--slate));')
+  })
+
+  it('has a small size of 24px for a menu row', () => {
+    const w = mount(ClusterGlyph, { props: { name: 'beta', id: 'c-b', small: true } })
+    expect(w.classes()).toContain('cluster-glyph--sm')
     const small = styles('components/chrome/ClusterGlyph.vue').match(/\.cluster-glyph--sm \{([^}]*)\}/)![1]!
+    expect(small).toMatch(/^\s*width: 24px;\s*height: 24px;/)
+    // the menu row keeps a thin letter and a 7px corner (issue 1409)
     expect(small).toContain('border-radius: 7px;')
     expect(small).toContain('font-weight: 600;')
   })
 
-  it.each([['components/chrome/ClusterSwitcher.vue'], ['components/dashboards/FleetCards.vue']])(
-    '%s uses the one glyph',
-    (file) => {
-      expect(template(file)).toMatch(/<ClusterGlyph :name="[^"]+" \/>/)
-    },
-  )
+  it('the menu of the clusters uses the small kit glyph and draws none of its own (issue 1409)', () => {
+    const tpl = template('components/chrome/ClusterMenu.vue')
+    expect(tpl).toContain('<ClusterGlyph :name="c.cluster_name" :id="c.cluster_id" small />')
+    expect(tpl).not.toMatch(/class="glyph/)
+    expect(styles('components/chrome/ClusterMenu.vue')).not.toMatch(/\.glyph\b/)
+  })
+
+  it('on the slate bar the glyph keeps its tone and gets the light rim (issue 1409)', () => {
+    const css = styles('components/chrome/ClusterSwitcher.vue')
+    expect(css).toMatch(/\.cluster-btn \.cluster-glyph \{\s*box-shadow: var\(--bar-glyph-rim\);\s*\}/)
+    expect(css).not.toMatch(/\.cluster-glyph \{[^}]*background/)
+    expect(read('styles/tokens.css')).toContain('--bar-glyph-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.24);')
+  })
 
   it('the cards of All clusters draw no glyph of their own', () => {
     expect(template('components/dashboards/FleetCards.vue')).not.toMatch(/class="glyph/)

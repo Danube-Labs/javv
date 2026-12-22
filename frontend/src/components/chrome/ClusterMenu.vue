@@ -23,7 +23,7 @@ const emit = defineEmits<{ select: [clusterId: string] }>()
       :class="{ on: c.cluster_id === selectedId }"
       @click="emit('select', c.cluster_id)"
     >
-      <ClusterGlyph :name="c.cluster_name" small />
+      <ClusterGlyph :name="c.cluster_name" :id="c.cluster_id" small />
       <span class="info">
         <span class="name">{{ c.cluster_name }}</span>
         <span class="id mono">{{ c.cluster_id }}</span>

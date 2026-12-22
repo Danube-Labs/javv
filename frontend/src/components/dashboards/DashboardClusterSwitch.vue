@@ -26,7 +26,7 @@ const clusterStore = useClusterStore()
         :aria-expanded="open"
         @click="toggle"
       >
-        <ClusterGlyph :name="clusterStore.selected.cluster_name" small />
+        <ClusterGlyph :name="clusterStore.selected.cluster_name" :id="clusterStore.selected.cluster_id" small />
         <span class="dash-cluster-name">{{ clusterStore.selected.cluster_name }}</span>
         <AppIcon name="chevron" :size="13" class="dash-cluster-chev" :class="{ open }" />
       </UiButton>

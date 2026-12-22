@@ -1389,7 +1389,7 @@ class AsOfTQuery:
         prefix: str = "",
     ) -> dict[str, Any]:
         from backend.query.trends import build_scans_trend_body
-        from backend.routers.trends import _series
+        from backend.routers.trends import SCAN_METRICS, _series
         from backend.tenancy.read_path import tenant_search
 
         # the scan records are an append-only log: each holds the namespaces, image and tag of
@@ -1402,7 +1402,7 @@ class AsOfTQuery:
             body=body,
         )
         aggs = resp.get("aggregations")
-        series = _series(aggs["by_scanner"], metric="scans") if aggs else {}
+        series = _series(aggs["by_scanner"], metrics=SCAN_METRICS) if aggs else {}
         return {"series": series, "days": days}
 
     async def trends_findings(

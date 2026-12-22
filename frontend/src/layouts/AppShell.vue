@@ -106,7 +106,7 @@ onUnmounted(() => {
           <GlobalTimePicker />
         </div>
         <div class="topbar-mid">
-          <button type="button" class="global-search bar-control" aria-label="Global search" @click="paletteOpen = true">
+          <button type="button" class="global-search bar-control press" aria-label="Global search" @click="paletteOpen = true">
             <AppIcon name="search" :size="14" />
             <span class="gs-hint">Search vuln, image, namespace…</span>
             <kbd>{{ metaKeyLabel }}K</kbd>

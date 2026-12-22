@@ -128,6 +128,9 @@ async def test_scans_trend_dedups_the_real_rollover_duplicate(env) -> None:
     assert r.status_code == 200
     series = r.json()["series"]
     assert _today_bucket(series["trivy"], "scans") == 1  # …and deduped at read (#139)
+    # the duplicate is one image of one run too (issue 1409)
+    assert _today_bucket(series["trivy"], "images") == 1
+    assert _today_bucket(series["trivy"], "runs") == 1
 
     await ingest_envelope(client, _envelope(cid, "run-2", 2))  # a genuinely new committed scan
     await client.indices.refresh(index=pattern)
@@ -213,6 +216,34 @@ def _scan(
     if scanner == "grype":
         doc["effective_config"] = {**GOLDEN["effective_config"], "tuning": GRYPE_TUNING}
     return IngestEnvelope.model_validate(doc)
+
+
+async def test_scans_trend_counts_the_images_and_the_runs_of_a_day(env) -> None:
+    """Issue 1409: two runs of the same images on one day are twice the scans, but the same
+    images. The chart draws `images`, and its tooltip gives `runs`. Each scanner counts apart."""
+    login, client = env
+    cid = f"c-trend-{uuid.uuid4().hex[:8]}"
+    for run in ("run-a", "run-b"):
+        for i, digest in enumerate("123"):
+            await ingest_envelope(
+                client, _scan(cid, run, "trivy", f"shop/app{i}:1", digest, ["shop"])
+            )
+    await ingest_envelope(client, _scan(cid, "run-g", "grype", "shop/app0:1", "1", ["shop"]))
+    await client.indices.refresh(index=f"javv-scan-events-{cid}-*")
+
+    http = await login()
+    r = await http.get("/api/v1/trends/scans", params={"cluster_id": cid, "days": 7})
+    assert r.status_code == 200
+    series = r.json()["series"]
+    trivy = {k: _today_bucket(series["trivy"], k) for k in ("scans", "images", "runs")}
+    grype = {k: _today_bucket(series["grype"], k) for k in ("scans", "images", "runs")}
+    assert trivy == {"scans": 6, "images": 3, "runs": 2}
+    assert grype == {"scans": 1, "images": 1, "runs": 1}
+    # a day with no scan counts 0 of each, so the axis stays whole
+    quiet = [
+        p for p in series["trivy"] if not p["date"].startswith(datetime.now(UTC).date().isoformat())
+    ]
+    assert quiet and all(p["scans"] == p["images"] == p["runs"] == 0 for p in quiet)
 
 
 def _today(series: dict[str, list[dict[str, Any]]]) -> dict[str, int]:

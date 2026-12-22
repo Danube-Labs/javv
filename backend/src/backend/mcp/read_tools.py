@@ -116,7 +116,8 @@ READ_TOOLS: tuple[Tool, ...] = (
         name="trends",
         description=(
             "Changes over time in one cluster: kind findings (open findings per day), scans "
-            "(scans per day) or ingest_failures (refused pushes per day)."
+            "(scans, different images and scan runs per day) or ingest_failures (refused pushes "
+            "per day)."
         ),
         routes={
             "findings": trends.findings_trend,

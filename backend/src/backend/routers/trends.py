@@ -2,7 +2,8 @@
 
 - `/trends/scans` — committed scans per day per scanner over `javv-scan-events-<cluster_id>-*`,
   deduped via `cardinality(commit_key)` (task B, #139 — rollover-straddling retry duplicates
-  are accepted in storage, NEVER counted twice at read).
+  are accepted in storage, NEVER counted twice at read), with the different images and runs of
+  each bucket (issue 1409).
 - `/trends/findings` — the "new in Nd" series and its burn-down twin (resolved), per scanner,
   over the findings cache. No `present` filter: a finding that appeared and was tombstoned
   inside the window still counts as new that day. **`resolved` = SCAN-resolved** (audit A-m9):
@@ -136,14 +137,19 @@ def _pick(
         raise HTTPException(422, str(exc)) from exc
 
 
+SCAN_METRICS = ("scans", "images", "runs")
+
+
 def _series(
-    by_scanner: dict[str, Any], *, metric: str | None = None
+    by_scanner: dict[str, Any], *, metrics: tuple[str, ...] = ()
 ) -> dict[str, list[dict[str, Any]]]:
-    """{scanner: [{date, <metric|count>}]} — metric names a sub-agg, None = the doc count."""
-    key = metric or "count"
+    """{scanner: [{date, <metric>...}]} — each metric names a sub-agg; none = the doc count as
+    `count`."""
 
     def point(b: dict[str, Any]) -> dict[str, Any]:
-        return {"date": b["key_as_string"], key: b[metric]["value"] if metric else b["doc_count"]}
+        if not metrics:
+            return {"date": b["key_as_string"], "count": b["doc_count"]}
+        return {"date": b["key_as_string"], **{m: b[m]["value"] for m in metrics}}
 
     return {s["key"]: [point(b) for b in s["timeline"]["buckets"]] for s in by_scanner["buckets"]}
 
@@ -181,7 +187,7 @@ async def scans_trend(
     )
     # a cluster with no scan-events yet matches zero indices — no aggregations at all
     aggs = resp.get("aggregations")
-    series = _series(aggs["by_scanner"], metric="scans") if aggs else {}
+    series = _series(aggs["by_scanner"], metrics=SCAN_METRICS) if aggs else {}
     return {"series": series, "days": days, "window_seconds": window_seconds, "interval": interval}
 
 

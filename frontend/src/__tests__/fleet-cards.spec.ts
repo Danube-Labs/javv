@@ -14,6 +14,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import SevLetter from '@/components/chips/SevLetter.vue'
 import FleetCards from '@/components/dashboards/FleetCards.vue'
+import { clusterToneClass } from '@/lib/clusterColor'
 import type { ScannerLens } from '@/lib/scannerLens'
 import { useAllClustersStore, type ClusterRow } from '@/stores/allClusters'
 import { useClusterStore } from '@/stores/cluster'
@@ -162,6 +163,15 @@ describe('the cluster cards', () => {
   })
 })
 
+describe('the tone of a cluster card (issue 1409, option A3)', () => {
+  it('a card and its glyph carry the tone of the cluster_id', () => {
+    const w = mountCards([row()])
+    const tone = clusterToneClass('c-1')
+    expect(w.find('.fc-card').classes()).toContain(tone)
+    expect(w.find('.fc-card .cluster-glyph').classes()).toContain(tone)
+  })
+})
+
 describe('the link layers of a card (DESIGN.md §5, clickable cards)', () => {
   const css = parseSfc(readFileSync(join(__dirname, '..', 'components/dashboards/FleetCards.vue'), 'utf8'))
     .descriptor.styles.map((s) => s.content)
@@ -187,10 +197,28 @@ describe('the link layers of a card (DESIGN.md §5, clickable cards)', () => {
     expect(rule('.fc-card:hover')).toContain('border-color: var(--control-hover-line);')
     expect(rule('.fc-card:hover')).not.toContain('background')
   })
-  it('a press sinks the card 1px, and a count or a foot link 1px, with the white fill kept', () => {
-    expect(rule('.fc-card:has(.fc-title:active)')).toContain('transform: translateY(1px);')
-    expect(rule('.fc-card:has(.fc-title:active)')).not.toContain('background')
-    expect(rule('.fc-card :deep(.row-link:not(.fc-title, .fc-sc-main):active)')).toContain('top: 1px;')
+  it('a press sinks the card 1px, and a count or a foot link 1px, with the white fill kept (issue 1409)', () => {
+    const source = readFileSync(join(__dirname, '..', 'components/dashboards/FleetCards.vue'), 'utf8')
+    const tpl = parseSfc(source).descriptor.template!.content
+    // the card and its name take the card skin of base.css: the card sinks when its name is pressed
+    expect(tpl).toContain('class="card fc-card press-card"')
+    expect(tpl).toContain('<RowLink class="fc-title press-card-link" ')
+    // each count and foot link takes .press; the name and the box link do not
+    const links = [...tpl.matchAll(/<RowLink\b[^>]*>/g)].map((m) => m[0])
+    const counts = links.filter((l) => !/fc-title|fc-sc-main/.test(l))
+    expect(counts).toHaveLength(7)
+    for (const l of counts) expect(l).toContain('class="press"')
+    // the skin moves translate: the card lists it, and an inline link becomes an inline block
+    expect(rule('.fc-card')).toContain('translate var(--dur-quick) var(--ease-out)')
+    expect(rule('.fc-card :deep(:where(.row-link.press))')).toContain('display: inline-block;')
+    expect(css).not.toMatch(/:active[^{]*\{[^}]*(transform|top):/)
+  })
+  it('the head is a band of 10% of the tone of the cluster, with a line of 25% (issue 1409, option A3)', () => {
+    const head = rule('.fc-head')
+    expect(head).toContain('background: var(--cl-band);')
+    expect(head).toContain('border-bottom: 1px solid var(--cl-band-line);')
+    expect(head).toContain('margin: -22px -24px 16px;')
+    expect(head).toContain('border-radius: calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;')
   })
   it('the focus ring goes around the card only, not around the name too', () => {
     expect(rule('.fc-card:has(.fc-title:focus-visible)')).toContain('outline: var(--focus-ring);')

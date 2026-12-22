@@ -39,7 +39,8 @@ the change touches. Three tips have rulings:
 - The cluster switcher, the time picker and the search wear `.bar-control` (base.css). A component
   adds its layout and never sets a value of the skin again, also not in a state rule
   (`top-bar.spec.ts`). A named variant, such as `.time-range-hist`, can set its own rim and text.
-- A cluster glyph is `components/chrome/ClusterGlyph.vue`. Never draw a glyph of your own.
+- A cluster glyph is `components/chrome/ClusterGlyph.vue`. Never draw a glyph of your own. Give it
+  the `cluster_id` (`id`), so it takes the tone of the cluster. `small` gives the 24px glyph of a menu.
 - The menu of the clusters is `components/chrome/ClusterMenu.vue` (issue 1409, K2): the top-bar
   switcher and the cluster switch of a dashboard open it. Never build another list of clusters.
 - The state dot of the cluster reads `stores/freshness.ts`, which the freshness banner fills. Do not
@@ -50,7 +51,8 @@ the change touches. Three tips have rulings:
 - All clusters shows one card for each cluster (`FleetCards.vue`), with a dashed box for each
   scanner. Never merge the two scanners in a card. A card has three link layers: the name covers the
   card, a box covers itself, and the count links sit above the box (`fleet-cards.spec.ts`).
-- A card does not lift. A press sinks the card 1px, and a count link or a foot link 1px (2026-12-11).
+- A card does not lift. A press sinks the card 1px, and a count link or a foot link 1px (2026-12-11),
+  through the `.press-card` and `.press` skins.
 - Needs attention (`FleetAttention.vue`) reads the rows of the cards (host-fed, §10). It is amber
   only with an item. The order is KEV, critical, stale, then a failed read (2026-12-11). A row can
   come or go on a change of the scanner switch, or with new data. It then opens or closes its height
@@ -100,6 +102,9 @@ the change touches. Three tips have rulings:
   `-bg`/`-line` are **derived** from that level's `-solid` (10%/30% flattened) — never hand-picked pastels.
 - **Status** (`--state-* --health-* --kev-* --scanner-{trivy,grype}-* --scope-*`) = workflow state,
   health ramp, KEV, scanner tags. State pills read **quieter** than severity by design.
+- **Identity** (`--cluster-1` to `--cluster-8`) = which cluster it is, never a severity or a state
+  (issue 1409, A3). Take the tone with `clusterToneClass()` of `lib/clusterColor.ts`, from the
+  `cluster_id`, never from the name.
 - No raw hex in components. AA contrast is the floor, not a target.
 
 **Type — two families, fixed scale (§3)**
@@ -109,7 +114,7 @@ no ad-hoc sizes — use the scale tokens (`--text-page-title`, `--text-card-titl
 Both are served by the app (`src/styles/fonts.css`, Fontsource); a font host link fails `index-html.spec.ts`.
 
 **Reuse before building — the kit already solves most of it**
-`components/ui/` (UiButton · UiField · UiTextBox · UiTextArea · UiSelect · UiSearchBox · UiDropdown · UiSegControl · UiToggleGroup · UiDateTime · ModalShell ·
+`components/ui/` (UiButton · UiField · UiTextBox · UiTextArea · UiSelect · UiSearchBox · UiDropdown · UiSegControl · UiToggleGroup · UiDateTime · UiCopyButton · ModalShell ·
 SlideoverShell · PopoverShell · UiCloseButton · ToastStack · EmptyState · UiSkeleton · UiLoadingBar · AppIcon · SectionNav · RowLink · UiCountTo), plus `components/chips/`, the M9a filter module,
 the shared table skin + GridPager, and the stat-band skin (`.stat-band`/`.stat-cell` in base.css,
 composed by `components/overview/OverviewStatBands.vue` — it is a skin, not a kit component).
@@ -165,6 +170,11 @@ in passing.
 **Non-negotiable behaviours**
 - **Visual feedback is a MUST**: every interactive element ships hover (**wash + border**, never
   border-only), pressed, and focus states. Rows get the hover wash too.
+- **One press (issue 1409, operator 2026-12-21)**: each button and each surface that a user presses
+  sinks 1px through the `.press` skin of base.css (`--press-shift`). `UiButton` wears it, and the
+  primary adds its 97% and ring. A card that its link covers takes `.press-card`. Never write a
+  press that moves an element in a component: `style-rules.spec.ts` fails it. The scanner switch
+  does not sink.
 - Every screen needs its **loading, empty and error** states — `EmptyState` exists for this.
 - **Server-side everything**: a count or a page is an OpenSearch aggregation, never client math.
 - After any design pass on a view, **`wc -l` it**. Passes accrete markup; crossing ~500 lines means

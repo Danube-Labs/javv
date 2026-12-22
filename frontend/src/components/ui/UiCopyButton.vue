@@ -1,0 +1,37 @@
+<script setup lang="ts">
+/**
+ * THE copy button: a `UiButton` that puts `text` on the clipboard and says "Copied ✓" after a copy.
+ * A browser that blocks the clipboard gets the toast of `copyText`. A new `text` puts "Copy" back,
+ * so the button never claims a copy of a text that it did not copy.
+ */
+import { ref, watch } from 'vue'
+
+import UiButton from '@/components/ui/UiButton.vue'
+import { copyText } from '@/lib/clipboard'
+
+const props = defineProps<{
+  text: string
+  variant?: 'mini' | 'control' | 'quiet' | 'ghost' | 'primary'
+  /** the name for a screen reader, when "Copy" alone does not say what the button copies */
+  label?: string
+}>()
+
+const copied = ref(false)
+
+watch(
+  () => props.text,
+  () => {
+    copied.value = false
+  },
+)
+
+async function onCopy() {
+  const text = props.text
+  const done = await copyText(text)
+  copied.value = done && props.text === text
+}
+</script>
+
+<template>
+  <UiButton :variant="variant" :aria-label="label" @click="onCopy">{{ copied ? 'Copied ✓' : 'Copy' }}</UiButton>
+</template>

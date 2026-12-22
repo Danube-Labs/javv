@@ -1378,13 +1378,14 @@ textarea.set-input {
   resize: vertical;
 }
 .set-select {
+  appearance: none;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  padding: 8px 11px;
+  padding: 8px 32px 8px 11px;
   font-size: var(--text-body);
   font-family: var(--font-ui);
   color: var(--ink);
-  background: var(--card);
+  background: var(--card) var(--select-arrow) no-repeat right 11px center / 14px;
   width: 100%;
   transition:
     border-color var(--dur-quick) var(--ease-out),
@@ -1392,19 +1393,22 @@ textarea.set-input {
 }
 /* the role list in a table row: the row's height, not a form field's */
 .set-select--row {
-  padding: 6px 9px;
+  padding: 6px 28px 6px 9px;
+  background-position: right 9px center;
   width: auto;
   min-width: 140px;
 }
 /* the rows-per-page list of the pager: the small mono size of the text around it */
 .set-select--small {
-  padding: 4px 6px;
+  padding: 4px 20px 4px 6px;
+  background-position: right 5px center;
+  background-size: 11px;
   width: auto;
   font-family: var(--font-mono);
   font-size: var(--text-quiet-action);
 }
 .set-select:hover:not(:disabled) {
-  background: var(--control-hover-bg);
+  background-color: var(--control-hover-bg);
   border-color: var(--control-hover-line);
 }
 .set-select:focus-visible {
@@ -1413,8 +1417,53 @@ textarea.set-input {
 }
 .set-select:disabled {
   color: var(--soft);
-  background: var(--panel);
+  background-color: var(--panel);
   cursor: not-allowed;
+}
+
+/* ---- the tone of a cluster (issue 1409, operator ruling 2026-12-21, option A3):
+   clusterToneClass() of lib/clusterColor.ts puts one of these on a glyph or a cluster card. Each
+   sets --cl (the tone) and --cl-band with --cl-band-line (the band of a card head) for the element
+   and its children. */
+.cl-tone-1 {
+  --cl: var(--cluster-1);
+  --cl-band: var(--cluster-1-band);
+  --cl-band-line: var(--cluster-1-band-line);
+}
+.cl-tone-2 {
+  --cl: var(--cluster-2);
+  --cl-band: var(--cluster-2-band);
+  --cl-band-line: var(--cluster-2-band-line);
+}
+.cl-tone-3 {
+  --cl: var(--cluster-3);
+  --cl-band: var(--cluster-3-band);
+  --cl-band-line: var(--cluster-3-band-line);
+}
+.cl-tone-4 {
+  --cl: var(--cluster-4);
+  --cl-band: var(--cluster-4-band);
+  --cl-band-line: var(--cluster-4-band-line);
+}
+.cl-tone-5 {
+  --cl: var(--cluster-5);
+  --cl-band: var(--cluster-5-band);
+  --cl-band-line: var(--cluster-5-band-line);
+}
+.cl-tone-6 {
+  --cl: var(--cluster-6);
+  --cl-band: var(--cluster-6-band);
+  --cl-band-line: var(--cluster-6-band-line);
+}
+.cl-tone-7 {
+  --cl: var(--cluster-7);
+  --cl-band: var(--cluster-7-band);
+  --cl-band-line: var(--cluster-7-band-line);
+}
+.cl-tone-8 {
+  --cl: var(--cluster-8);
+  --cl-band: var(--cluster-8-band);
+  --cl-band-line: var(--cluster-8-band-line);
 }
 
 /* ---- the wide controls of the slate top bar (issue 1347, operator rulings 2026-12-09 on the
@@ -1435,14 +1484,14 @@ textarea.set-input {
     background var(--dur-quick) var(--ease-out),
     border-color var(--dur-quick) var(--ease-out),
     box-shadow var(--dur-quick) var(--ease-out),
-    transform var(--dur-quick) var(--ease-out);
+    translate var(--dur-quick) var(--ease-out);
 }
 .bar-control:hover {
   background: var(--bar-control-hover-bg);
   border-color: var(--bar-control-hover-line);
 }
+/* the drop goes away on a press. The sink is the .press skin, on each bar control */
 .bar-control:active {
-  transform: translateY(1px);
   box-shadow: var(--bar-control-press-edge);
 }
 .bar-control:focus-visible {
@@ -1454,8 +1503,36 @@ textarea.set-input {
     transition: none;
   }
   .bar-control:active {
-    transform: none;
     background: var(--slate2);
+  }
+}
+
+/* ---- the press (operator ruling 2026-12-21, issue 1409): each button and each surface that a
+   user presses sinks --press-shift. UiButton puts .press on each button. The top bar controls, the
+   bell and the count links of a cluster card take it too. A card that the ::after of its link
+   covers is .press-card: it sinks when that link (.press-card-link) is pressed. A press of an
+   element also matches :active on each parent, so a card with a plain :active sinks with each
+   link inside it. The skin moves translate, so the transform of an element (the 97% of the
+   primary) stays its own. An element with a transition list of its own adds translate to it. The
+   transition sits in :where(), so the list of another skin, such as .bar-control, wins over it.
+   Under reduced motion nothing moves. style-rules.spec.ts fails a press that moves an element
+   outside this file and UiButton.vue. */
+:where(.press),
+:where(.press-card) {
+  transition: translate var(--dur-quick) var(--ease-out);
+}
+.press:active:not(:disabled),
+.press-card:has(.press-card-link:active) {
+  translate: 0 var(--press-shift);
+}
+@media (prefers-reduced-motion: reduce) {
+  .press,
+  .press-card {
+    transition: none;
+  }
+  .press:active:not(:disabled),
+  .press-card:has(.press-card-link:active) {
+    translate: none;
   }
 }
 
