@@ -17,7 +17,7 @@ const SRC = resolve(process.cwd(), 'src')
 const base = withoutCssComments(readFileSync(join(SRC, 'styles/base.css'), 'utf8'))
 
 /** the selectors of the rule that sinks a surface, with `.pressed` for `:active` */
-const sinkRule = /([^{}]+)\{\s*translate: 0 var\(--press-shift\);\s*\}/.exec(base)?.[1] ?? ''
+const sinkRule = /([^{}]+)\{\s*translate: 0 var\(--press-shift\);/.exec(base)?.[1] ?? ''
 const sinks = (el: Element) => el.matches(sinkRule.replaceAll(':active', '.pressed'))
 
 /** a press of an element is a press of each of its parents too, as `:active` is */
@@ -93,25 +93,51 @@ describe('a press inside a card that holds a box', () => {
 
 /** The sink takes the first pixel of a surface away from the pointer, and the click is then lost. */
 describe('a pressed surface keeps the click on its first pixel', () => {
-  const motion = /@media \(prefers-reduced-motion: no-preference\) \{\s*:where\(\.press[\s\S]*?\n\}/.exec(base)?.[0] ?? ''
-  const sink = sinkRule.split(/,\s*(?=\.press-card)/)[0]!.trim()
+  // the rules inside the rule that sinks, so they hold for a pressed surface only
+  const inside = /translate: 0 var\(--press-shift\);([\s\S]*?)\n {2}\}\n/.exec(base)?.[1] ?? ''
 
-  it('a surface and the cells of a row reach above themselves, for the selector that sinks', () => {
-    expect(motion).toContain(`:where(${sink}:not(tr))::before,`)
-    expect(motion).toContain(`:where(tr${sink}) > :where(td)::before {`)
-    expect(motion).toMatch(/content: '';\s*position: absolute;\s*inset: -2px 0 100%;/)
-  })
-
-  it('a value button and the current sidebar item, whose ::before is taken, do it in their own way', () => {
-    expect(motion).toMatch(/\.val-act-btn:active::before \{\s*inset: -2px -1px auto;[^}]*background-clip: content-box;/)
-    // the mark stays where it is at rest: 3px from the left and 6px from the top, 2px high
-    expect(motion).toMatch(/height: 10px;\s*padding: 8px 4px 0;/)
-    const side = withoutCssComments(readFileSync(join(SRC, 'components/chrome/SideNav.vue'), 'utf8'))
-    expect(side).toMatch(/\.side-item\.router-link-active:active::after \{\s*content: '';\s*position: absolute;\s*inset: -2px 0 100%;/)
+  it('a surface and the cells of a row reach above themselves', () => {
+    expect(inside).toMatch(
+      /:where\(&\.press:not\(tr\)\)::before,\s*:where\(tr&\) > :where\(td\)::before \{\s*content: '';\s*position: absolute;\s*inset: -2px 0 100%;\s*\}/,
+    )
   })
 
   it('a card does it with the ::after of its link', () => {
-    expect(motion).toMatch(/\.press-card-link\.press-card-link:active::after \{\s*top: -2px;/)
+    expect(inside).toMatch(/\.press-card-link:active::after \{\s*top: -2px;\s*\}/)
+  })
+
+  it('a value button, whose ::before is its mark, grows the box around the mark', () => {
+    // the mark stays where it is at rest: 3px from the left and 6px from the top, 2px high
+    expect(base).toMatch(
+      /\.val-act-btn:active::before \{\s*inset: -2px -1px auto;\s*width: auto;\s*height: 10px;\s*padding: 8px 4px 0;\s*background-clip: content-box;\s*\}/,
+    )
+  })
+
+  describe('no other pressed surface draws with its ::before', () => {
+    // the classes of each pressed surface, also the ones of a `:class`. `ui-btn--${variant}` gives `ui-btn--`
+    const pressed = files
+      .flatMap(({ rel }) => templateElements(rel))
+      .filter((e) => e.classes.includes('press') || /\bpress\b/.test(e.classExpr))
+      .flatMap((e) => [...e.classes, ...(e.classExpr.match(/[a-z][\w-]*-[\w-]*/g) ?? [])])
+      .filter((c) => c !== 'press')
+    const isPressed = (c: string) => pressed.some((x) => (x.endsWith('-') ? c.startsWith(x) : c === x))
+    /** the selectors with a ::before on a pressed surface, and each nested one, whose parent this does not read */
+    const drawn = (css: string) =>
+      [...withoutCssComments(css).matchAll(/([^\s>+~,{}]+)::before/g)]
+        .map((m) => m[1]!)
+        .filter((sel) => sel.includes('&') || (sel.match(/\.[\w-]+/g) ?? []).some((c) => isPressed(c.slice(1))))
+
+    it('in base.css and in each component', () => {
+      expect(new Set(drawn(base))).toEqual(new Set([':where(&.press:not(tr))', '.val-act-btn', '.val-act-btn:active']))
+      const own = files.flatMap(({ rel, src }) => drawn(src.slice(src.indexOf('<style'))).map((sel) => `${rel} ${sel}`))
+      expect(own).toEqual([])
+    })
+
+    it('the check finds a shared skin, a class of a :class, a state class and a nested rule', () => {
+      for (const sel of ['.facet-row', '.bar-control:hover', '.ui-btn--primary', '.side-item.somestate', '&', '.tbl .stat-cell'])
+        expect({ sel, n: drawn(`${sel}::before { content: ''; }`).length }).toEqual({ sel, n: 1 })
+      expect(drawn(".pop::before { content: ''; }\n.facet-row::after { content: ''; }")).toEqual([])
+    })
   })
 })
 

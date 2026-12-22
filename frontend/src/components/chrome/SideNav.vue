@@ -279,7 +279,7 @@ onMounted(async () => {
   background: var(--side-on-bg);
   color: var(--side-on-fg);
 }
-.side-item.router-link-active::before {
+.side-item.router-link-active::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -292,16 +292,7 @@ onMounted(async () => {
 .side-item.router-link-active:active {
   background: var(--side-active-bg);
 }
-/* the ::before of the current item is its coral bar, so its ::after keeps the click on the first
-   pixel (the press skin of base.css) */
-@media (prefers-reduced-motion: no-preference) {
-  .side-item.router-link-active:active::after {
-    content: '';
-    position: absolute;
-    inset: -2px 0 100%;
-  }
-}
-.collapsed .side-item.router-link-active::before {
+.collapsed .side-item.router-link-active::after {
   left: -10px;
 }
 .side-item.router-link-active svg {

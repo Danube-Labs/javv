@@ -186,17 +186,14 @@ describe('style rules: one shared press (issue 1409)', () => {
     const tokens = readFileSync(join(SRC, 'styles/tokens.css'), 'utf8')
     expect(tokens).toMatch(/--press-shift: 1px;/)
     const base = withoutCssComments(readFileSync(join(SRC, 'styles/base.css'), 'utf8'))
+    // the whole skin sits in the block for motion, so nothing moves under reduced motion
+    const skin = /@media \(prefers-reduced-motion: no-preference\) \{\s*:where\(\.press, \.press-card\)[\s\S]*?\n\}/.exec(base)?.[0] ?? ''
     // :where() has no specificity: a plain .press comes after .bar-control and would drop its fades
-    expect(base).toMatch(/:where\(\.press\),\s*:where\(\.press-card\) \{\s*transition: translate var\(--dur-quick\) var\(--ease-out\);\s*\}/)
-    expect(base).not.toMatch(/(?:^|[\s,}])\.press(?:-card)?\s*(?:,[^{}]*)?\{\s*transition:(?!\s*none)/)
+    expect(skin).toMatch(/:where\(\.press, \.press-card\) \{\s*transition: translate var\(--dur-quick\) var\(--ease-out\);\s*\}/)
     // which surface sinks, with controls inside it, is in row-press.spec.ts
-    const sinks = [...base.matchAll(/([^{}]+)\{\s*translate: (0 var\(--press-shift\)|none);\s*\}/g)]
-    expect(sinks.map((m) => m[2])).toEqual(['0 var(--press-shift)', 'none'])
-    // the reduced-motion rule must win, so it has the same selectors as the rule that sinks
-    expect(sinks[1]![1]!.replace(/\s+/g, ' ').trim()).toBe(sinks[0]![1]!.replace(/\s+/g, ' ').trim())
-    const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*\.press,[\s\S]*?\n\}/.exec(base)?.[0] ?? ''
-    expect(reduced).toContain('transition: none;')
-    expect(reduced).toMatch(/\{\s*translate: none;\s*\}/)
+    expect(skin).toContain('translate: 0 var(--press-shift);')
+    expect(base.split('var(--press-shift)')).toHaveLength(2)
+    expect(base).not.toMatch(/(?:^|[\s,}])\.press(?:-card)?\s*(?:,[^{}]*)?\{\s*transition:/)
   })
 
   it('UiButton puts the skin on each button, and its own transitions keep translate', () => {
@@ -827,7 +824,7 @@ describe('base.css: reduced motion stops every transition', () => {
     return out
   }
   const selectors = (prelude: string) =>
-    prelude.split(',').map((s) => s.replace(/\s+/g, ' ').trim().replace(/^:where\((\.[\w-]+)\)$/, '$1'))
+    prelude.split(',').map((s) => s.replace(/\s+/g, ' ').trim())
 
   it('each selector with a transition has transition: none under reduced motion', () => {
     const css = readFileSync(join(SRC, 'styles/base.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -835,6 +832,8 @@ describe('base.css: reduced motion stops every transition', () => {
     const calm = new Set<string>()
     const rules = (list: Block[], reduced: boolean) => {
       for (const b of list) {
+        // a rule in this block does not run under reduced motion, so it needs no second rule
+        if (/^@media[^{]*prefers-reduced-motion:\s*no-preference/.test(b.prelude)) continue
         if (b.prelude.startsWith('@media')) rules(blocks(b.body), reduced || /prefers-reduced-motion:\s*reduce/.test(b.prelude))
         else if (b.prelude.startsWith('@')) continue
         else if (reduced && /(^|;)\s*transition\s*:\s*none/.test(b.body)) selectors(b.prelude).forEach((s) => calm.add(s))
