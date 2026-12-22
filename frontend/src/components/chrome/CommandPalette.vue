@@ -134,7 +134,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
             </p>
             <button
               type="button"
-              class="cp-row"
+              class="cp-row press"
               :class="{ active: i === active }"
               role="option"
               :aria-selected="i === active"

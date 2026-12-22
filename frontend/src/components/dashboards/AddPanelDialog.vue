@@ -85,7 +85,7 @@ const previewProps = computed(() =>
             v-for="p in PANELS.filter((c) => c.group === g)"
             :key="p.id"
             type="button"
-            class="cat-row"
+            class="cat-row press"
             :class="{ 'cat-row-on': p.id === picked.id }"
             :aria-pressed="p.id === picked.id"
             :data-panel="p.id"
@@ -173,7 +173,8 @@ const previewProps = computed(() =>
   border-radius: var(--r-sm);
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .cat-row:hover {
   background: var(--control-hover-bg);

@@ -30,7 +30,7 @@ const open = ref(false)
     <template #trigger="{ toggle }">
       <button
         type="button"
-        class="gl-icon"
+        class="gl-icon press"
         :aria-expanded="open"
         :aria-label="`${label}: ${section.title}`"
         @click="toggle"
@@ -41,7 +41,7 @@ const open = ref(false)
     <div class="gl-pop" role="dialog" :aria-label="section.title">
       <p class="gl-pop-title">{{ section.title }}</p>
       <p class="gl-pop-body">{{ section.summary }}</p>
-      <RouterLink class="gl-pop-link" :to="guideHref(section.id)" @click="open = false">
+      <RouterLink class="gl-pop-link press" :to="guideHref(section.id)" @click="open = false">
         Read more in the guide <AppIcon name="chevron" :size="12" />
       </RouterLink>
     </div>
@@ -85,7 +85,8 @@ const open = ref(false)
   color: var(--soft);
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .gl-icon:hover,
 .gl-icon[aria-expanded='true'] {
@@ -134,7 +135,8 @@ const open = ref(false)
   text-decoration: none;
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .gl-pop-link:hover {
   background: var(--control-hover-bg);

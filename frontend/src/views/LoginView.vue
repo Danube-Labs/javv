@@ -117,7 +117,7 @@ async function submitChange() {
 
       <p v-if="auth.unreachable" class="error" role="alert">{{ SERVER_DOWN_COPY }}</p>
       <p v-else-if="error" class="error" role="alert">{{ error }}</p>
-      <button type="submit" :disabled="busy">
+      <button type="submit" class="press" :disabled="busy">
         {{ mode === 'login' ? 'Sign in' : 'Change password' }}
       </button>
       <p v-if="mode === 'login'" class="note">
@@ -216,7 +216,9 @@ button {
   font-size: var(--text-body);
   font-weight: 600;
   cursor: default;
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 button:hover:not(:disabled) {
   background: var(--slate);

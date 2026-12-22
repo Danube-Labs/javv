@@ -218,7 +218,7 @@ const plural = (n: number, one: string) => `${fmt(n)} ${one}${n === 1 ? '' : 's'
       </div>
       <button
         type="button"
-        class="stat-cell"
+        class="stat-cell press"
         :title="`Open Findings for this digest, ${scanner} only`"
         @click="openFindings"
       >
@@ -236,7 +236,7 @@ const plural = (n: number, one: string) => `${fmt(n)} ${one}${n === 1 ? '' : 's'
       </button>
       <button
         type="button"
-        class="stat-cell"
+        class="stat-cell press"
         :aria-expanded="historyOpen"
         aria-controls="build-history"
         @click="historyOpen = !historyOpen"

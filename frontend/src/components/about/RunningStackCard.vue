@@ -162,7 +162,7 @@ async function copyDiagnostics() {
           </div>
         </SettingsRow>
       </template>
-      <RouterLink to="/scanner-status" class="stack-link">
+      <RouterLink to="/scanner-status" class="stack-link press">
         Scanner status <AppIcon name="chevron" :size="12" />
       </RouterLink>
     </div>
@@ -231,7 +231,8 @@ async function copyDiagnostics() {
   text-decoration: none;
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .stack-link:hover {
   background: var(--control-hover-bg);

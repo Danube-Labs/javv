@@ -77,7 +77,7 @@ function revoke(row: ApprovalRow) {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="row in rows" :key="row.decision_id" @click="emit('open', row)">
+        <tr v-for="row in rows" :key="row.decision_id" class="press" @click="emit('open', row)">
           <td>
             <RowLink :to="findingsRoute(row)" @open="emit('open', row)"><span class="mono-cell strong nowrap cve-link">{{ row.cve_id }}</span></RowLink>
           </td>
@@ -135,7 +135,7 @@ function revoke(row: ApprovalRow) {
           <td class="fit">
             <span class="mono-cell sm nowrap" :title="row.created_at">{{ lastDataAt(row.created_at) }}</span>
           </td>
-          <td class="fit approval-actions" @click.stop>
+          <td class="fit approval-actions press-stop" @click.stop>
             <UiButton variant="mini" :disabled="busy" @click="emit('edit', row)">Edit</UiButton>
             <UiButton
               variant="mini"

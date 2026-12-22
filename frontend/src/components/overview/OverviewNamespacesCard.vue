@@ -85,6 +85,7 @@ function goFindings(query: Record<string, string>) {
           <tr
             v-for="n in namespaces"
             :key="n.key"
+            class="press"
             :title="`Open the findings in ${n.key}`"
             @click="goFindings({ namespace: n.key })"
           >

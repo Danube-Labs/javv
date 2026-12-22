@@ -149,11 +149,11 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
 
       <template v-else>
         <div class="fc-scanners" :class="{ one: scanners.length === 1 }">
-          <div v-for="sc in scanners" :key="sc" class="fc-sc" :class="`fc-sc-${sc}`" role="group" :aria-label="`${sc} on ${row.cluster_name}`">
+          <div v-for="sc in scanners" :key="sc" class="fc-sc press-card" :class="`fc-sc-${sc}`" role="group" :aria-label="`${sc} on ${row.cluster_name}`">
             <div class="fc-sc-head">
               <ScannerTag :name="sc" />
               <RowLink
-                class="fc-sc-main"
+                class="fc-sc-main press-card-link"
                 :to="findingsRoute(row, { scanner: sc })"
                 :title="`Open the ${sc} findings of ${row.cluster_name}`"
                 @open="goFindings(row, { scanner: sc })"
@@ -238,9 +238,9 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
 .fc-card:hover {
   border-color: var(--control-hover-line);
 }
-/* a press of the name sinks the card 1px, and a press of a count or a foot link sinks that link
-   1px (operator ruling 2026-12-11, issue 1347): the .press-card and .press skins of base.css
-   (issue 1409). The white fill stays. The skin moves translate, which an inline link does not
+/* a press of the name sinks the card 1px, a press of a scanner box sinks that box, and a press of
+   a count or a foot link sinks that link (operator ruling 2026-12-11, issue 1347): the .press-card
+   and .press skins of base.css (issue 1409). The white fill stays. The skin moves translate, which an inline link does not
    take, so the links are inline blocks; :where keeps the inline-flex of the tags */
 .fc-card :deep(:where(.row-link.press)) {
   display: inline-block;
@@ -335,7 +335,8 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
   border-radius: var(--r-sm);
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .fc-sc :deep(.mix) {
   align-self: stretch;

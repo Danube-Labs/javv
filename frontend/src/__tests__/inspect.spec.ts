@@ -216,7 +216,7 @@ describe('the Copy button of the Response pane (issue 1409, problem 5)', () => {
     const pane = w.find('pre.response').text()
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(answer, null, 2))
     expect(writeText.mock.calls[0]![0]).toBe(pane)
-    expect(copy()!.text()).toBe('Copied ✓')
+    expect(w.findAll('button').some((b) => b.text() === 'Copied ✓')).toBe(true)
     Reflect.deleteProperty(navigator, 'clipboard')
   })
 })

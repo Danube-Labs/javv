@@ -173,7 +173,7 @@ function onRowClick(item: NotificationItem) {
           :key="item.notification_id"
           role="button"
           tabindex="0"
-          class="bell-row"
+          class="bell-row press"
           :class="{ unread: !item.read }"
           @click="onRowClick(item)"
           @keydown.enter="onRowClick(item)"

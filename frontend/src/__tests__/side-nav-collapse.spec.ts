@@ -79,7 +79,7 @@ describe('the head of the sidebar', () => {
 
   it('the brand comes and goes with the in-flow fade t-fade', () => {
     const tpl = parseSfc(readFileSync(join(__dirname, '../components/chrome/SideNav.vue'), 'utf8')).descriptor.template!.content
-    expect(tpl).toMatch(/<Transition name="t-fade">\s*<RouterLink v-if="!collapsed"[^>]*class="side-brand"/)
+    expect(tpl).toMatch(/<Transition name="t-fade">\s*<RouterLink v-if="!collapsed"[^>]*class="side-brand press"/)
   })
 
   it('the collapsed sidebar draws no divider under the head, only between the groups after it', async () => {

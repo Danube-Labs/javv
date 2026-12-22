@@ -13,6 +13,7 @@ import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { parse as parseSfc } from 'vue/compiler-sfc'
 
+import { withoutCssComments } from './helpers/css'
 import { splitTopLevel } from './helpers/topLevel'
 
 const SRC = resolve(process.cwd(), 'src')
@@ -147,7 +148,8 @@ describe('style rules: one shared press (issue 1409)', () => {
   const MOVES = /(?:^|[;{\s])(?:transform|translate|scale|rotate|top|right|bottom|left|inset(?:-[a-z-]+)?|margin(?:-[a-z-]+)?)\s*:\s*(?!none\b)[^\s;}][^;}]*/
   const pressMoves = (css: string): string[] =>
     [...withoutCssComments(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter((m) => /:active\b/.test(m[1]!) && MOVES.test(m[2]!))
+      // the ::before or ::after of a pressed surface can move: the surface itself stays
+      .filter((m) => m[1]!.split(',').some((sel) => /:active\b/.test(sel) && !/::(before|after)\s*$/.test(sel)) && MOVES.test(m[2]!))
       .map((m) => m[1]!.trim())
   const styles = (rel: string): string => {
     const source = readFileSync(join(SRC, rel), 'utf8')
@@ -176,6 +178,8 @@ describe('style rules: one shared press (issue 1409)', () => {
     expect(pressMoves('.x:active {\n  background: var(--control-active-bg);\n  padding-top: 2px;\n  border-left: 0;\n}')).toEqual([])
     expect(pressMoves('.x:has(.y:active) {\n  transform: none;\n}')).toEqual([])
     expect(pressMoves('.x:hover {\n  transform: translateY(-1px);\n}')).toEqual([])
+    expect(pressMoves('.x:active::after {\n  top: -2px;\n}')).toEqual([])
+    expect(pressMoves('.x:active::after, .y:active {\n  top: 1px;\n}')).toHaveLength(1)
   })
 
   it('base.css holds the skin: the token, the sink, the card that its link covers and reduced motion', () => {
@@ -185,12 +189,14 @@ describe('style rules: one shared press (issue 1409)', () => {
     // :where() has no specificity: a plain .press comes after .bar-control and would drop its fades
     expect(base).toMatch(/:where\(\.press\),\s*:where\(\.press-card\) \{\s*transition: translate var\(--dur-quick\) var\(--ease-out\);\s*\}/)
     expect(base).not.toMatch(/(?:^|[\s,}])\.press(?:-card)?\s*(?:,[^{}]*)?\{\s*transition:(?!\s*none)/)
-    expect(base).toMatch(
-      /\.press:active:not\(:disabled\),\s*\.press-card:has\(\.press-card-link:active\) \{\s*translate: 0 var\(--press-shift\);\s*\}/,
-    )
+    // which surface sinks, with controls inside it, is in row-press.spec.ts
+    const sinks = [...base.matchAll(/([^{}]+)\{\s*translate: (0 var\(--press-shift\)|none);\s*\}/g)]
+    expect(sinks.map((m) => m[2])).toEqual(['0 var(--press-shift)', 'none'])
+    // the reduced-motion rule must win, so it has the same selectors as the rule that sinks
+    expect(sinks[1]![1]!.replace(/\s+/g, ' ').trim()).toBe(sinks[0]![1]!.replace(/\s+/g, ' ').trim())
     const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*\.press,[\s\S]*?\n\}/.exec(base)?.[0] ?? ''
     expect(reduced).toContain('transition: none;')
-    expect(reduced).toMatch(/\.press-card:has\(\.press-card-link:active\) \{\s*translate: none;/)
+    expect(reduced).toMatch(/\{\s*translate: none;\s*\}/)
   })
 
   it('UiButton puts the skin on each button, and its own transitions keep translate', () => {
@@ -659,8 +665,6 @@ function scanTemplate(node: TplNode, source: string, hits: EmDashHit[]) {
   }
   for (const child of node.children ?? []) scanTemplate(child, source, hits)
 }
-
-const withoutCssComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
 /** Every em dash in `source` outside a comment, by line. */
 function emDashes(source: string, kind: 'vue' | 'ts' | 'css'): EmDashHit[] {

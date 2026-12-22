@@ -76,7 +76,7 @@ function moveFocus(e: KeyboardEvent) {
       <button
         ref="pkBtn"
         type="button"
-        class="pk-btn"
+        class="pk-btn press"
         :title="primary?.package_name"
         :aria-expanded="open"
         aria-haspopup="dialog"
@@ -113,7 +113,7 @@ function moveFocus(e: KeyboardEvent) {
             </span>
             <RouterLink
               v-else
-              class="pk-row"
+              class="pk-row press"
               :to="{ query: { ...route.query, pkg: p.name, ver: p.version ?? undefined } }"
               @click="close()"
             >

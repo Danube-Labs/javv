@@ -173,8 +173,10 @@ in passing.
 - **One press (issue 1409, operator 2026-12-21)**: each button and each surface that a user presses
   sinks 1px through the `.press` skin of base.css (`--press-shift`). `UiButton` wears it, and the
   primary adds its 97% and ring. A card that its link covers takes `.press-card`. Never write a
-  press that moves an element in a component: `style-rules.spec.ts` fails it. The scanner switch
-  does not sink.
+  press that moves an element in a component: `style-rules.spec.ts` fails it. Rows that open
+  something, menu rows and sidebar items sink too (2026-12-22). A press of a control inside a row
+  sinks that control only. A new button or link with no press fails `press-surfaces.spec.ts`. The
+  options of a switch, drag handles and links inside a sentence do not sink.
 - Every screen needs its **loading, empty and error** states — `EmptyState` exists for this.
 - **Server-side everything**: a count or a page is an OpenSearch aggregation, never client math.
 - After any design pass on a view, **`wc -l` it**. Passes accrete markup; crossing ~500 lines means

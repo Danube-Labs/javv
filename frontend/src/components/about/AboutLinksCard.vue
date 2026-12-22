@@ -9,7 +9,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
   <SettingsCard title="Read on" subtitle="the operator docs, in the JAVV repository">
     <ul class="about-links">
       <li v-for="link in ABOUT_LINKS" :key="link.href">
-        <a class="about-link" :href="link.href" target="_blank" rel="noopener noreferrer">
+        <a class="about-link press" :href="link.href" target="_blank" rel="noopener noreferrer">
           <span class="about-link-text">
             <span class="about-link-title">{{ link.title }}</span>
             <span class="about-link-hint">{{ link.hint }}</span>
@@ -43,7 +43,8 @@ import AppIcon from '@/components/ui/AppIcon.vue'
   text-decoration: none;
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .about-link:hover {
   background: var(--control-hover-bg);

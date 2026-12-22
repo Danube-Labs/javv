@@ -13,7 +13,7 @@ withDefaults(defineProps<{ label: string; dark?: boolean; small?: boolean }>(), 
 <template>
   <button
     type="button"
-    class="ui-close"
+    class="ui-close press"
     :class="{ 'ui-close--dark': dark, 'ui-close--sm': small }"
     :aria-label="label"
     :title="label"
@@ -41,7 +41,8 @@ withDefaults(defineProps<{ label: string; dark?: boolean; small?: boolean }>(), 
   transition:
     background var(--dur-quick) var(--ease-out),
     border-color var(--dur-quick) var(--ease-out),
-    color var(--dur-quick) var(--ease-out);
+    color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .ui-close:hover {
   background: var(--control-hover-bg);

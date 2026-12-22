@@ -178,12 +178,12 @@ const windowLabel = computed(() => timeTravel.windowLabel.toLowerCase())
       <!-- count cells click through to the audit rows they were derived from (the podium
            provenance rule); median/SLA stay static — derived numbers, no row set IS them -->
       <div v-if="totals" class="stat-band stat-band--stat">
-        <button class="stat-cell" title="Open the resolve actions in the audit log" @click="goAudit('resolve')">
+        <button class="stat-cell press" title="Open the resolve actions in the audit log" @click="goAudit('resolve')">
           <span class="stat-label"><i class="stat-dot" style="background: var(--state-resolved-solid)" />resolved<AppIcon class="cell-go" name="chevron" :size="11" /></span>
           <span class="stat-num"><UiCountTo :value="totals.by_action['resolve'] ?? 0" /></span>
           <span class="stat-sub">{{ windowLabel }}</span>
         </button>
-        <button class="stat-cell" title="Open the acknowledge actions in the audit log" @click="goAudit('acknowledge')">
+        <button class="stat-cell press" title="Open the acknowledge actions in the audit log" @click="goAudit('acknowledge')">
           <span class="stat-label"><i class="stat-dot" style="background: var(--state-ack-solid)" />acknowledged<AppIcon class="cell-go" name="chevron" :size="11" /></span>
           <span class="stat-num"><UiCountTo :value="totals.by_action['acknowledge'] ?? 0" /></span>
           <span class="stat-sub">{{ windowLabel }}</span>
@@ -198,7 +198,7 @@ const windowLabel = computed(() => timeTravel.windowLabel.toLowerCase())
           <span class="stat-num"><template v-if="totals.sla_hit_pct == null">-</template><UiCountTo v-else :value="Math.round(totals.sla_hit_pct)" suffix="%" /></span>
           <span class="stat-sub">of the handled findings with an SLA</span>
         </div>
-        <button class="stat-cell" title="Open the resolve actions in the audit log, of all severities. This number counts the critical findings only." @click="goAudit('resolve')">
+        <button class="stat-cell press" title="Open the resolve actions in the audit log, of all severities. This number counts the critical findings only." @click="goAudit('resolve')">
           <span class="stat-label"><i class="stat-dot" style="background: var(--sev-critical-solid)" />critical cleared<AppIcon class="cell-go" name="chevron" :size="11" /></span>
           <span class="stat-num"><UiCountTo :value="totals.critical_cleared" /></span>
           <span class="stat-sub">{{ windowLabel }}</span>

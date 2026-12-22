@@ -96,10 +96,10 @@ const label = (mode: FilterMode) =>
 </script>
 
 <template>
-  <span ref="root" class="val-act" @click.stop>
+  <span ref="root" class="val-act press-stop" @click.stop>
     <span
       v-if="!excludeOnly"
-      class="val-act-btn val-act-is"
+      class="val-act-btn val-act-is press"
       :class="{ 'val-act-on': active === 'is' }"
       role="button"
       tabindex="0"
@@ -111,7 +111,7 @@ const label = (mode: FilterMode) =>
       @keydown.space.prevent="emit('pick', 'is')"
     />
     <span
-      class="val-act-btn val-act-not"
+      class="val-act-btn val-act-not press"
       :class="{ 'val-act-on': active === 'not' }"
       role="button"
       tabindex="0"

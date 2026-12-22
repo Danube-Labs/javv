@@ -197,7 +197,7 @@ function onKeydown(e: KeyboardEvent) {
 
     <UiDropdown v-model:open="open" @closed="onClosed">
       <template #trigger>
-        <button class="add-filter" @click="open ? close() : openPicker()">
+        <button class="add-filter press" @click="open ? close() : openPicker()">
           <AppIcon name="plus" :size="13" />Add filter
         </button>
       </template>
@@ -207,7 +207,7 @@ function onKeydown(e: KeyboardEvent) {
           <button
             v-for="f in fields"
             :key="f.key"
-            class="dd-item filter-field"
+            class="dd-item filter-field press"
             @click="openField(f.key)"
           >
             <span>{{ f.label }}</span>
@@ -219,7 +219,7 @@ function onKeydown(e: KeyboardEvent) {
         </template>
 
         <template v-else>
-          <button class="filter-back" @click="editKey = null">
+          <button class="filter-back press" @click="editKey = null">
             <AppIcon name="arrowback" :size="13" />{{ editField.label }}
           </button>
 
@@ -270,7 +270,7 @@ function onKeydown(e: KeyboardEvent) {
           </p>
           <button
             v-if="(selections[editField.key] ?? []).length > 0"
-            class="filter-clear-field"
+            class="filter-clear-field press"
             @click="emit('clearField', editField.key)"
           >
             Clear {{ inText(editField.label) }}
@@ -279,7 +279,7 @@ function onKeydown(e: KeyboardEvent) {
       </div>
     </UiDropdown>
 
-    <button v-if="active.length > 0" class="clear-all" @click="emit('clearAll')">Clear all</button>
+    <button v-if="active.length > 0" class="clear-all press" @click="emit('clearAll')">Clear all</button>
     <slot name="extra" />
   </div>
 </template>

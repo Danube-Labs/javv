@@ -283,6 +283,7 @@ html [class*=' p-'] {
 }
 .tbl-wrap {
   overflow-x: auto;
+  overflow-y: hidden; /* the last row sinks 1px on a press, and `auto` would show a scroll bar */
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -296,6 +297,11 @@ html [class*=' p-'] {
    that must not scroll. */
 .tbl-scroll-pin {
   overflow-x: auto;
+  overflow-y: hidden;
+}
+/* PrimeVue sets the overflow of its own scroller inline */
+.tbl-wrap .p-datatable-table-container {
+  overflow-y: hidden !important;
 }
 .tbl-scroll-pin .tbl th:first-child,
 .tbl-scroll-pin .tbl td:first-child {
@@ -438,7 +444,9 @@ html [class*=' p-'] {
   border-bottom: 0;
 }
 .tbl-hover.tbl-hover tbody tr {
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .tbl-hover.tbl-hover tbody tr:hover {
   background: var(--row-hover);
@@ -663,7 +671,8 @@ html [class*=' p-'] {
 .modal-close {
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .state-opt:hover:not(:disabled):not(.state-opt-on),
 .vex-chip:hover:not(:disabled):not(.vex-chip-on),
@@ -757,7 +766,9 @@ html [class*=' p-'] {
   border-left: 1px solid var(--line2);
 }
 button.stat-cell {
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 button.stat-cell:hover {
   background: var(--control-hover-bg);
@@ -946,6 +957,11 @@ button.stat-cell:hover .cell-go,
 .tbl tbody tr:first-child .cell-actionable .val-act-btn {
   color: var(--slate);
 }
+/* a hover and a press fill the button with a slate, so its mark turns light again */
+.tbl tbody tr:first-child .cell-actionable .val-act-btn:hover,
+.tbl tbody tr:first-child .cell-actionable .val-act-btn:active {
+  color: var(--table-head-fg);
+}
 /* The divider, drawn from the EXCLUDE button back into the gap (operator ruling 2026-07-28,
    re-run after the corners went square — the rule fringed on the rounded build and lost, then
    won on this one). It rides `.val-act-not::after`, which the mark rules leave unused on that
@@ -995,7 +1011,8 @@ button.stat-cell:hover .cell-go,
   transition:
     color var(--dur-quick) var(--ease-out),
     background-color var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 /* wash + border together — a border shift alone is invisible (DESIGN.md §2) */
 .val-act-btn:hover {
@@ -1507,6 +1524,16 @@ textarea.set-input {
   }
 }
 
+/* words for a screen reader only: out of sight, not out of the tree */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ---- the press (operator ruling 2026-12-21, issue 1409): each button and each surface that a
    user presses sinks --press-shift. UiButton puts .press on each button. The top bar controls, the
    bell and the count links of a cluster card take it too. A card that the ::after of its link
@@ -1516,22 +1543,49 @@ textarea.set-input {
    primary) stays its own. An element with a transition list of its own adds translate to it. The
    transition sits in :where(), so the list of another skin, such as .bar-control, wins over it.
    Under reduced motion nothing moves. style-rules.spec.ts fails a press that moves an element
-   outside this file and UiButton.vue. */
+   outside this file and UiButton.vue.
+   A surface can hold other controls, as a table row holds value buttons and a cluster card holds
+   scanner boxes. Only the inner one sinks then. The link of a row (.row-link) opens what the row
+   opens, so it sinks the row. .press-stop marks a part of a surface where a press does nothing. */
 :where(.press),
 :where(.press-card) {
   transition: translate var(--dur-quick) var(--ease-out);
 }
-.press:active:not(:disabled),
-.press-card:has(.press-card-link:active) {
+.press:active:not(:disabled):not(:has(:is(button, [role='button'], a:not(.row-link), .press-stop):active)),
+.press-card:has(.press-card-link:active):not(:has(.press-card .press-card-link:active)) {
   translate: 0 var(--press-shift);
+}
+/* the sink takes the first pixel of a surface away from the pointer. The button then comes up on
+   the surface above, and the browser sends no click. So a pressed surface also catches the pointer
+   just above itself. Nothing is drawn. A row does it with its cells, because a box in a row is a
+   cell, and a card does it with the ::after of its link. :where() lets a ::before of the surface
+   keep its own place. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(.press:active:not(:disabled):not(:has(:is(button, [role='button'], a:not(.row-link), .press-stop):active)):not(tr))::before,
+  :where(tr.press:active:not(:disabled):not(:has(:is(button, [role='button'], a:not(.row-link), .press-stop):active))) > :where(td)::before {
+    content: '';
+    position: absolute;
+    inset: -2px 0 100%; /* no wider than the surface: a wider box makes a table scroll sideways */
+  }
+  .press-card:has(.press-card-link:active) .press-card-link.press-card-link:active::after {
+    top: -2px;
+  }
+  /* the ::before of a value button is its mark: the box grows, and the mark keeps its place */
+  .val-act-btn:active::before {
+    inset: -2px -1px auto;
+    width: auto;
+    height: 10px;
+    padding: 8px 4px 0;
+    background-clip: content-box;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .press,
   .press-card {
     transition: none;
   }
-  .press:active:not(:disabled),
-  .press-card:has(.press-card-link:active) {
+  .press:active:not(:disabled):not(:has(:is(button, [role='button'], a:not(.row-link), .press-stop):active)),
+  .press-card:has(.press-card-link:active):not(:has(.press-card .press-card-link:active)) {
     translate: none;
   }
 }

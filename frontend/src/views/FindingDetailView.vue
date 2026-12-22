@@ -311,7 +311,7 @@ watch([primary, () => clusterStore.selectedId], () => void fetchActivity(), { im
 
 <template>
   <div class="screen">
-    <button class="back-link" @click="goBack"><AppIcon name="arrowback" :size="15" />Findings</button>
+    <button class="back-link press" @click="goBack"><AppIcon name="arrowback" :size="15" />Findings</button>
 
     <!-- loading: skeletons, not spinners -->
     <div v-if="loading" class="skel-stack" aria-busy="true" aria-label="Loading finding">

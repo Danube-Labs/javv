@@ -28,7 +28,7 @@ const emit = defineEmits<{ toggle: [value: string] }>()
     <button
       v-for="r in rows"
       :key="r.value"
-      class="facet-row"
+      class="facet-row press"
       :class="{ 'facet-on': r.on }"
       :title="removable ? `Remove ${r.label}` : r.label"
       :aria-label="removable ? `Remove ${r.label}` : undefined"

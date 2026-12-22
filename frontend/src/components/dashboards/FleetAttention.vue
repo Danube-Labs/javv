@@ -163,7 +163,7 @@ function go(e: MouseEvent, it: Item) {
         <h2 id="att-title">Needs attention</h2>
         <span class="att-count mono-cell">
           <span class="att-num" aria-hidden="true">{{ items.length }}</span>
-          <span class="att-sr">{{ items.length }} {{ plural(items.length, 'item', 'items') }}</span>
+          <span class="sr-only">{{ items.length }} {{ plural(items.length, 'item', 'items') }}</span>
         </span>
       </span>
     </header>
@@ -171,7 +171,7 @@ function go(e: MouseEvent, it: Item) {
     <TransitionGroup tag="ul" name="att-collapse" class="att-list" :role="items.length ? undefined : 'none'">
       <li v-for="it in items" :key="it.key">
         <div class="att-clip">
-          <a class="att-row" :href="href(it)" @click="go($event, it)">
+          <a class="att-row press" :href="href(it)" @click="go($event, it)">
             <span class="att-ico" :class="`tone-${it.tone}`" aria-hidden="true"><AppIcon :name="it.icon" :size="16" /></span>
             <FleetAttentionText :sentence="it.sentence" />
             <span class="att-go">{{ it.link }}<AppIcon name="chevron" :size="12" /></span>
@@ -246,15 +246,6 @@ function go(e: MouseEvent, it: Item) {
   line-height: 1;
   text-box: trim-both cap alphabetic;
 }
-/* the count as words for a screen reader: out of sight, not out of the tree */
-.att-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 .att-list {
   list-style: none;
   margin: 0;
@@ -296,7 +287,9 @@ function go(e: MouseEvent, it: Item) {
   font-size: var(--text-body);
   line-height: 1.5;
   text-decoration: none;
-  transition: background var(--dur-quick) var(--ease-out);
+  transition:
+    background var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .att-row:hover {
   background: var(--row-hover);

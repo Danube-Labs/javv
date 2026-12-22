@@ -117,7 +117,7 @@ active item    coral bar + coral icon (one accent; ruled 2026-10-02, issue 659)
 collapse       var(--side-control-bg) at rest, -hover-bg, -active-bg; icon var(--side-fg)
                (a resting fill so it reads as a button; ruled on specimens 2026-10-02)
 group label    var(--side-label)      brand word   var(--side-brand-fg)  credit var(--side-credit)
-hover wash     var(--side-hover-bg)   pressed      var(--side-active-bg) footer var(--side-foot-*)
+hover wash     var(--side-hover-bg)   pressed      var(--side-active-bg) + .press (1px) footer var(--side-foot-*)
 sweep dot      var(--health-ok-dot) + ring var(--sweep-ok-ring)          version var(--side-version)
 ```
 Icons in chrome: `<AppIcon name="…">` — the javv stroke set ported verbatim from the prototype.
@@ -148,7 +148,7 @@ cluster card     .card, edge transparent at rest, var(--control-hover-line) on h
                  press .press-card (1px), focus ring on the card only
 count link       hover var(--coral-text) + underline, press .press (1px)
 scanner box      1px dashed var(--scanner-box-line) (--soft at 45%), hover var(--scanner-<name>-bg) + -line,
-                 press var(--scanner-<name>-press)
+                 press var(--scanner-<name>-press) + .press-card (1px, the box only)
 large numbers    var(--text-card-kpi) 500, red var(--sev-critical-fg) only for a critical or KEV count above 0
 letter tags      SevLetter (components/chips): var(--sev-<level>-fg/-bg/-line), 16px
 needs attention  with an item: head var(--health-degraded-bg), line var(--attention-head-line),
@@ -400,7 +400,31 @@ The card then sinks when a user presses that link, and not when the user presses
 the card. The skin moves `translate`, so the `transform` of an element stays its own. An element
 with a transition list of its own adds `translate` to it.
 
-The scanner switch (`UiSegControl`) does not sink: the operator kept it as it is.
+**A press sinks one surface (operator ruling 2026-12-22, issue 1409).** Each table row that opens
+something takes `.press`. A row holds other controls, such as the value buttons and Edit. When a
+user presses one of these, the row does not sink. The link of the row (`RowLink`) opens what the
+row opens, so it sinks the row. `.press-stop` marks a part of a row where a press does nothing.
+A scanner box in a cluster card is a `.press-card` too: a press of the box sinks the box, not the
+card. `row-press.spec.ts` holds these rules.
+
+The rows of menus, the bell, the command palette, the filter lists and the other lists take
+`.press` too. So do the cells of the numbers strips, the podium, and the items of the sidebar and
+of the section list. Each small button that is not a `UiButton` does the same. The filter pill is a
+`.press-card`, because its label covers it. `press-surfaces.spec.ts` reads each template and fails
+a button or a link with no press. Its list names each button and link that does not sink, with the
+reason. These do not sink:
+- the options of a switch (`UiSegControl`, `UiToggleGroup`).
+- a handle that starts a drag, such as a row of the Columns menu. The column heads are the same,
+  but the test does not see them.
+- a link inside a sentence.
+- the card of a saved view or a dashboard: it lifts on hover, and a press puts it down 1px.
+
+A sink moves the first pixel of a surface away from the pointer, and the browser then sends no
+click. A pressed surface thus catches the pointer 1px above itself. The skin does this, and
+nothing is drawn. A press never makes a scroll bar appear. The area is no wider than its surface, and
+a scroller of a table hides its vertical overflow. `tests/e2e/press-layout.spec.ts` measures this.
+
+The operator kept the scanner switch (`UiSegControl`) as it is.
 `style-rules.spec.ts` fails a press that moves an element outside base.css and `UiButton.vue`.
 
 **Screen head controls (operator ruling 2026-10-29 on built specimens, issue 1039, option D):**
@@ -620,7 +644,7 @@ the raw markup/CSS they encapsulate is a review failure — extend the component
 | `UiField` | mono uppercase micro-label + parenthesized `hint`, 14px band / 6px label gap (`first` zeroes the top) | any labeled control |
 | `UiDropdown` | open state + outside-mousedown + document Escape + relative anchor; `trigger`/default slots (menu markup stays yours); `t-pop` motion, or `t-pour` with `motion="t-pour"` for a menu with the dark head of a window (issue 1240) | any popover menu |
 | `UiCloseButton` | the one "✕" (issue 1140, R2, operator ruling on built pictures): at rest no fill and no line; on hover the kit wash and line with coral text; the press fill and the focus ring. A required `label` is the name for a screen reader and the hover text. `dark` is the look on a slate head (the colors of the sidebar collapse button, issue 1049); `small` fits a chip or a filter pill. `close-buttons-guard.spec.ts` fails a "×" in any template and a "✕" outside this piece | every control that closes something (a window, the side panel, a popover, a toast, a banner, a notification) or clears one value (a chip, a filter). A text button that clears takes the `close` icon of `AppIcon` (Clear all in the bell) |
-| `UiCopyButton` | a `UiButton` that copies its `text` with `copyText` (`lib/clipboard.ts`) and then says "Copied ✓". A new `text` puts "Copy" back. A browser that blocks the clipboard gets the toast of `copyText`. `variant` goes to the button, and `label` is the name for a screen reader (issue 1409) | every button that copies a text. A copy whose text is not on the screen calls `copyText` with its own words for a blocked copy (Copy diagnostics) |
+| `UiCopyButton` | a `UiButton` that copies its `text` with `copyText` (`lib/clipboard.ts`) and then says "Copied ✓". A new `text` puts "Copy" back. A browser that blocks the clipboard gets the toast of `copyText`. `variant` goes to the button, and `label` is the name for a screen reader until the copy. After a copy, the name is the text of the button, and a hidden status line (`.sr-only`) says "Copied" (issue 1409) | every button that copies a text. A copy whose text is not on the screen calls `copyText` with its own words for a blocked copy (Copy diagnostics) |
 | `ModalShell` | backdrop + card + head/✕/actions, Escape + outside-click dismiss. The head is the slate band of the table heads (issue 1049). The card has no border line, only `--shadow-overlay` (issues 1127 and 1347). | every dialog |
 | `PopoverShell` | a card with an arrow next to the element it belongs to (`lib/placeBeside.ts`: right, else left, else over its top edge, else above the trigger), no backdrop, head/✕, Escape + outside-mousedown dismiss (a mousedown on its trigger leaves the decision to the trigger), focus in on open and back to the trigger on close, the genie motion `t-pour` from the tip of its arrow (issue 1240); no border line, the edge is `--pop-drop` and the card sits on whole pixels (issue 1240); `band` gives it the dark head of a window, and the arrow takes the head color when it points from the head (`arrowOnHead`, issue 1205); `under` sends it under the whole element when no side has room, centred on its trigger, else above the element | a few settings for one thing on the page that must stay in view while the user changes it (the panel settings of a dashboard; the Triage form of a finding, with `band`) |
 | `UiLoadingBar` | the 2px coral loading bar on the bottom edge of its positioned parent. It shows only after 250 ms of work and grows more slowly near the end. When the work ends, it fills and fades. It has `role="progressbar"`. The parent owns `busy` | the top bar's sign that the app works, fed by `system/pendingWork.ts` (open page changes and API requests). Also a panel that needs its own sign |

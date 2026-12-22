@@ -139,6 +139,7 @@ const nsLabel = (r: ImageRow) =>
       data-key="image_digest"
       :reorderable-columns="props.reorderable"
       :pt="{ table: { class: `tbl tbl-hover ${props.dense ? 'tbl-dense' : ''} ${props.reorderable ? 'tbl-reorder' : ''}` } }"
+      :row-class="() => 'press'"
       @sort="onSort"
       @column-reorder="onColReorder"
       @row-click="(e) => emit('rowClick', e.data as ImageRow)"
