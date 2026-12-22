@@ -1571,11 +1571,15 @@ loads, the head card shows `Dashboard` and no actions. It stretches when the nam
   cluster switcher of the top bar. A pick selects the cluster of the top bar, so the switch, the
   top bar and `?cluster=` show one cluster. The switch has no note under it.
 - **The cluster that a dashboard opens with (issue 1409, option S):** the owner sets it in the
-  details window ("Opens on cluster", a `UiSelect`). The first option is "The cluster of the top
-  bar", and JAVV then stores `null`. The list of dashboards selects the saved cluster when
-  a user opens the dashboard, and its link carries `?cluster=` for a new tab. A link with
-  `?cluster=` opens that cluster. A retired or deleted cluster is not in the list of clusters, so
-  the page opens on the cluster of the top bar.
+  details window, in the field "Data from cluster" (a `UiSelect`). The line under the box says
+  "When you open the dashboard, the panels show the data of this cluster." The first option is "The
+  cluster of the top bar", and JAVV then stores `null`.
+
+  Each open of the dashboard page selects the saved cluster (operator, 2026-12-22). That includes
+  a link with `?cluster=` of another cluster, a bookmark and Back. A pick in the cluster switch of
+  the head lasts until the page opens again. The top bar keeps the cluster after the user leaves
+  the page. A retired or deleted cluster is not in the list of clusters, so the page opens on the
+  cluster of the top bar.
 - **Panel filters (issue 999, decision 2 C):** eight panels can keep findings filters. They are
   Findings summary, Package type, Findings by namespace, Riskiest images (issue 1063), Top
   components, Top vulnerabilities (issue 1176), New findings (issue 1292) and Triage progress.

@@ -400,3 +400,59 @@ describe('the read page', () => {
     expect(again.w.text()).toContain('This dashboard has no panels')
   })
 })
+
+describe('the saved cluster (issue 1409)', () => {
+  const TWO = [
+    { cluster_id: 'c-1', cluster_name: 'alpha' },
+    { cluster_id: 'c-2', cluster_name: 'beta' },
+  ]
+  const savedOn = (cluster_id: string | null) =>
+    vi.mocked(getDashboardApiV1DashboardsDashboardIdGet).mockResolvedValue(answer(200, { ...DOC, cluster_id }))
+
+  it('each open selects the saved cluster, also from a link to another cluster', async () => {
+    const clusters = useClusterStore()
+    Object.assign(clusters, { clusters: TWO, selectedId: 'c-1', loaded: true })
+    savedOn('c-2')
+    const { w } = await mountView('?cluster=c-1')
+    expect(clusters.selectedId).toBe('c-2')
+    expect(probeProps(w)[0]!.props.query.cluster_id).toBe('c-2')
+  })
+
+  it('waits for the cluster list, which the shell reads after the page mounts', async () => {
+    const clusters = useClusterStore()
+    Object.assign(clusters, { clusters: [], selectedId: null, loaded: false })
+    savedOn('c-2')
+    await mountView()
+    expect(clusters.selectedId).toBeNull()
+    // the shell sets the cluster of the link first, then the page sets the saved one
+    Object.assign(clusters, { clusters: TWO, selectedId: 'c-1', loaded: true })
+    await flushPromises()
+    expect(clusters.selectedId).toBe('c-2')
+  })
+
+  it('a pick in the head lasts until the page opens again', async () => {
+    const clusters = useClusterStore()
+    Object.assign(clusters, { clusters: TWO, selectedId: 'c-1', loaded: true })
+    savedOn('c-2')
+    const { router } = await mountView()
+    clusters.select('c-1')
+    await flushPromises()
+    expect(clusters.selectedId).toBe('c-1')
+    await router.push(`/dashboards/${'b'.repeat(32)}`)
+    await flushPromises()
+    await router.push(`/dashboards/${ID}`)
+    await flushPromises()
+    expect(clusters.selectedId).toBe('c-2')
+  })
+
+  it('keeps the cluster of the top bar with no saved cluster, or one that is not listed', async () => {
+    const clusters = useClusterStore()
+    Object.assign(clusters, { clusters: TWO, selectedId: 'c-1', loaded: true })
+    savedOn(null)
+    await mountView()
+    expect(clusters.selectedId).toBe('c-1')
+    savedOn('c-gone')
+    await mountView()
+    expect(clusters.selectedId).toBe('c-1')
+  })
+})

@@ -123,11 +123,12 @@ function apply() {
       <UiField label="Opens on" hint="The scanner that the page shows first.">
         <UiSegControl v-model="form.scanner" :options="SCANNER_SWITCH_OPTS" label="Opens on" />
       </UiField>
-      <UiField label="Opens on cluster" hint="The cluster that the page selects when you open it from the list." for="dash-cluster">
+      <UiField label="Data from cluster" for="dash-cluster">
         <UiSelect id="dash-cluster" v-model="clusterChoice">
           <option value="">The cluster of the top bar</option>
           <option v-for="c in clusterOptions" :key="c.cluster_id" :value="c.cluster_id">{{ c.cluster_name }}</option>
         </UiSelect>
+        <p class="dd-help">When you open the dashboard, the panels show the data of this cluster.</p>
       </UiField>
       <p v-if="problem" id="dd-problem" class="dd-help">{{ problem }}</p>
       <p v-if="error" class="modal-error" role="alert">{{ error }}</p>

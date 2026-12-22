@@ -59,6 +59,12 @@ describe('ClusterGlyph', () => {
     expect(read('styles/tokens.css')).toContain('--text-glyph: 15px;')
   })
 
+  it('the small glyph of a menu row keeps a thin letter and a 7px corner (issue 1409)', () => {
+    const small = styles('components/chrome/ClusterGlyph.vue').match(/\.cluster-glyph--sm \{([^}]*)\}/)![1]!
+    expect(small).toContain('border-radius: 7px;')
+    expect(small).toContain('font-weight: 600;')
+  })
+
   it.each([['components/chrome/ClusterSwitcher.vue'], ['components/dashboards/FleetCards.vue']])(
     '%s uses the one glyph',
     (file) => {

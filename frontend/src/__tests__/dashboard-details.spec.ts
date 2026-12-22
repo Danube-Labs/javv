@@ -172,7 +172,7 @@ describe('the details rules', () => {
     })
   })
 
-  it('the opening cluster (issue 1409): a change sets or clears it, and only a listed one opens', () => {
+  it('the saved cluster (issue 1409): a change sets or clears it, and only a listed one opens', () => {
     expect(detailsChange(details(), details({ cluster_id: 'c-alpha-0001' }))).toEqual({ cluster_id: 'c-alpha-0001' })
     expect(detailsChange(details({ cluster_id: 'c-alpha-0001' }), details())).toEqual({ cluster_id: null })
     expect(detailsChange(details({ cluster_id: 'c-a' }), details({ cluster_id: 'c-a' }))).toEqual({})
@@ -250,6 +250,10 @@ describe('the details window', () => {
       ['gone role', 'true'],
     ])
     expect(w.find('label[for="dash-name"]').exists()).toBe(true)
+    expect(w.find('label[for="dash-cluster"]').text()).toBe('Data from cluster')
+    expect(w.find('select#dash-cluster').element.parentElement?.textContent).toContain(
+      'When you open the dashboard, the panels show the data of this cluster.',
+    )
     expect(w.find('input#dash-name').attributes('maxlength')).toBe('128')
     expect(w.find('input#dash-description').attributes('maxlength')).toBe('1024')
     expect(w.find('input#dash-name').classes()).toContain('set-input--prose')
