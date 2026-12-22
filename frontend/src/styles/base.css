@@ -1464,11 +1464,12 @@ textarea.set-input {
    covers is .press-card: it sinks when that link (.press-card-link) is pressed. A press of an
    element also matches :active on each parent, so a card with a plain :active sinks with each
    link inside it. The skin moves translate, so the transform of an element (the 97% of the
-   primary) stays its own. An element with a transition list of its own adds translate to it.
+   primary) stays its own. An element with a transition list of its own adds translate to it. The
+   transition sits in :where(), so the list of another skin, such as .bar-control, wins over it.
    Under reduced motion nothing moves. style-rules.spec.ts fails a press that moves an element
    outside this file and UiButton.vue. */
-.press,
-.press-card {
+:where(.press),
+:where(.press-card) {
   transition: translate var(--dur-quick) var(--ease-out);
 }
 .press:active:not(:disabled),

@@ -144,7 +144,7 @@ describe('style rules — nothing else animates layout', () => {
  */
 describe('style rules: one shared press (issue 1409)', () => {
   /** a property that moves an element, with a value other than none */
-  const MOVES = /(?:^|[;{\s])(?:transform|translate|scale|top|bottom|inset|margin-top)\s*:\s*(?!none\b)[^\s;}][^;}]*/
+  const MOVES = /(?:^|[;{\s])(?:transform|translate|scale|rotate|top|right|bottom|left|inset(?:-[a-z-]+)?|margin(?:-[a-z-]+)?)\s*:\s*(?!none\b)[^\s;}][^;}]*/
   const pressMoves = (css: string): string[] =>
     [...withoutCssComments(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((m) => /:active\b/.test(m[1]!) && MOVES.test(m[2]!))
@@ -170,7 +170,10 @@ describe('style rules: one shared press (issue 1409)', () => {
     expect(pressMoves('.x :deep(.row-link:active) {\n  top: 1px;\n}')).toEqual(['.x :deep(.row-link:active)'])
     expect(pressMoves('@media (prefers-reduced-motion: no-preference) {\n  .x:active {\n    translate: 0 1px;\n  }\n}')).toEqual(['.x:active'])
     expect(pressMoves('.x:has(.y:active) {\n  scale: 0.97;\n}')).toEqual(['.x:has(.y:active)'])
-    expect(pressMoves('.x:active {\n  background: var(--control-active-bg);\n  padding-top: 2px;\n}')).toEqual([])
+    for (const move of ['margin: 1px 0 -1px', 'left: 1px', 'inset-block-start: 1px', 'rotate: 1deg']) {
+      expect({ move, hits: pressMoves(`.x:active {\n  ${move};\n}`) }).toEqual({ move, hits: ['.x:active'] })
+    }
+    expect(pressMoves('.x:active {\n  background: var(--control-active-bg);\n  padding-top: 2px;\n  border-left: 0;\n}')).toEqual([])
     expect(pressMoves('.x:has(.y:active) {\n  transform: none;\n}')).toEqual([])
     expect(pressMoves('.x:hover {\n  transform: translateY(-1px);\n}')).toEqual([])
   })
@@ -179,7 +182,9 @@ describe('style rules: one shared press (issue 1409)', () => {
     const tokens = readFileSync(join(SRC, 'styles/tokens.css'), 'utf8')
     expect(tokens).toMatch(/--press-shift: 1px;/)
     const base = withoutCssComments(readFileSync(join(SRC, 'styles/base.css'), 'utf8'))
-    expect(base).toMatch(/\.press,\s*\.press-card \{\s*transition: translate var\(--dur-quick\) var\(--ease-out\);\s*\}/)
+    // :where() has no specificity: a plain .press comes after .bar-control and would drop its fades
+    expect(base).toMatch(/:where\(\.press\),\s*:where\(\.press-card\) \{\s*transition: translate var\(--dur-quick\) var\(--ease-out\);\s*\}/)
+    expect(base).not.toMatch(/(?:^|[\s,}])\.press(?:-card)?\s*(?:,[^{}]*)?\{\s*transition:(?!\s*none)/)
     expect(base).toMatch(
       /\.press:active:not\(:disabled\),\s*\.press-card:has\(\.press-card-link:active\) \{\s*translate: 0 var\(--press-shift\);\s*\}/,
     )
@@ -817,7 +822,8 @@ describe('base.css: reduced motion stops every transition', () => {
     }
     return out
   }
-  const selectors = (prelude: string) => prelude.split(',').map((s) => s.replace(/\s+/g, ' ').trim())
+  const selectors = (prelude: string) =>
+    prelude.split(',').map((s) => s.replace(/\s+/g, ' ').trim().replace(/^:where\((\.[\w-]+)\)$/, '$1'))
 
   it('each selector with a transition has transition: none under reduced motion', () => {
     const css = readFileSync(join(SRC, 'styles/base.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
