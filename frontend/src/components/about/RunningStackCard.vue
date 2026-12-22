@@ -19,6 +19,7 @@ import SettingsRow from '@/components/settings/SettingsRow.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
+import { copyText } from '@/lib/clipboard'
 import { logger } from '@/lib/logger'
 import { useToastStore } from '@/stores/toast'
 import { lastDataAt } from '@/system/freshness'
@@ -101,15 +102,9 @@ async function copyDiagnostics() {
     userAgent: navigator.userAgent,
     now: new Date(),
   })
-  try {
-    // absent outside a secure context (plain http on a non-localhost host)
-    if (!navigator.clipboard) throw new DOMException('no clipboard', 'NotSupportedError')
-    await navigator.clipboard.writeText(text)
+  // the diagnostics are not on the screen, so the words of a blocked copy do not say "select the text"
+  if (await copyText(text, 'The browser blocked the clipboard, so JAVV did not copy the diagnostics.')) {
     toast.success('JAVV copied the diagnostics. Paste them into your bug report.')
-  } catch (exc) {
-    const reason = exc instanceof DOMException ? exc.name : 'unknown'
-    logger.warn('diagnostics_copy_failed', { reason })
-    toast.error('The browser blocked the clipboard, so JAVV did not copy the diagnostics.')
   }
 }
 </script>
