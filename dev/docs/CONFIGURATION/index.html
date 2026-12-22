@@ -2680,6 +2680,7 @@ description.</p>
 <li><code>past-time read started</code> comes when the read starts its work. It gives <code>read</code>, <code>cluster_id</code> and <code>as_of</code>. Thus a read that does not end still shows in the log.</li>
 <li><code>past-time read</code> comes when the read ends. It gives <code>read</code>, <code>cluster_id</code>, <code>as_of</code>, <code>rows</code>, <code>pairs</code>, <code>total_ms</code> and the fields of the table below. <code>pairs</code> is the number of pairs of one scanner and one image that the read used. A read with a Digest filter reads that image only, so <code>rows</code>, <code>pairs</code> and <code>runs</code> are those of that image.</li>
 </ul>
+<p>The line <code>past-time copy not kept</code> comes when the backend does not keep the rows of a read for a later read. It gives <code>read</code>, <code>cluster_id</code>, <code>as_of</code>, <code>rows</code>, <code>max_rows</code> and <code>reason</code>. With the reason <code>too_many_rows</code>, the line is a warning: the read had more rows than <code>JAVV_PAST_TIME_KEEP_MAX_ROWS</code>. With the reason <code>changed_during_read</code>, the data of the cluster or the SLA policy changed during the read, and this is normal. With <code>JAVV_PAST_TIME_KEEP_COPIES</code> at <code>0</code>, this line does not come.</p>
 <p>Each field that ends in <code>_ms</code> is the time of one step, in milliseconds, except <code>total_ms</code>, <code>wait_ms</code> and <code>loop_block_max_ms</code>. A step that did not run has no field. The steps <code>rows</code>, <code>first_seen</code>, <code>replay</code>, <code>build</code>, <code>sla</code> and <code>filter</code> stop their CPU work at times, and the backend then answers other requests, also <code>/healthz</code> (<code>JAVV_PAST_TIME_YIELD_MS</code>). The time of a step is its wall time, with the time of those other requests. A read of present rows reads its rows and the first seen times at one time. Thus <code>rows_ms</code> and <code>first_seen_ms</code> overlap, and the sum of the steps can be more than <code>total_ms</code>.</p>
 <table>
 <thead>
@@ -2953,7 +2954,7 @@ description.</p>
 <tr>
 <td><code>JAVV_PAST_TIME_KEEP_MAX_ROWS</code></td>
 <td><code>300000</code></td>
-<td>The backend keeps no copy of a read with more rows than this number.</td>
+<td>The backend keeps no copy of a read with more rows than this number. It then writes the warning <code>past-time copy not kept</code>.</td>
 </tr>
 <tr>
 <td><code>JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE</code></td>

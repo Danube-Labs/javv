@@ -4448,6 +4448,12 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td>Starts with a weak connection to OpenSearch: <code>JAVV_OPENSEARCH_VERIFY_CERTS</code> (the certificate is not checked on <code>https</code>) or <code>JAVV_OPENSEARCH_URL</code> (a password over plain <code>http</code>). Each one also logs a warning at the start.</td>
 </tr>
 <tr>
+<td><code>javv_past_time_copies_not_kept_total</code></td>
+<td>counter</td>
+<td><code>reason</code></td>
+<td>Reads of present rows at a past time whose rows the backend did not keep for a later read. <code>reason</code> is <code>too_many_rows</code> when the read had more rows than <code>JAVV_PAST_TIME_KEEP_MAX_ROWS</code>. It is <code>changed_during_read</code> when the data of the cluster or the SLA policy changed during the read. Each one also logs <code>past-time copy not kept</code>.</td>
+</tr>
+<tr>
 <td><code>javv_stored_setting_unknown_fields_total</code></td>
 <td>counter</td>
 <td><code>setting</code></td>
