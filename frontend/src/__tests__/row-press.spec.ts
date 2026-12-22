@@ -17,7 +17,7 @@ const SRC = resolve(process.cwd(), 'src')
 const base = withoutCssComments(readFileSync(join(SRC, 'styles/base.css'), 'utf8'))
 
 /** the selectors of the rule that sinks a surface, with `.pressed` for `:active` */
-const sinkRule = /([^{}]+)\{\s*translate: 0 var\(--press-shift\);\s*\}/.exec(base)?.[1] ?? ''
+const sinkRule = /([^{}]+)\{\s*translate: 0 var\(--press-shift\);/.exec(base)?.[1] ?? ''
 const sinks = (el: Element) => el.matches(sinkRule.replaceAll(':active', '.pressed'))
 
 /** a press of an element is a press of each of its parents too, as `:active` is */
@@ -93,25 +93,34 @@ describe('a press inside a card that holds a box', () => {
 
 /** The sink takes the first pixel of a surface away from the pointer, and the click is then lost. */
 describe('a pressed surface keeps the click on its first pixel', () => {
-  const motion = /@media \(prefers-reduced-motion: no-preference\) \{\s*:where\(\.press[\s\S]*?\n\}/.exec(base)?.[0] ?? ''
-  const sink = sinkRule.split(/,\s*(?=\.press-card)/)[0]!.trim()
+  // the rules inside the rule that sinks, so they hold for a pressed surface only
+  const inside = /translate: 0 var\(--press-shift\);([\s\S]*?)\n {2}\}\n/.exec(base)?.[1] ?? ''
 
-  it('a surface and the cells of a row reach above themselves, for the selector that sinks', () => {
-    expect(motion).toContain(`:where(${sink}:not(tr))::before,`)
-    expect(motion).toContain(`:where(tr${sink}) > :where(td)::before {`)
-    expect(motion).toMatch(/content: '';\s*position: absolute;\s*inset: -2px 0 100%;/)
-  })
-
-  it('a value button and the current sidebar item, whose ::before is taken, do it in their own way', () => {
-    expect(motion).toMatch(/\.val-act-btn:active::before \{\s*inset: -2px -1px auto;[^}]*background-clip: content-box;/)
-    // the mark stays where it is at rest: 3px from the left and 6px from the top, 2px high
-    expect(motion).toMatch(/height: 10px;\s*padding: 8px 4px 0;/)
-    const side = withoutCssComments(readFileSync(join(SRC, 'components/chrome/SideNav.vue'), 'utf8'))
-    expect(side).toMatch(/\.side-item\.router-link-active:active::after \{\s*content: '';\s*position: absolute;\s*inset: -2px 0 100%;/)
+  it('a surface and the cells of a row reach above themselves', () => {
+    expect(inside).toMatch(
+      /:where\(&\.press:not\(tr\)\)::before,\s*:where\(tr&\) > :where\(td\)::before \{\s*content: '';\s*position: absolute;\s*inset: -2px 0 100%;\s*\}/,
+    )
   })
 
   it('a card does it with the ::after of its link', () => {
-    expect(motion).toMatch(/\.press-card-link\.press-card-link:active::after \{\s*top: -2px;/)
+    expect(inside).toMatch(/\.press-card-link:active::after \{\s*top: -2px;\s*\}/)
+  })
+
+  it('a value button, whose ::before is its mark, grows the box around the mark', () => {
+    // the mark stays where it is at rest: 3px from the left and 6px from the top, 2px high
+    expect(base).toMatch(
+      /\.val-act-btn:active::before \{\s*inset: -2px 0 auto;\s*width: auto;\s*height: 10px;\s*padding: 8px 3px 0;\s*background-clip: content-box;\s*\}/,
+    )
+  })
+
+  it('no other pressed surface draws with its ::before', () => {
+    const own = files.flatMap(({ rel, src }) => {
+      const css = withoutCssComments(src.slice(src.indexOf('<style')))
+      const drawn = [...css.matchAll(/\.([\w-]+)(?::[\w-]+(?:\([^)]*\))?)*::before/g)].map((m) => m[1]!)
+      const pressed = new Set(templateElements(rel).filter((e) => e.classes.includes('press')).flatMap((e) => [...e.classes, 'router-link-active']))
+      return drawn.filter((c) => pressed.has(c)).map((c) => `${rel} .${c}`)
+    })
+    expect(own).toEqual([])
   })
 })
 
