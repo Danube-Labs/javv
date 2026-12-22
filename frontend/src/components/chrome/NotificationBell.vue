@@ -146,7 +146,7 @@ function onRowClick(item: NotificationItem) {
   <div class="bell-wrap">
     <button
       type="button"
-      class="bell-btn"
+      class="bell-btn press"
       :aria-label="`Notifications${bell.badge.value ? ` (${bell.badge.value} unread)` : ''}`"
       @click="open = !open"
     >
@@ -230,15 +230,15 @@ function onRowClick(item: NotificationItem) {
     border-color var(--dur-quick) var(--ease-out),
     color var(--dur-quick) var(--ease-out),
     box-shadow var(--dur-quick) var(--ease-out),
-    transform var(--dur-quick) var(--ease-out);
+    translate var(--dur-quick) var(--ease-out);
 }
 .bell-btn:hover {
   background: var(--side-control-hover-bg);
   border-color: var(--bar-icon-hover-line);
   color: var(--side-fg-hover);
 }
+/* the drop goes away on a press, as on a bar control. The sink is the .press skin */
 .bell-btn:active {
-  transform: translateY(1px);
   box-shadow: var(--bar-control-press-edge);
 }
 /* a press with no hover (the keyboard) still shows a fill */
@@ -254,7 +254,6 @@ function onRowClick(item: NotificationItem) {
     transition: none;
   }
   .bell-btn:active {
-    transform: none;
     background: var(--slate2);
   }
 }

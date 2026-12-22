@@ -1,15 +1,15 @@
 <script setup lang="ts">
 /**
- * The ingest lens — a discover-style strip in the screen head: committed scan runs
- * per day over the global time range, per scanner (never merged), plus WHEN data last
- * arrived. It exists to answer "why does the table still show findings when the scanners
+ * The ingest lens — a discover-style strip in the screen head: the images scanned
+ * per day over the global time range, per scanner (never merged), with the runs in the hover
+ * (issue 1409), plus WHEN data last arrived. It exists to answer "why does the table still show findings when the scanners
  * are idle?" — the table shows state at the END of the range (D28); this strip shows the
  * ingest moments inside it. Clicking a day rewinds the whole app to the end of that day
  * (the state after its ingests committed); a still-running day is "now". Drop it in the
  * `.screen-head` of any cluster-scoped screen.
  *
- * Every number is a server aggregation: `GET /trends/scans` (cardinality-deduped committed
- * runs) + `GET /scanners/freshness`. The freshness line is NOW-truth, so it hides at a
+ * Every number is a server aggregation: `GET /trends/scans` (the cardinality of the image
+ * digests and of the runs of each bucket) + `GET /scanners/freshness`. The freshness line is NOW-truth, so it hides at a
  * past T — there the range copy alone carries the message.
  *
  * `filters` is the filter query of the screen (issue 1293). The strip sends the filters that a
@@ -25,10 +25,11 @@ import {
 import {
   buildIngestLensOption,
   ingestInterval,
+  imagesAsLensSeries,
   ingestLensDates,
   onAxis,
+  type ScansTrend,
 } from '@/charts/buildIngestLensOption'
-import type { ScanActivityData } from '@/charts/buildScanActivityOption'
 import { buildTrendQuery, isSubDayWindow } from '@/charts/buildTrendQuery'
 import GuideLink from '@/components/about/GuideLink.vue'
 import EChart from '@/components/charts/EChart.vue'
@@ -54,7 +55,7 @@ const timeTravel = useTimeTravelStore()
 /** the subject starts a sentence in the strip text */
 const subjectCap = computed(() => props.subject.charAt(0).toUpperCase() + props.subject.slice(1))
 
-const series = ref<ScanActivityData>({})
+const series = ref<ScansTrend>({})
 const freshness = ref<FreshnessRow[]>([])
 const freshnessFailed = ref(false)
 const failed = ref(false)
@@ -99,7 +100,7 @@ watch(
     failed.value = !scans.response?.ok || !scans.data
     refused.value = failed.value && scans.response?.status === 422
     if (failed.value) logger.warn('ingest_lens_failed', { status: scans.response?.status })
-    series.value = failed.value ? {} : ((scans.data as { series: ScanActivityData }).series ?? {})
+    series.value = failed.value ? {} : ((scans.data as { series: ScansTrend }).series ?? {})
     // a refused freshness read drops the old time: it belonged to an earlier read (issue 833, F5)
     freshnessFailed.value = fresh !== null && (!fresh.response?.ok || !fresh.data)
     freshness.value =
@@ -127,7 +128,7 @@ const interval = computed(() => ingestInterval(timeTravel.windowDays, timeTravel
 const axis = useStripAxis(() => [timeTravel.windowDays, timeTravel.t, interval.value])
 // each count at its date of the range's axis: the strips of a band line up (issue 1292)
 const shown = computed(() =>
-  onAxis(series.value, axis.value),
+  onAxis(imagesAsLensSeries(series.value), axis.value),
 )
 const option = computed(() => buildIngestLensOption(shown.value, interval.value, 'images scanned'))
 // daily bars only mislead when the range is sub-day AND the buckets stayed daily (past T)
@@ -147,7 +148,7 @@ function onPointClick(params: { dataIndex: number }) {
     <div class="il-head">
       <h2 class="il-title">Scan ingest</h2>
       <span class="il-sub"
-        >Scans for each {{ interval }} · {{ timeTravel.windowLabel.toLowerCase()
+        >Images scanned each {{ interval }} · {{ timeTravel.windowLabel.toLowerCase()
         }}<template v-if="subDay">. The chart has one bar for each day. It shows all of the last day</template>.
         {{ subjectCap }} shows the state at the <b>end</b> of this range.<template v-if="otherFilters">
           Only the namespace, image, tag, digest and scanner filters apply.</template></span

@@ -3,8 +3,11 @@
 - **Scans** (`javv-scan-events-<cluster_id>-*`): committed scans per day per scanner. THE
   dedup rule (task B, #139): a retry straddling a rollover leaves byte-identical sibling docs
   (same `commit_key`) in two backing indices — accepted in storage, deduped at read via
-  `cardinality(commit_key)`. NEVER raw doc counts or sums over scan-event docs. It takes the
-  filters of the grid that a scan record also holds (`ScanFilters`, issue 1293).
+  `cardinality(commit_key)`. NEVER raw doc counts or sums over scan-event docs. Each bucket also
+  gives `images`, the different image digests (`cardinality(image_digest)`), and `runs`, the
+  different scan runs (`cardinality(scan_run_id)`): two runs of one image on one day are 2 scans
+  and 1 image (issue 1409). It takes the filters of the grid that a scan record also holds
+  (`ScanFilters`, issue 1293).
 - **Findings** (`findings`): the FR-5 "new in Nd" series plus its burn-down twin — new
   (`first_seen_at`) vs resolved (`resolved_at`) per day per scanner. No `present` filter: a
   finding that appeared and was tombstoned inside the window still counts as new that day.
@@ -194,8 +197,14 @@ def build_scans_trend_body(
     # bars over a 1-day window collapse any cadence into one bar (operator, audit 343)
     w = trend_window(days, window_seconds, anchor or datetime.now(UTC))
     timeline = _timeline("ingested_at", w.gte, w.upper, interval)
-    # THE dedup rule (task B, #139): committed scans = cardinality(commit_key), never doc counts
-    timeline["aggs"] = {"scans": {"cardinality": {"field": "commit_key"}}}
+    # THE dedup rule (task B, #139): committed scans = cardinality(commit_key), never doc counts.
+    # The chart draws the images; a second run of the same images on one day adds runs and scans
+    # only (issue 1409)
+    timeline["aggs"] = {
+        "scans": {"cardinality": {"field": "commit_key"}},
+        "images": {"cardinality": {"field": "image_digest"}},
+        "runs": {"cardinality": {"field": "scan_run_id"}},
+    }
     # the ≤ T cut: an anchored window must not see later appends
     window: dict[str, Any] = {"gte": w.gte, "lte": w.lte}
     fl, mn = _scan_filter_clauses(filters or ScanFilters())

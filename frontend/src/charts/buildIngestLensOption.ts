@@ -37,6 +37,27 @@ export function bucketEndT(
   return end >= nowMs ? null : new Date(end).toISOString()
 }
 
+/** A point of `GET /trends/scans` (issue 1409): the committed scans, the different images and
+ *  the different runs of one bucket. */
+export interface ScansTrendPoint {
+  date: string
+  scans: number
+  images: number
+  runs: number
+}
+export type ScansTrend = Partial<Record<'trivy' | 'grype', ScansTrendPoint[]>>
+
+/** Scan ingest draws the images of each bucket, and its hover gives the runs (issue 1409): two runs
+ *  of the same 27 images on one day are one bar of 27, not 54. */
+export function imagesAsLensSeries(series: ScansTrend): ScanActivityData {
+  const out: ScanActivityData = {}
+  for (const scanner of ['trivy', 'grype'] as const) {
+    const rows = series[scanner]
+    if (rows) out[scanner] = rows.map((p) => ({ date: p.date, scans: p.images, runs: p.runs }))
+  }
+  return out
+}
+
 /** Each scanner's points at their dates of `axis`, zero where a bucket has none, so the bars of
  * Scan ingest and Failed ingests line up with the other strips of the band (issue 1292). */
 export function onAxis(series: ScanActivityData, axis: readonly string[]): ScanActivityData {
@@ -44,8 +65,11 @@ export function onAxis(series: ScanActivityData, axis: readonly string[]): ScanA
   for (const scanner of ['trivy', 'grype'] as const) {
     const rows = series[scanner]
     if (!rows?.length) continue
-    const byTime = new Map(rows.map((p) => [Date.parse(p.date), p.scans]))
-    out[scanner] = axis.map((date) => ({ date, scans: byTime.get(Date.parse(date)) ?? 0 }))
+    const byTime = new Map(rows.map((p) => [Date.parse(p.date), p]))
+    out[scanner] = axis.map((date) => {
+      const p = byTime.get(Date.parse(date))
+      return p?.runs === undefined ? { date, scans: p?.scans ?? 0 } : { date, scans: p.scans, runs: p.runs }
+    })
   }
   return out
 }

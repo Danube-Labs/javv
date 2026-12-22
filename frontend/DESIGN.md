@@ -128,12 +128,12 @@ Never an icon font / emoji / other icon library in app chrome.
 bar            var(--slate), 57px with its line var(--side-foot-line)
 wide control   .bar-control (base.css): fill var(--slate3), rim var(--bar-control-line),
                edge var(--bar-control-edge); hover var(--bar-control-hover-bg) +
-               var(--bar-control-hover-line); press translateY(1px) + var(--bar-control-press-edge)
+               var(--bar-control-hover-line); press .press (1px) + var(--bar-control-press-edge)
 control text   var(--side-fg-hover)   cluster name var(--side-brand-fg)
 dim text       cluster ID, chevron, key hint: var(--side-fg), hover var(--side-fg-hover) (AA)
 past time      rim var(--amber), text var(--hist-bg), icon var(--amber)
 bell           no fill at rest; hover var(--side-control-hover-bg) + var(--bar-icon-hover-line);
-               press translateY(1px) + var(--bar-control-press-edge)
+               press .press (1px) + var(--bar-control-press-edge)
 avatar         var(--slate3), press var(--slate2), hover ring var(--slate) + var(--side-label)
 cluster glyph  ClusterGlyph: 28px, var(--r-sm), var(--text-glyph) bold, own layer,
                fill the tone of the cluster, rim var(--bar-glyph-rim) on the bar
@@ -145,8 +145,8 @@ state dot      6px before the cluster name (system/clusterDot.ts): ok var(--heal
 ```
 cluster card     .card, edge transparent at rest, var(--control-hover-line) on hover, white fill always,
                  head band var(--cl-band) (10% of the tone), line var(--cl-band-line) (25%) (issue 1409, A3),
-                 press translateY(1px), focus ring on the card only
-count link       hover var(--coral-text) + underline, press top: 1px
+                 press .press-card (1px), focus ring on the card only
+count link       hover var(--coral-text) + underline, press .press (1px)
 scanner box      1px dashed var(--scanner-box-line) (--soft at 45%), hover var(--scanner-<name>-bg) + -line,
                  press var(--scanner-<name>-press)
 large numbers    var(--text-card-kpi) 500, red var(--sev-critical-fg) only for a critical or KEV count above 0
@@ -388,6 +388,21 @@ issue 817):** on press the primary button sinks 1px and shrinks to 97%. A slate 
 pseudo-element whose opacity animates (transform and opacity only). Under reduced motion nothing
 moves; the darker fill and the ring still show the press. Owned by `UiButton`.
 
+**One shared press (operator ruling 2026-12-21, issue 1409, on a demo page of the options):** each
+button and each surface that a user presses sinks 1px (`--press-shift`). The `.press` skin of
+base.css holds the sink, its time `--dur-quick` and the curve `--ease-out`. Under reduced motion
+nothing moves. `UiButton` puts `.press` on each button, so each kind sinks: control, mini, quiet,
+ghost, head and wide. The primary adds its 97% and its ring (issue 817).
+
+The top bar controls, the bell and the count links of a cluster card take `.press` too. A card
+that the `::after` of its link covers takes `.press-card`, and its link takes `.press-card-link`.
+The card then sinks when a user presses that link, and not when the user presses a link inside
+the card. The skin moves `translate`, so the `transform` of an element stays its own. An element
+with a transition list of its own adds `translate` to it.
+
+The scanner switch (`UiSegControl`) does not sink: the operator kept it as it is.
+`style-rules.spec.ts` fails a press that moves an element outside base.css and `UiButton.vue`.
+
 **Screen head controls (operator ruling 2026-10-29 on built specimens, issue 1039, option D):**
 every control in a screen head is one height, 30px: the buttons and the scanner switch. A primary
 or ghost button in a head takes the padding of the `control` variant. The head sits on the page
@@ -600,6 +615,7 @@ the raw markup/CSS they encapsulate is a review failure — extend the component
 | `UiField` | mono uppercase micro-label + parenthesized `hint`, 14px band / 6px label gap (`first` zeroes the top) | any labeled control |
 | `UiDropdown` | open state + outside-mousedown + document Escape + relative anchor; `trigger`/default slots (menu markup stays yours); `t-pop` motion, or `t-pour` with `motion="t-pour"` for a menu with the dark head of a window (issue 1240) | any popover menu |
 | `UiCloseButton` | the one "✕" (issue 1140, R2, operator ruling on built pictures): at rest no fill and no line; on hover the kit wash and line with coral text; the press fill and the focus ring. A required `label` is the name for a screen reader and the hover text. `dark` is the look on a slate head (the colors of the sidebar collapse button, issue 1049); `small` fits a chip or a filter pill. `close-buttons-guard.spec.ts` fails a "×" in any template and a "✕" outside this piece | every control that closes something (a window, the side panel, a popover, a toast, a banner, a notification) or clears one value (a chip, a filter). A text button that clears takes the `close` icon of `AppIcon` (Clear all in the bell) |
+| `UiCopyButton` | a `UiButton` that copies its `text` with `copyText` (`lib/clipboard.ts`) and then says "Copied ✓". A new `text` puts "Copy" back. A browser that blocks the clipboard gets the toast of `copyText`. `variant` goes to the button, and `label` is the name for a screen reader (issue 1409) | every button that copies a text. A copy whose text is not on the screen calls `copyText` with its own words for a blocked copy (Copy diagnostics) |
 | `ModalShell` | backdrop + card + head/✕/actions, Escape + outside-click dismiss. The head is the slate band of the table heads (issue 1049). The card has no border line, only `--shadow-overlay` (issues 1127 and 1347). | every dialog |
 | `PopoverShell` | a card with an arrow next to the element it belongs to (`lib/placeBeside.ts`: right, else left, else over its top edge, else above the trigger), no backdrop, head/✕, Escape + outside-mousedown dismiss (a mousedown on its trigger leaves the decision to the trigger), focus in on open and back to the trigger on close, the genie motion `t-pour` from the tip of its arrow (issue 1240); no border line, the edge is `--pop-drop` and the card sits on whole pixels (issue 1240); `band` gives it the dark head of a window, and the arrow takes the head color when it points from the head (`arrowOnHead`, issue 1205); `under` sends it under the whole element when no side has room, centred on its trigger, else above the element | a few settings for one thing on the page that must stay in view while the user changes it (the panel settings of a dashboard; the Triage form of a finding, with `band`) |
 | `UiLoadingBar` | the 2px coral loading bar on the bottom edge of its positioned parent. It shows only after 250 ms of work and grows more slowly near the end. When the work ends, it fills and fades. It has `role="progressbar"`. The parent owns `busy` | the top bar's sign that the app works, fed by `system/pendingWork.ts` (open page changes and API requests). Also a panel that needs its own sign |

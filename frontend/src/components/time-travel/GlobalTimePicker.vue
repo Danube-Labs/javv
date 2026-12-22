@@ -139,7 +139,7 @@ function backToNow() {
   <UiDropdown v-model:open="open">
     <template #trigger="{ toggle }">
       <button
-        class="time-range bar-control"
+        class="time-range bar-control press"
         :class="{ 'time-range-hist': !timeTravel.isNow }"
         aria-label="Time range"
         :title="buttonTitle"

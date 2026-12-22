@@ -408,6 +408,9 @@
   /* the count of a number on a numbers strip (UiCountTo), with a soft start; it runs in script,
      not in a transition (operator 2026-12-10, issue 1347) */
   --dur-count: 700ms;
+  /* the press (operator 2026-12-21, issue 1409): each button and each surface that a user presses
+     sinks this far, through the .press skin of base.css */
+  --press-shift: 1px;
 
   /* -- layout ------------------------------------------------------------ */
   --sidebar-w: 226px;

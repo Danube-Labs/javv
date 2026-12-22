@@ -75,6 +75,9 @@ const props = withDefaults(
     rowTo?: (row: FindingRow) => RouteLocationRaw
     /** a past time: the scan history has no EPSS, so its header does not sort (issue 1294) */
     historical?: boolean
+    /** the +/- of a value cell: only a host whose filters take `pickValue` turns them on. The
+     *  image page has no filters, so its buttons would do nothing (issue 1409). */
+    valueActions?: boolean
   }>(),
   {
     hidden: () => new Set<string>(),
@@ -82,6 +85,7 @@ const props = withDefaults(
     reorderable: false,
     dense: true,
     filtered: false,
+    valueActions: false,
   },
 )
 
@@ -284,7 +288,7 @@ const cellActive = (key: string, value: string): FilterMode | null =>
             </RowLink>
             <span v-else class="mono-cell strong nowrap cve-link">{{ data.cve_id }}</span>
             <ValueActions
-              v-if="cellValue('cve', data)"
+              v-if="props.valueActions && cellValue('cve', data)"
               class="val-act-reveal"
               field="Vulnerability"
               :value="cellValue('cve', data)!"
@@ -299,7 +303,7 @@ const cellActive = (key: string, value: string): FilterMode | null =>
           <span class="cell-actionable">
             <SevChip :level="data.severity_canonical" />
             <ValueActions
-              v-if="cellValue('severity', data)"
+              v-if="props.valueActions && cellValue('severity', data)"
               class="val-act-reveal"
               field="Severity"
               :value="cellValue('severity', data)!"
@@ -363,7 +367,7 @@ const cellActive = (key: string, value: string): FilterMode | null =>
           <!-- `image` names itself "Image (all tags)": the filter is repo-only, so "+ nginx" also
                matches nginx:1.21.6, and the cell reads `repo:tag` while the Tag column is hidden -->
           <ValueActions
-            v-if="CELL_FILTER_FIELD[key] && cellValue(key, data)"
+            v-if="props.valueActions && CELL_FILTER_FIELD[key] && cellValue(key, data)"
             class="val-act-reveal"
             :field="key === 'image' ? 'Image (all tags)' : COL_HEADER[key]"
             :value="cellValue(key, data)!"

@@ -49,7 +49,8 @@ the change touches. Three tips have rulings:
 - All clusters shows one card for each cluster (`FleetCards.vue`), with a dashed box for each
   scanner. Never merge the two scanners in a card. A card has three link layers: the name covers the
   card, a box covers itself, and the count links sit above the box (`fleet-cards.spec.ts`).
-- A card does not lift. A press sinks the card 1px, and a count link or a foot link 1px (2026-12-11).
+- A card does not lift. A press sinks the card 1px, and a count link or a foot link 1px (2026-12-11),
+  through the `.press-card` and `.press` skins.
 - Needs attention (`FleetAttention.vue`) reads the rows of the cards (host-fed, §10). It is amber
   only with an item. The order is KEV, critical, stale, then a failed read (2026-12-11). A row can
   come or go on a change of the scanner switch, or with new data. It then opens or closes its height
@@ -111,7 +112,7 @@ no ad-hoc sizes — use the scale tokens (`--text-page-title`, `--text-card-titl
 Both are served by the app (`src/styles/fonts.css`, Fontsource); a font host link fails `index-html.spec.ts`.
 
 **Reuse before building — the kit already solves most of it**
-`components/ui/` (UiButton · UiField · UiTextBox · UiTextArea · UiSelect · UiSearchBox · UiDropdown · UiSegControl · UiToggleGroup · UiDateTime · ModalShell ·
+`components/ui/` (UiButton · UiField · UiTextBox · UiTextArea · UiSelect · UiSearchBox · UiDropdown · UiSegControl · UiToggleGroup · UiDateTime · UiCopyButton · ModalShell ·
 SlideoverShell · PopoverShell · UiCloseButton · ToastStack · EmptyState · UiSkeleton · UiLoadingBar · AppIcon · SectionNav · RowLink · UiCountTo), plus `components/chips/`, the M9a filter module,
 the shared table skin + GridPager, and the stat-band skin (`.stat-band`/`.stat-cell` in base.css,
 composed by `components/overview/OverviewStatBands.vue` — it is a skin, not a kit component).
@@ -167,6 +168,11 @@ in passing.
 **Non-negotiable behaviours**
 - **Visual feedback is a MUST**: every interactive element ships hover (**wash + border**, never
   border-only), pressed, and focus states. Rows get the hover wash too.
+- **One press (issue 1409, operator 2026-12-21)**: each button and each surface that a user presses
+  sinks 1px through the `.press` skin of base.css (`--press-shift`). `UiButton` wears it, and the
+  primary adds its 97% and ring. A card that its link covers takes `.press-card`. Never write a
+  press that moves an element in a component: `style-rules.spec.ts` fails it. The scanner switch
+  does not sink.
 - Every screen needs its **loading, empty and error** states — `EmptyState` exists for this.
 - **Server-side everything**: a count or a page is an OpenSearch aggregation, never client math.
 - After any design pass on a view, **`wc -l` it**. Passes accrete markup; crossing ~500 lines means

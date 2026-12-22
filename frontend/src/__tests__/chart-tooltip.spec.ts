@@ -35,6 +35,15 @@ afterEach(() => {
 })
 
 describe('tooltipContent makes the rows of a chart tooltip as DOM nodes', () => {
+  it('a data item with a tip adds the tip after the value, and other items keep the bare value (issue 1409)', () => {
+    const tip = tooltipContent([
+      { axisValueLabel: '21 Dec', seriesName: 'trivy', value: 27, data: { value: 27, tip: '2 runs' } },
+      { axisValueLabel: '21 Dec', seriesName: 'grype', value: 27, data: 27 },
+      { axisValueLabel: '21 Dec', seriesName: 'other', value: 3, data: { value: 3, tip: 5 } },
+    ]) as HTMLElement
+    expect([...tip.querySelectorAll('.chart-tip-val')].map((v) => v.textContent)).toEqual(['27 · 2 runs', '27', '3'])
+  })
+
   it('an axis tooltip shows the axis label, then a row for each series with a dot, a name and a value', () => {
     const root = tipOf(axisParams)
     expect(root.classList.contains('chart-tip')).toBe(true)

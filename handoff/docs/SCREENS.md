@@ -370,6 +370,12 @@ is at the right. A click on a bar rewinds the app, as on Scan ingest. A range wi
 findings in this range." At a past time, a filter that the history does not record (KEV, Scanners
 disagree) gets "JAVV cannot count the new findings with these filters at a past time."
 
+**What a bar of Scan ingest counts (issue 1409, operator ruling 2026-12-21 on a picture):** a bar
+counts the different images that the scanner scanned in the bucket (`images` of
+`GET /api/v1/trends/scans`). Two runs of the same 27 images on one day give a bar of 27, not 54.
+The head says "Images scanned each day" (or "each hour"). The hover keeps "images scanned" in its
+head, and each row adds the runs: "trivy 27 · 2 runs". A bucket with no scan has no runs in its row.
+
 **Scan ingest under the filters of the table (issue 1293, operator rulings 2026-11-23 and 2026-11-24 on built pictures):**
 
 - Scan ingest reads `GET /api/v1/trends/scans` with the filters of the table that a scan record
@@ -875,6 +881,7 @@ Identity is the **content digest** (`image_digest`). Layout preserved: header �
 - New findings strip (issue 1292): under Scan ingest in one band. It counts the new findings of
   this digest, for the scanner of the switch.
 - Scan ingest (issue 1293): it shows the scans of this digest, for the two scanners side by side.
+  A bar is 1 on a day with a scan of the digest, and the hover gives the runs (issue 1409).
   The switch does not change it. The strip does not show the last scan, because that time is the
   time of the whole cluster.
 - Build history (`GET /api/v1/images/timeline`): the count of a scan counts findings, as the
@@ -896,6 +903,10 @@ the repository, the digest and the switch; the replicas and the namespaces moved
 - *Build history*: `N digests · N scans`, "<scanner>, <first day> to <last day>". A clickable stat
   cell with `aria-expanded`: it opens and closes the Build history card under the band. The card
   is closed when the page opens; its chevron points down while it is open.
+
+**No value actions (issue 1409):** the findings table of this page shows no `+` or `−` beside a
+value. The page has no filters, so the buttons do nothing there. The table turns them on only for
+a host that takes `pickValue` (`valueActions`), as the Findings list does.
 
 **The Paths column (issue 1077, operator rulings 2026-11-14 on built pictures, option B2):** the
 findings read sends `locations=true` on each page (the cursor does not keep it). Paths is a
@@ -1491,6 +1502,11 @@ on is `development/RUNNING-THE-STACK.md` § R1.
 
 ## 19. Data inspector: the job cards (issue 556)
 
+**The Response pane (issue 1409):** after a query, a Copy button (`UiCopyButton`, the `control`
+variant) sits at the right of the label row of the pane. It copies the whole answer, as the pane
+shows it. After a copy it says "Copied ✓", and a new answer puts "Copy" back. The two label rows have
+the height of the button, so the two panes start at one line.
+
 Two cards under the console, both fed by `GET /api/v1/admin/jobs` (one fetch, one poll while
 anything runs), both drawn as the same table (`components/system/JobsTable.vue`, on the shared
 table skin). Ruled on built specimens, 2026-10-02: first a status chip on every row, then (after
@@ -1781,7 +1797,7 @@ grammar is the prototype's — substituting it needs a live ruling (DESIGN.md §
 | 4 | (v4 prototype) narrow finding detail: 8-col per-scanner evidence table, stacked full-width cards, sticky triage rail | **Wide route**; evidence table **transposed** (scanners = columns, attributes = rows); a head row of three panels: the head band \| the evidence \| a Triage cell of 300 px, then affected components and decisions \| activity at full width (issue 1205, 2026-11-14 and 2026-11-16; replaces the docked triage at the height of the evidence); GridPager always visible on all three tables; slate band on triage + activity heads ONLY; sticky removed; "scanners disagree" written out; unassigned chip | 2026-07-17 §8.5 A/B rulings on built specimens (#434): transposed in · docked over slideover · tracks-or-full-width |
 | 3 | (prototype pills: include-only, "is / is one of") | **NOT-pill** (issue 349): a negated filter renders the fill/outline duality — hollow body (transparent on the canvas, 1.5px border, no shadow) with ONLY the op words ("is not"/"is none of") in red (`--fpill-not-op`) + bold; the op word doubles as the include⇄exclude toggle; picker gets an is/is-not seg. Red-tint fill specimen (B) built and LOST | 2026-07-17 §8.5 A/B ruling on built specimens: outline wins, keep the red op words only |
 | 3 · 5 · 7 | (the first shipped cut of the value bar: inset from the cell edge, flipped below on row 1, no motion) | **Grid bar reworked against the running Kibana Discover** (issue 349 §2 follow-up): flush on the cell's top-LEFT corner (`left: 0`, as Kibana measures), overhanging UPWARD on **every** row — the first-row flip was built on a false clipping premise and made row 1 unusable, because the seam then held two bars and reaching for either swapped which was lit. Row 1 inverts to a light fill (the slate bar computes 1.17:1 on the head band) and every bar gains a `--chip-hi` hairline. Square corners + a gap between the marks, because at DPR 1 the bar cannot land on the pixel grid (card at x.5, 37.5px rows, percentage columns) so radii stair-step and 1px rules fringe. Reveal now LIFTS (ruled `t-pop`, mirrored) instead of popping | 2026-07-28 §8.5 rulings on built specimens: left corner · invert+hairline · gap over divider · square over 6px/3px |
-| 3 · 5 · 7 | (prototype: filtering is the rail checkbox only — cells and rail rows offer no exclude) | **Value actions** (issue 349 §2): a `+`/`−` pair beside a value in the rail and in the Findings/Images/Audit/Approvals grids, revealed by the row's own hover; `components/filters/ValueActions.vue`, the M9a filter module's third part. An excluded rail row stays LISTED, struck in `--fpill-not-op`, so it can be clicked off. At-rest specimen (B) built and LOST — at 198 glyphs on a 25-row page it wrapped the narrow namespace column and inflated row heights against the §4 density contract. A knowing exception to DESIGN.md §5 "hover-only is not discoverable" and to Nuxt UI's at-rest row actions, bounded: an ACTIVE action always shows, and keyboard focus reveals it. Cells earn the affordance only where the cell value IS the filter value — a multi-namespace row, the shortened image cell and the severity-mix columns get none. The Images rail additionally grows **Image + Tag** as data-driven dims (deliberate: the cell action needs the fields, and listing them keeps an exclusion legible in the rail), capped at 32 by count like the server facets — `q` contains-matches both, so the note's "search reaches the rest" holds | 2026-07-28 §8.5 A/B ruling on built specimens: hover-reveal wins |
+| 3 · 5 · 7 | (prototype: filtering is the rail checkbox only — cells and rail rows offer no exclude) | **Value actions** (issue 349 §2): a `+`/`−` pair beside a value in the rail and in the Findings/Images/Audit/Approvals grids, revealed by the row's own hover; `components/filters/ValueActions.vue`, the M9a filter module's third part. An excluded rail row stays LISTED, struck in `--fpill-not-op`, so it can be clicked off. At-rest specimen (B) built and LOST — at 198 glyphs on a 25-row page it wrapped the narrow namespace column and inflated row heights against the §4 density contract. A knowing exception to DESIGN.md §5 "hover-only is not discoverable" and to Nuxt UI's at-rest row actions, bounded: an ACTIVE action always shows, and keyboard focus reveals it. Cells earn the affordance only where the cell value IS the filter value — a multi-namespace row, the shortened image cell and the severity-mix columns get none. The Images rail additionally grows **Image + Tag** as data-driven dims (deliberate: the cell action needs the fields, and listing them keeps an exclusion legible in the rail), capped at 32 by count like the server facets — `q` contains-matches both, so the note's "search reaches the rest" holds. The Image detail page (§8) has no filters, so its table shows none (issue 1409). | 2026-07-28 §8.5 A/B ruling on built specimens: hover-reveal wins |
 | 6 | §6 card counts "from `/findings/facets`" | Held EXACTLY as written — a `/findings`-based count was built first and immediately leaked a PIT per card + 429'd the concurrency cap; count = severity-bucket sum from facets | 2026-07-17, M9f slice 4 (the spec was right) |
 | 6 | — | Cards additionally show the schema-v2 **workbench capture** (columns/density/sort/relative window; cluster-agnostic by shape) and page through the kit GridPager (operator ask); apply = deep-link round-trip incl. `!`-negation grammar | 2026-07-17, M9f slice 4 |
 | 3 · 4 · 8 | (not in the contract) | **Paths column** (issue 1077; on the Findings list since issue 1205). One number of paths for each finding of a row, never added. A row with a path opens and lists them on white. The chip of the scanner leads each block, and the sentence is in ink at 13px. The chevron points down. On the image page and the Findings list the column comes after Package. | 2026-11-14 §8.5 rulings on built pictures. Option B2 won over B (a beige list, a sentence of 11px in `--soft`, a chevron to the right), B1 (one tint) and B3 (a toggle with an icon only). A row with one path opens. A row of two scanners shows two numbers. No path shows `0 paths`. |

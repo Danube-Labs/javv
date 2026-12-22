@@ -25,6 +25,9 @@ export interface TooltipParam {
   value?: unknown
   /** An item tooltip of a pie: the share of the item, in percent. */
   percent?: number
+  /** The data item of the point. An item `{ value, tip }` adds its `tip` after the value, as the
+   *  runs of Scan ingest: "trivy 27 · 2 runs" (issue 1409). */
+  data?: unknown
 }
 
 function el(tag: string, cls: string, text?: string): HTMLElement {
@@ -37,11 +40,18 @@ function el(tag: string, cls: string, text?: string): HTMLElement {
 const valueText = (v: unknown): string =>
   typeof v === 'number' && Number.isFinite(v) ? fmt(v) : '-'
 
+const tipOf = (data: unknown): string | null =>
+  typeof data === 'object' && data !== null && typeof (data as { tip?: unknown }).tip === 'string'
+    ? (data as { tip: string }).tip
+    : null
+
 function row(p: TooltipParam, name: string): HTMLElement {
   const line = el('div', 'chart-tip-row')
   const dot = el('span', 'chart-tip-dot')
   if (typeof p.color === 'string') dot.style.backgroundColor = p.color
-  line.append(dot, el('span', 'chart-tip-name', name), el('span', 'chart-tip-val', valueText(p.value)))
+  const tip = tipOf(p.data)
+  const value = tip ? `${valueText(p.value)} · ${tip}` : valueText(p.value)
+  line.append(dot, el('span', 'chart-tip-name', name), el('span', 'chart-tip-val', value))
   if (typeof p.percent === 'number' && Number.isFinite(p.percent)) line.append(el('span', 'chart-tip-share', `${p.percent}%`))
   return line
 }

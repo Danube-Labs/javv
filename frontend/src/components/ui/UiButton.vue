@@ -20,7 +20,7 @@ withDefaults(
 <template>
   <button
     type="button"
-    class="ui-btn"
+    class="ui-btn press"
     :class="[`ui-btn--${variant}`, { 'ui-btn--block': block, 'ui-btn--bordered': bordered, 'ui-btn--head': head }]"
   >
     <slot />
@@ -44,7 +44,8 @@ withDefaults(
   cursor: default;
   transition:
     background var(--dur-quick) var(--ease-out),
-    border-color var(--dur-quick) var(--ease-out);
+    border-color var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .ui-btn:hover:not(:disabled) {
   background: var(--control-hover-bg);
@@ -90,7 +91,8 @@ withDefaults(
    2026-07-17. The fill is slate, not coral (operator
    2026-10-29, issue 1004): coral shares the red-orange of critical, KEV and "down".
    Press (operator 2026-10-11, variant E on built specimens, issue 817): it sinks 1px and shrinks
-   to 97%, and a ring shows and fades on release, so a click lands with force. The ring is a
+   to 97%, and a ring shows and fades on release, so a click lands with force. The sink is the
+   .press skin of each button (issue 1409); the primary adds the 97% and the ring. The ring is a
    pseudo-element whose opacity animates: the motion layer moves transform and opacity only. */
 .ui-btn--primary {
   position: relative;
@@ -100,7 +102,8 @@ withDefaults(
   transition:
     background var(--dur-quick) var(--ease-out),
     border-color var(--dur-quick) var(--ease-out),
-    transform var(--dur-quick) var(--ease-out);
+    transform var(--dur-quick) var(--ease-out),
+    translate var(--dur-quick) var(--ease-out);
 }
 .ui-btn--primary::after {
   content: '';
@@ -113,7 +116,7 @@ withDefaults(
   transition: opacity var(--dur-panel) var(--ease-out);
 }
 .ui-btn--primary:active:not(:disabled) {
-  transform: translateY(1px) scale(0.97);
+  transform: scale(0.97);
 }
 .ui-btn--primary:active:not(:disabled)::after {
   opacity: 1;
