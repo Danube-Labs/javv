@@ -51,6 +51,14 @@ describe('each surface that a user presses sinks (issue 1409)', () => {
     expect(missing).toEqual([])
   })
 
+  it('a card that sinks has the link that sinks it, and such a link has its card', () => {
+    const having = (c: string) => [...new Set(all.filter((e) => e.classes.includes(c)).map((e) => e.file))].sort()
+    const count = (file: string, c: string) => all.filter((e) => e.file === file && e.classes.includes(c)).length
+    expect(having('press-card').length).toBeGreaterThan(0)
+    expect(having('press-card')).toEqual(having('press-card-link'))
+    for (const file of having('press-card')) expect({ file, n: count(file, 'press-card') }).toEqual({ file, n: count(file, 'press-card-link') })
+  })
+
   it('the list holds no stale line', () => {
     const used = new Set(surfaces.filter((e) => !isPressed(e)).map(exceptionOf))
     expect(Object.keys(NO_PRESS).filter((k) => !used.has(k))).toEqual([])

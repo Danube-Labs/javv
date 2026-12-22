@@ -18,6 +18,8 @@ export interface TemplateElement {
   attrs: Record<string, string>
   /** the events with a handler, such as `click`. A bare `@click.stop` has none */
   events: string[]
+  /** a bare `@click.stop`: a click on the element ends there */
+  stopsClick: boolean
   /** the tags around the element, the nearest one last */
   parents: string[]
 }
@@ -51,6 +53,7 @@ export function templateElements(file: string, source = readFileSync(join(SRC, f
         classExpr: directives.find((p) => p.name === 'bind' && p.arg?.content === 'class')?.exp?.content ?? '',
         attrs,
         events: directives.filter((p) => p.name === 'on' && p.arg && p.exp).map((p) => p.arg.content),
+        stopsClick: directives.some((p) => p.name === 'on' && p.arg?.content === 'click' && !p.exp),
         parents,
       })
     }

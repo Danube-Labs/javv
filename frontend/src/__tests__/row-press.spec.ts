@@ -37,7 +37,7 @@ describe('a press inside a table row', () => {
           <td id="cell">text</td>
           <td><a id="row-link" class="row-link">CVE</a></td>
           <td><a id="other-link">docs</a></td>
-          <td><span class="val-act"><span id="value-button" role="button"></span></span></td>
+          <td><span id="value-bar" class="val-act press-stop"><span id="value-button" role="button"></span></span></td>
           <td id="actions" class="press-stop"><button id="edit" class="ui-btn press">Edit</button></td>
         </tr>
         <tr id="plain-row"><td id="plain-cell">text</td></tr>
@@ -57,7 +57,7 @@ describe('a press inside a table row', () => {
   })
 
   it('a press of a value button, of another link or of a cell that opens nothing does not sink the row', () => {
-    for (const id of ['value-button', 'other-link', 'actions']) {
+    for (const id of ['value-button', 'value-bar', 'other-link', 'actions']) {
       press(id)
       expect({ id, sunk: sunk() }).toEqual({ id, sunk: [] })
     }
@@ -99,7 +99,7 @@ describe('a pressed surface keeps the click on its first pixel', () => {
   it('a surface and the cells of a row reach above themselves, for the selector that sinks', () => {
     expect(motion).toContain(`:where(${sink}:not(tr))::before,`)
     expect(motion).toContain(`:where(tr${sink}) > :where(td)::before {`)
-    expect(motion).toMatch(/content: '';\s*position: absolute;\s*inset: -2px -1px 100%;/)
+    expect(motion).toMatch(/content: '';\s*position: absolute;\s*inset: -2px 0 100%;/)
   })
 
   it('a value button and the current sidebar item, whose ::before is taken, do it in their own way', () => {
@@ -107,7 +107,7 @@ describe('a pressed surface keeps the click on its first pixel', () => {
     // the mark stays where it is at rest: 3px from the left and 6px from the top, 2px high
     expect(motion).toMatch(/height: 10px;\s*padding: 8px 4px 0;/)
     const side = withoutCssComments(readFileSync(join(SRC, 'components/chrome/SideNav.vue'), 'utf8'))
-    expect(side).toMatch(/\.side-item\.router-link-active:active::after \{\s*content: '';\s*position: absolute;\s*inset: -2px -1px 100%;/)
+    expect(side).toMatch(/\.side-item\.router-link-active:active::after \{\s*content: '';\s*position: absolute;\s*inset: -2px 0 100%;/)
   })
 
   it('a card does it with the ::after of its link', () => {
@@ -116,6 +116,14 @@ describe('a pressed surface keeps the click on its first pixel', () => {
 })
 
 describe('the rows that open something take the press', () => {
+  it('a part of a row that stops the click is a .press-stop', () => {
+    const stops = files
+      .flatMap(({ rel }) => templateElements(rel))
+      .filter((e) => /^[a-z]+$/.test(e.tag) && e.stopsClick)
+    expect(stops.map((e) => e.file).sort()).toEqual(['components/approvals/ApprovalsTable.vue', 'components/filters/ValueActions.vue'])
+    expect(stops.filter((e) => !e.classes.includes('press-stop'))).toEqual([])
+  })
+
   it('each hand-built row with a click handler', () => {
     const rows = files.flatMap(({ rel }) => templateElements(rel)).filter((e) => e.tag === 'tr' && e.events.includes('click'))
     expect(rows.length).toBeGreaterThanOrEqual(5) // guards against a hollow pass

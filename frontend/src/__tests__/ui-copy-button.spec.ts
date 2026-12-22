@@ -109,6 +109,27 @@ describe('UiCopyButton', () => {
     expect(logger.warn).toHaveBeenCalledWith('clipboard_blocked', { reason: 'NotSupportedError' })
   })
 
+  it('says a second copy of the same text again', async () => {
+    writeText.mockResolvedValueOnce()
+    const w = mount(UiCopyButton, { props: { text: 'one' } })
+    await w.get('button').trigger('click')
+    await flushPromises()
+    expect(w.get('[role="status"]').text()).toBe('Copied')
+    let end = () => {}
+    writeText.mockReturnValueOnce(new Promise<void>((resolve) => { end = resolve }))
+    await w.get('button').trigger('click')
+    expect(w.get('[role="status"]').text()).toBe('')
+    end()
+    await flushPromises()
+    expect(w.get('[role="status"]').text()).toBe('Copied')
+  })
+
+  it('gives the attributes of the screen to the button', () => {
+    const w = mount(UiCopyButton, { props: { text: 'one' }, attrs: { class: 'mine', title: 'Copy it' } })
+    expect(w.get('button').classes()).toContain('mine')
+    expect(w.get('button').attributes('title')).toBe('Copy it')
+  })
+
   it('passes its variant to the button', () => {
     const w = mount(UiCopyButton, { props: { text: 'one', variant: 'control' } })
     expect(w.get('button').classes()).toContain('ui-btn--control')

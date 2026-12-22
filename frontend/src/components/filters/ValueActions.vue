@@ -96,7 +96,7 @@ const label = (mode: FilterMode) =>
 </script>
 
 <template>
-  <span ref="root" class="val-act" @click.stop>
+  <span ref="root" class="val-act press-stop" @click.stop>
     <span
       v-if="!excludeOnly"
       class="val-act-btn val-act-is press"

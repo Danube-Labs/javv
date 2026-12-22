@@ -283,6 +283,7 @@ html [class*=' p-'] {
 }
 .tbl-wrap {
   overflow-x: auto;
+  overflow-y: hidden; /* the last row sinks 1px on a press, and `auto` would show a scroll bar */
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -296,6 +297,11 @@ html [class*=' p-'] {
    that must not scroll. */
 .tbl-scroll-pin {
   overflow-x: auto;
+  overflow-y: hidden;
+}
+/* PrimeVue sets the overflow of its own scroller inline */
+.tbl-wrap .p-datatable-table-container {
+  overflow-y: hidden !important;
 }
 .tbl-scroll-pin .tbl th:first-child,
 .tbl-scroll-pin .tbl td:first-child {
@@ -951,7 +957,8 @@ button.stat-cell:hover .cell-go,
 .tbl tbody tr:first-child .cell-actionable .val-act-btn {
   color: var(--slate);
 }
-/* a press fills the button with the slate, so its mark turns light again */
+/* a hover and a press fill the button with a slate, so its mark turns light again */
+.tbl tbody tr:first-child .cell-actionable .val-act-btn:hover,
 .tbl tbody tr:first-child .cell-actionable .val-act-btn:active {
   color: var(--table-head-fg);
 }
@@ -1558,7 +1565,7 @@ textarea.set-input {
   :where(tr.press:active:not(:disabled):not(:has(:is(button, [role='button'], a:not(.row-link), .press-stop):active))) > :where(td)::before {
     content: '';
     position: absolute;
-    inset: -2px -1px 100%;
+    inset: -2px 0 100%; /* no wider than the surface: a wider box makes a table scroll sideways */
   }
   .press-card:has(.press-card-link:active) .press-card-link.press-card-link:active::after {
     top: -2px;

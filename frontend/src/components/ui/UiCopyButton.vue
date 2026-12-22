@@ -11,6 +11,7 @@ import { ref, watch } from 'vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import { copyText } from '@/lib/clipboard'
 
+defineOptions({ inheritAttrs: false })
 const props = defineProps<{
   text: string
   variant?: 'mini' | 'control' | 'quiet' | 'ghost' | 'primary'
@@ -29,12 +30,13 @@ watch(
 
 async function onCopy() {
   const text = props.text
+  copied.value = false // the status line empties first, so a second copy is said again
   const done = await copyText(text)
   copied.value = done && props.text === text
 }
 </script>
 
 <template>
-  <UiButton :variant="variant" :aria-label="copied ? undefined : label" @click="onCopy">{{ copied ? 'Copied ✓' : 'Copy' }}</UiButton>
+  <UiButton v-bind="$attrs" :variant="variant" :aria-label="copied ? undefined : label" @click="onCopy">{{ copied ? 'Copied ✓' : 'Copy' }}</UiButton>
   <span class="sr-only" role="status">{{ copied ? 'Copied' : '' }}</span>
 </template>

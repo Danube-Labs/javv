@@ -411,15 +411,18 @@ The rows of menus, the bell, the command palette, the filter lists and the other
 `.press` too. So do the cells of the numbers strips, the podium, and the items of the sidebar and
 of the section list. Each small button that is not a `UiButton` does the same. The filter pill is a
 `.press-card`, because its label covers it. `press-surfaces.spec.ts` reads each template and fails
-a button or a link with no press. Its list names each surface that does not sink, with the reason:
+a button or a link with no press. Its list names each button and link that does not sink, with the
+reason. These do not sink:
 - the options of a switch (`UiSegControl`, `UiToggleGroup`).
-- a handle that starts a drag, such as a row of the Columns menu. The column heads are the same.
+- a handle that starts a drag, such as a row of the Columns menu. The column heads are the same,
+  but the test does not see them.
 - a link inside a sentence.
 - the card of a saved view or a dashboard: it lifts on hover, and a press puts it down 1px.
 
 A sink moves the first pixel of a surface away from the pointer, and the browser then sends no
 click. A pressed surface thus catches the pointer 1px above itself. The skin does this, and
-nothing is drawn.
+nothing is drawn. A press never makes a scroll bar appear. The area is no wider than its surface, and
+a scroller of a table hides its vertical overflow. `tests/e2e/press-layout.spec.ts` measures this.
 
 The operator kept the scanner switch (`UiSegControl`) as it is.
 `style-rules.spec.ts` fails a press that moves an element outside base.css and `UiButton.vue`.
