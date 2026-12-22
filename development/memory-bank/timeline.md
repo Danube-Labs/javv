@@ -244,6 +244,29 @@ On 2026-10-10 each open issue went into the 1.0.0 milestone (issue 555, phase 3)
   Renovate updates merged (PRs 1372 to 1381). Trivy 0.77.0 became the current scanner version in two
   steps (PRs 1383 and 1384), after Renovate stopped its own PR 1374. The release built all images
   again.
+- **The work for 0.10.2** (2026-12-17 to 2026-12-22): the reads at a past time on a large cluster
+  (issues 1371 and 1404). It also holds the problems of the UI that the operator found (issue 1409).
+  - A read of one image reads the rows of that image only (issue 1371, PR 1392). The end line of a
+    read names its path and the longest stop of the event loop (PR 1388).
+  - The backend makes fewer full collections of the garbage collector (PR 1393). The SLA step does
+    not copy each row (PR 1398).
+  - The CPU steps of a read give the event loop turns, with no thread (PR 1399). A read takes its
+    present rows in parts, with the first seen times at one time (PR 1402).
+  - `docs/DEPLOYING.md` gives the memory of the backend for large clusters (issue 1404, PR 1406).
+    The backend keeps a copy of the present rows of a read for a later read (PR 1407).
+  - Each cluster has one color (issue 1409, PR 1414). A dashboard can save its cluster (PRs 1415
+    and 1421). A bar of the scan chart counts images, not scans (PR 1413).
+  - Each button and each row that opens something sinks 1px on a press (PRs 1412, 1417 and 1418).
+    The Data inspector has a Copy button for the whole answer (PR 1411).
+  - Three small corrections: no value buttons on the image page (PR 1410), the arrow of a dropdown
+    (PR 1416) and the border of the scanner switch (PR 1420).
+  - A read that keeps no copy and a saved cluster that JAVV does not list each write a log line
+    (PR 1422).
+  - CI runs the backend tests on the Python version of the images (PR 1394).
+  - These changes shipped in 0.10.2 (2026-12-22). The Helm charts and the docs of the release came
+    about 1 h 50 min after the release page. Six tries to push the charts failed, because the
+    registry of GitHub showed a new chart too late. The seventh try passed. PR 1423 makes the next
+    releases push a chart again in the same job.
 
 ## 6. Releases
 
@@ -251,6 +274,7 @@ Each release in `CHANGELOG.md`, with what it brought. `CHANGELOG.md` has the ful
 
 | Release | Date | What it brought |
 |---|---|---|
+| 0.10.2 | 2026-12-22 | The reads at a past time are faster. On a store with about 260,000 rows, a Findings screen takes 16 to 21 s. In 0.10.1, it took 29 to 36 s. The image page takes less than 1 s, against about 33 s (issue 1371). A second Findings screen at the same time takes 3 to 4 s, from a copy that the backend keeps for 120 s (issue 1404). Each cluster has one color, and a dashboard can save its cluster. The scan chart counts images. Buttons and rows sink 1px on a press (issue 1409). Five new settings. The database schema stays 23 |
 | 0.10.1 | 2026-12-16 | A security patch: all images built again. The images have a newer `python:3.14-alpine` base image and newer Python and JavaScript libraries (FastAPI 0.168, gridstack 14.1.1, Vue Router 5.7.1). Trivy 0.77.0 is the current scanner version. The database schema stays the same. |
 | 0.10.0 | 2026-12-11 | Issue 1347 changed the whole UI: layered shadows, slate lines and the slate top bar. All clusters has cluster cards and Needs attention, and the numbers strips count to a new value. A change of the scanner switch on All clusters moves the page with motion (issue 1365). A read of present rows at a past time reads the latest scans, not the whole history (issue 1318). Reads with the same inputs share one rebuild (issue 1341). OpenSearch 3.10.1. The database schema stays 23 |
 | 0.9.15 | 2026-11-26 | Findings has an Image group and a Tag group in its filter list, and a Tag column (issue 1317). The Tag and Assignee lists leave out the empty value. Each read at a past time logs the time of each of its steps (issue 1318). The database schema stays 23 |

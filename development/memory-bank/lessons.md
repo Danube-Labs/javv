@@ -17,6 +17,7 @@ looks like when it happens again. A number is a GitHub issue or PR.
 | 2026-08-03 (537): a sentence in a PR body that said "fixes" and an issue number closed that issue | GitHub reads closing words anywhere in a PR body. Write them only on purpose. |
 | 2026-10-04 (715): one line that the secret scan flags, in any pushed commit, fails CI for each branch, for good | Run the secret scan before a push. If a pushed commit has a flagged line, start a new branch. |
 | 2026-10-09 (792): the scanner images published, then the signature step failed, so the tags pointed at unsigned images for about 40 minutes | After a scanner image merge, check that the workflow signed each digest. Run the failed jobs again if not. |
+| 2026-11-21 (0.9.12) and 2026-12-22 (0.10.2): `helm push` failed with `failed to perform "Tag" on destination: … not found`. Release 0.10.2 had no signed charts for about 1 h 50 min, and six runs of the job failed. The "missing" charts of two failed runs were in the registry some minutes later. So the registry of GitHub took each chart, but showed it late. | Ask the registry for the digest again some minutes later, before you look for a fault in the workflow. Push the same package again in the same job (PR 1423). A re-run of the job makes new packages and starts from zero. |
 | A Renovate bump of a scanner version fails CI, because CI scans with the published image of that version | List the new version in `also_supported` first, merge and publish it, then bump `current`. |
 
 ## Tests and gates
