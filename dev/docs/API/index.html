@@ -3310,6 +3310,12 @@ state. With a time in the past, JAVV builds the state at that time from the hist
 </li>
 <li><code>/trends/scans</code>: the committed scans. <code>interval</code> is <code>day</code> (default) or <code>hour</code>. <code>hour</code> is
   possible only for 31 days or less, else 422. At a past <code>as_of</code>, the intervals are days.<ul>
+<li>It gives <code>{series: {&lt;scanner&gt;: [{date, scans, images, runs}]}, days, window_seconds,
+  interval}</code>. At a past <code>as_of</code>, it gives <code>{series, days}</code>.</li>
+<li><code>scans</code> counts the committed scans: one for each image in each run.</li>
+<li><code>images</code> counts the different images (digests) that the scanner scanned in the interval.</li>
+<li><code>runs</code> counts the different scan runs in the interval.</li>
+<li>Example: two runs of the same 27 images on one day give <code>scans</code> 54, <code>images</code> 27 and <code>runs</code> 2.</li>
 <li>It takes the filters of <code>GET /api/v1/findings</code> that a scan record holds:<ul>
 <li><code>namespace</code>, <code>image_repo</code> and <code>tag</code>, and the <code>exclude_</code> filter of each</li>
 <li><code>untagged</code> and <code>image_digest</code></li>
@@ -4219,7 +4225,7 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 </tr>
 <tr>
 <td><code>trends</code></td>
-<td>Kind <code>findings</code>, <code>scans</code> or <code>ingest_failures</code>: <code>GET /api/v1/trends/findings</code>, <code>/scans</code> or <code>/ingest-failures</code></td>
+<td>Kind <code>findings</code>, <code>scans</code> or <code>ingest_failures</code>: <code>GET /api/v1/trends/findings</code>, <code>/scans</code> or <code>/ingest-failures</code>. Kind <code>scans</code> gives the scans, the different images and the scan runs of each day</td>
 </tr>
 <tr>
 <td><code>scanner_status</code></td>
