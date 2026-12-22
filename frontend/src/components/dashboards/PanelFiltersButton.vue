@@ -27,8 +27,8 @@ const props = defineProps<{
   pinned?: 'trivy' | 'grype' | null
   /** the Audit log filters of a panel that counts audit-log rows (issue 1063) */
   auditFilters?: PanelAuditFilters | null
-  /** what the numbers of the panel count, when not findings: Scan ingest counts scans */
-  counts?: 'scans'
+  /** what the numbers of the panel count, when not findings: Scan ingest counts images */
+  counts?: 'images'
 }>()
 
 const router = useRouter()

@@ -368,6 +368,12 @@ is at the right. A click on a bar rewinds the app, as on Scan ingest. A range wi
 findings in this range." At a past time, a filter that the history does not record (KEV, Scanners
 disagree) gets "JAVV cannot count the new findings with these filters at a past time."
 
+**What a bar of Scan ingest counts (issue 1409, operator ruling 2026-12-21 on a picture):** a bar
+counts the different images that the scanner scanned in the bucket (`images` of
+`GET /api/v1/trends/scans`). Two runs of the same 27 images on one day give a bar of 27, not 54.
+The head says "Images scanned each day" (or "each hour"). The hover keeps "images scanned" in its
+head, and each row adds the runs: "trivy 27 Â· 2 runs". A bucket with no scan has no runs in its row.
+
 **Scan ingest under the filters of the table (issue 1293, operator rulings 2026-11-23 and 2026-11-24 on built pictures):**
 
 - Scan ingest reads `GET /api/v1/trends/scans` with the filters of the table that a scan record
@@ -873,6 +879,7 @@ Identity is the **content digest** (`image_digest`). Layout preserved: header â†
 - New findings strip (issue 1292): under Scan ingest in one band. It counts the new findings of
   this digest, for the scanner of the switch.
 - Scan ingest (issue 1293): it shows the scans of this digest, for the two scanners side by side.
+  A bar is 1 on a day with a scan of the digest, and the hover gives the runs (issue 1409).
   The switch does not change it. The strip does not show the last scan, because that time is the
   time of the whole cluster.
 - Build history (`GET /api/v1/images/timeline`): the count of a scan counts findings, as the

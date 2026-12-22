@@ -83,6 +83,37 @@ async def test_scans_trend_window_anchors_at_t(real_os: tuple[AsyncOpenSearch, s
 
 
 @requires_opensearch
+async def test_scans_trend_at_t_counts_the_images_and_the_runs(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    """Issue 1409: at a past T the series has the same fields as now. Two runs of the same two
+    images are 4 scans, 2 images and 2 runs; a later run counts only after its T."""
+    client, prefix = real_os
+
+    def scan(run: str, digest: str) -> IngestEnvelope:
+        return IngestEnvelope.model_validate(
+            GOLDEN
+            | {
+                "scan_run_id": run,
+                "image_digest": "sha256:" + digest * 64,
+                "last_seen_at": datetime.now(UTC).isoformat(),
+            }
+        )
+
+    for run in ("img-run-1", "img-run-2"):
+        for digest in "de":
+            await ingest_envelope(client, scan(run, digest), prefix=prefix)
+    t1 = await _now(client, prefix)
+    await ingest_envelope(client, scan("img-run-3", "f"), prefix=prefix)
+
+    at1 = await READER.trends_scans(client, cluster_id=CLUSTER, t=t1, days=30, prefix=prefix)
+    points = at1["series"]["trivy"]
+    assert all(set(p) == {"date", "scans", "images", "runs"} for p in points)
+    total = {k: sum(p[k] for p in points) for k in ("scans", "images", "runs")}
+    assert total == {"scans": 4, "images": 2, "runs": 2}
+
+
+@requires_opensearch
 async def test_scans_trend_at_t_follows_the_scan_filters(
     real_os: tuple[AsyncOpenSearch, str],
 ) -> None:
