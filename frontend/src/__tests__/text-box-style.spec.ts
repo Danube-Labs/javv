@@ -54,12 +54,23 @@ describe('the text box and the dropdown (issue 1050)', () => {
   it('the dropdown has the same states, and a row size for a table', () => {
     expect(rule('.set-select')).toContain('border: 1px solid var(--line);')
     const hover = rule('.set-select:hover:not(:disabled)')
-    expect(hover).toContain('background: var(--control-hover-bg);')
+    // a state changes the fill only: the shorthand would remove the arrow of the skin
+    expect(hover).toContain('background-color: var(--control-hover-bg);')
     expect(hover).toContain('border-color: var(--control-hover-line);')
     expect(rule('.set-select:focus-visible')).toContain('outline: var(--focus-ring);')
     expect(rule('.set-select:disabled')).toContain('cursor: not-allowed;')
-    expect(rule('.set-select--row')).toContain('padding: 6px 9px;')
+    expect(rule('.set-select:disabled')).toContain('background-color: var(--panel);')
+    expect(rule('.set-select--row')).toContain('padding: 6px 28px 6px 9px;')
     expect(rule('.set-select--small')).toContain('font-family: var(--font-mono);')
+  })
+
+  it('the dropdown draws its own arrow, with the inset of its text on the other side', () => {
+    // the arrow of the browser sits about 8px from the edge, and the text 15px (issue 1409)
+    expect(rule('.set-select')).toContain('appearance: none;')
+    expect(rule('.set-select')).toContain('padding: 8px 32px 8px 11px;')
+    expect(rule('.set-select')).toContain('background: var(--card) var(--select-arrow) no-repeat right 11px center / 14px;')
+    expect(rule('.set-select--row')).toContain('background-position: right 9px center;')
+    expect(rule('.set-select--small')).toContain('background-position: right 5px center;')
   })
 
   it('SettingsInput draws the shared box, and prose and invalid add their variants', () => {
