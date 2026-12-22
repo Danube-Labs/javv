@@ -1,9 +1,18 @@
 /**
  * Data inspector pure logic (issue 406): the rail grouping — history families collapse to one
  * summed `-*` pattern, credential indices never surface, system vs materialized split — and
- * the count/byte formatting the screen renders.
+ * the count/byte formatting the screen renders. The last case mounts the screen: the Copy button of
+ * the Response pane (issue 1409).
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/api/generated', async (importOriginal) => {
+  const real = await importOriginal<Record<string, unknown>>()
+  return Object.fromEntries(
+    Object.entries(real).map(([name, value]) => [name, typeof value === 'function' ? vi.fn<() => Promise<unknown>>() : value]),
+  )
+})
+vi.mock('@/api/client', () => ({ client: {} }))
 
 import {
   fmtBytes,
@@ -176,5 +185,38 @@ describe('the job rows (issue 556)', () => {
   it('jobNextRun is a dash when nothing is going to run it', () => {
     expect(jobNextRun(job({}), fmt)).toBe('<N>')
     expect(jobNextRun(job({ next_run_at: null }), fmt)).toBe('-')
+  })
+})
+
+describe('the Copy button of the Response pane (issue 1409, problem 5)', () => {
+  it('shows after a query, and copies the whole answer as the pane shows it', async () => {
+    const { flushPromises, mount } = await import('@vue/test-utils')
+    const { createPinia, setActivePinia } = await import('pinia')
+    const { inspectStoreApiV1AdminOpensearchInspectPost } = await import('@/api/generated')
+    const { default: InspectView } = await import('@/views/InspectView.vue')
+    setActivePinia(createPinia())
+    const answer = { took: 3, hits: { total: { value: 1, relation: 'eq' }, hits: [{ _id: 'a', _source: { cve_id: 'CVE-1' } }] } }
+    vi.mocked(inspectStoreApiV1AdminOpensearchInspectPost).mockImplementation(async (opts) => {
+      const path = (opts as { body: { path: string } }).body.path
+      const body = path === '_cat/indices' ? [] : path === '_cluster/health' ? { status: 'green' } : answer
+      return { data: { took_ms: 6, bytes: 120, cap_bytes: 1024, body }, request: {}, response: { ok: true, status: 200 } } as never
+    })
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+    const w = mount(InspectView, { global: { stubs: { RepairActionsCard: true, RouterLink: true } } })
+    await flushPromises()
+    const copy = () => w.findAll('button').find((b) => b.attributes('aria-label') === 'Copy the response')
+    expect(copy()).toBeUndefined()
+
+    await w.findAll('button').find((b) => b.text() === 'Run ⌘↵')!.trigger('click')
+    await flushPromises()
+    await copy()!.trigger('click')
+    await flushPromises()
+    const pane = w.find('pre.response').text()
+    expect(writeText).toHaveBeenCalledWith(JSON.stringify(answer, null, 2))
+    expect(writeText.mock.calls[0]![0]).toBe(pane)
+    expect(copy()!.text()).toBe('Copied ✓')
+    Reflect.deleteProperty(navigator, 'clipboard')
   })
 })

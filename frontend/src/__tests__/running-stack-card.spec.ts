@@ -217,8 +217,11 @@ describe('Copy diagnostics', () => {
     const w = await mountCard()
     await w.find('button.stack-copy').trigger('click')
     await flushPromises()
-    expect(useToastStore().toasts.map((t) => t.kind)).toEqual(['error'])
-    expect(logger.warn).toHaveBeenCalledWith('diagnostics_copy_failed', { reason: 'NotSupportedError' })
+    // the shared copy logs it, with the words of the card: the diagnostics are not on the screen
+    expect(useToastStore().toasts.map((t) => [t.kind, t.message])).toEqual([
+      ['error', 'The browser blocked the clipboard, so JAVV did not copy the diagnostics.'],
+    ])
+    expect(logger.warn).toHaveBeenCalledWith('clipboard_blocked', { reason: 'NotSupportedError' })
   })
 
   it('says so and logs it when the clipboard refuses', async () => {
@@ -228,7 +231,10 @@ describe('Copy diagnostics', () => {
     const w = await mountCard()
     await w.find('button.stack-copy').trigger('click')
     await flushPromises()
-    expect(useToastStore().toasts.map((t) => t.kind)).toEqual(['error'])
-    expect(logger.warn).toHaveBeenCalledWith('diagnostics_copy_failed', { reason: 'NotAllowedError' })
+    // the shared copy logs it, with the words of the card: the diagnostics are not on the screen
+    expect(useToastStore().toasts.map((t) => [t.kind, t.message])).toEqual([
+      ['error', 'The browser blocked the clipboard, so JAVV did not copy the diagnostics.'],
+    ])
+    expect(logger.warn).toHaveBeenCalledWith('clipboard_blocked', { reason: 'NotAllowedError' })
   })
 })
