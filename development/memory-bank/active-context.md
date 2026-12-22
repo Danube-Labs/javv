@@ -1,6 +1,6 @@
 # Active context
 
-As of: 2026-12-21
+As of: 2026-12-22
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
@@ -67,8 +67,22 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
     rulings of the slice (2026-12-20).
   - An open question stays from slice 1: 4 runs of the measurement used 6.9 to 30 s of system
     CPU. The cause is not known (comment 7891664488).
-- The release PR 1389 (0.10.2) is open. It holds the PRs of issues 1371 and 1404. It merges only on
-  the word of the operator.
+- Issue 1409 closed on 2026-12-22. It held problems of the UI that the operator found. Comment
+  7913204570 has the plan, and `rulings.md` has the rulings.
+  - PR 1410: the image page shows no plus and minus buttons on its rows.
+  - PR 1411: the Data inspector has a Copy button for the whole answer.
+  - PR 1412: each button sinks 1px on a press, through one shared skin.
+  - PR 1413: a bar of the scan chart counts each image one time, and the hover gives the runs.
+  - PR 1414: each cluster has one color, in its glyph and in the head of its card.
+  - PR 1415: a dashboard can save its cluster, and a switch in its head changes the cluster.
+  - PR 1416: a dropdown draws its own arrow, so the arrow aligns with the text.
+  - PR 1417: rows, menu rows and items of the sidebar sink 1px too. A press on the first pixel of a
+    surface keeps its click. A screen reader hears that a Copy button copied the text.
+  - PR 1418: the press skin has one selector and one block for motion. A user sees no change.
+
+  Safari did not run the browser tests of PRs 1417 and 1418. Chromium and Firefox did.
+- The release PR 1389 (0.10.2) is open. It holds the PRs of issues 1371, 1404 and 1409. It merges
+  only on the word of the operator.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
