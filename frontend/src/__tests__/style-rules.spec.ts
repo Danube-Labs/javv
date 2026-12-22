@@ -824,7 +824,7 @@ describe('base.css: reduced motion stops every transition', () => {
     return out
   }
   const selectors = (prelude: string) =>
-    prelude.split(',').map((s) => s.replace(/\s+/g, ' ').trim().replace(/^:where\((\.[\w-]+)\)$/, '$1'))
+    prelude.split(',').map((s) => s.replace(/\s+/g, ' ').trim())
 
   it('each selector with a transition has transition: none under reduced motion', () => {
     const css = readFileSync(join(SRC, 'styles/base.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')

@@ -1567,12 +1567,13 @@ textarea.set-input {
       top: -2px;
     }
   }
-  /* the ::before of a value button is its mark: the box grows, and the mark keeps its place */
+  /* the ::before of a value button is its mark: the box grows over the 1px border too, and the mark
+     keeps its place */
   .val-act-btn:active::before {
-    inset: -2px 0 auto;
+    inset: -2px -1px auto;
     width: auto;
     height: 10px;
-    padding: 8px 3px 0;
+    padding: 8px 4px 0;
     background-clip: content-box;
   }
 }

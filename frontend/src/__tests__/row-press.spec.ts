@@ -109,18 +109,35 @@ describe('a pressed surface keeps the click on its first pixel', () => {
   it('a value button, whose ::before is its mark, grows the box around the mark', () => {
     // the mark stays where it is at rest: 3px from the left and 6px from the top, 2px high
     expect(base).toMatch(
-      /\.val-act-btn:active::before \{\s*inset: -2px 0 auto;\s*width: auto;\s*height: 10px;\s*padding: 8px 3px 0;\s*background-clip: content-box;\s*\}/,
+      /\.val-act-btn:active::before \{\s*inset: -2px -1px auto;\s*width: auto;\s*height: 10px;\s*padding: 8px 4px 0;\s*background-clip: content-box;\s*\}/,
     )
   })
 
-  it('no other pressed surface draws with its ::before', () => {
-    const own = files.flatMap(({ rel, src }) => {
-      const css = withoutCssComments(src.slice(src.indexOf('<style')))
-      const drawn = [...css.matchAll(/\.([\w-]+)(?::[\w-]+(?:\([^)]*\))?)*::before/g)].map((m) => m[1]!)
-      const pressed = new Set(templateElements(rel).filter((e) => e.classes.includes('press')).flatMap((e) => [...e.classes, 'router-link-active']))
-      return drawn.filter((c) => pressed.has(c)).map((c) => `${rel} .${c}`)
+  describe('no other pressed surface draws with its ::before', () => {
+    // the classes of each pressed surface, also the ones of a `:class`. `ui-btn--${variant}` gives `ui-btn--`
+    const pressed = files
+      .flatMap(({ rel }) => templateElements(rel))
+      .filter((e) => e.classes.includes('press') || /\bpress\b/.test(e.classExpr))
+      .flatMap((e) => [...e.classes, ...(e.classExpr.match(/[a-z][\w-]*-[\w-]*/g) ?? [])])
+      .filter((c) => c !== 'press')
+    const isPressed = (c: string) => pressed.some((x) => (x.endsWith('-') ? c.startsWith(x) : c === x))
+    /** the selectors with a ::before on a pressed surface, and each nested one, whose parent this does not read */
+    const drawn = (css: string) =>
+      [...withoutCssComments(css).matchAll(/([^\s>+~,{}]+)::before/g)]
+        .map((m) => m[1]!)
+        .filter((sel) => sel.includes('&') || (sel.match(/\.[\w-]+/g) ?? []).some((c) => isPressed(c.slice(1))))
+
+    it('in base.css and in each component', () => {
+      expect(new Set(drawn(base))).toEqual(new Set([':where(&.press:not(tr))', '.val-act-btn', '.val-act-btn:active']))
+      const own = files.flatMap(({ rel, src }) => drawn(src.slice(src.indexOf('<style'))).map((sel) => `${rel} ${sel}`))
+      expect(own).toEqual([])
     })
-    expect(own).toEqual([])
+
+    it('the check finds a shared skin, a class of a :class, a state class and a nested rule', () => {
+      for (const sel of ['.facet-row', '.bar-control:hover', '.ui-btn--primary', '.side-item.somestate', '&', '.tbl .stat-cell'])
+        expect({ sel, n: drawn(`${sel}::before { content: ''; }`).length }).toEqual({ sel, n: 1 })
+      expect(drawn(".pop::before { content: ''; }\n.facet-row::after { content: ''; }")).toEqual([])
+    })
   })
 })
 
