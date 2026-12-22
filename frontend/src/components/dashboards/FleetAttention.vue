@@ -163,7 +163,7 @@ function go(e: MouseEvent, it: Item) {
         <h2 id="att-title">Needs attention</h2>
         <span class="att-count mono-cell">
           <span class="att-num" aria-hidden="true">{{ items.length }}</span>
-          <span class="att-sr">{{ items.length }} {{ plural(items.length, 'item', 'items') }}</span>
+          <span class="sr-only">{{ items.length }} {{ plural(items.length, 'item', 'items') }}</span>
         </span>
       </span>
     </header>
@@ -245,15 +245,6 @@ function go(e: MouseEvent, it: Item) {
   display: block;
   line-height: 1;
   text-box: trim-both cap alphabetic;
-}
-/* the count as words for a screen reader: out of sight, not out of the tree */
-.att-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 .att-list {
   list-style: none;

@@ -2,7 +2,9 @@
 /**
  * THE copy button: a `UiButton` that puts `text` on the clipboard and says "Copied ✓" after a copy.
  * A browser that blocks the clipboard gets the toast of `copyText`. A new `text` puts "Copy" back,
- * so the button never claims a copy of a text that it did not copy.
+ * so the button never claims a copy of a text that it did not copy. After a copy, `label` goes, so
+ * the name of the button is what it shows. The status line says "Copied" too, because a screen
+ * reader does not always read a name that changes.
  */
 import { ref, watch } from 'vue'
 
@@ -33,5 +35,6 @@ async function onCopy() {
 </script>
 
 <template>
-  <UiButton :variant="variant" :aria-label="label" @click="onCopy">{{ copied ? 'Copied ✓' : 'Copy' }}</UiButton>
+  <UiButton :variant="variant" :aria-label="copied ? undefined : label" @click="onCopy">{{ copied ? 'Copied ✓' : 'Copy' }}</UiButton>
+  <span class="sr-only" role="status">{{ copied ? 'Copied' : '' }}</span>
 </template>

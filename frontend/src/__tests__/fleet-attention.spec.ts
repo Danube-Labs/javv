@@ -77,8 +77,8 @@ describe('Needs attention', () => {
       'Open the scanner status of beta',
     ])
     // a screen reader hears the count as words; the digit is hidden from it
-    expect(w.get('.att-count .att-sr').text()).toBe('3 items')
-    expect(w.get('.att-count .att-sr').attributes('aria-hidden')).toBeUndefined()
+    expect(w.get('.att-count .sr-only').text()).toBe('3 items')
+    expect(w.get('.att-count .sr-only').attributes('aria-hidden')).toBeUndefined()
     expect(w.get('.att-num').attributes('aria-hidden')).toBe('true')
   })
 

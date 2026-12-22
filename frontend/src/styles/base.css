@@ -1513,6 +1513,16 @@ textarea.set-input {
   }
 }
 
+/* words for a screen reader only: out of sight, not out of the tree */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ---- the press (operator ruling 2026-12-21, issue 1409): each button and each surface that a
    user presses sinks --press-shift. UiButton puts .press on each button. The top bar controls, the
    bell and the count links of a cluster card take it too. A card that the ::after of its link
