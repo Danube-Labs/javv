@@ -79,7 +79,7 @@ describe('the button level', () => {
 
 describe('the floating level outside the kit', () => {
   it.each([
-    ['components/chrome/ClusterSwitcher.vue', '.menu'],
+    ['components/chrome/ClusterMenu.vue', '.menu'], // the menu of the clusters (issue 1409)
     ['components/about/GuideLink.vue', '.gl-pop'],
   ])('%s floats on --dd-shadow', (file, selector) => {
     expect(rule(read(file), selector)).toContain('box-shadow: var(--dd-shadow);')

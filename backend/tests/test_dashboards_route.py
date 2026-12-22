@@ -222,6 +222,52 @@ async def test_the_owner_changes_it_and_an_old_revision_gets_409(env) -> None:
     assert [r["action"] for r in rows] == ["dashboard_create", "dashboard_update"]
 
 
+async def test_the_owner_saves_the_cluster_it_opens_with(env) -> None:
+    """Issue 1409: the cluster a dashboard opens with. It is optional, a change sets or clears
+    it, and the field has the shape of a cluster_id. The store does not check that the cluster
+    exists: the page opens a cluster that is gone on the cluster of the top bar."""
+    user, _client = env
+    owner = await user(EDIT)
+    made = await _create(owner)
+    assert made["cluster_id"] is None and made["schema_version"] == 2
+    path = f"/api/v1/dashboards/{made['dashboard_id']}"
+
+    r = await owner.patch(path, json={"revision": 1, "cluster_id": "c-alpha-0001"})
+    assert r.status_code == 200, r.text
+    assert r.json()["cluster_id"] == "c-alpha-0001"
+    # a change of another field keeps the saved cluster
+    r = await owner.patch(path, json={"revision": 2, "name": "renamed"})
+    assert r.json()["cluster_id"] == "c-alpha-0001"
+    # an explicit null clears it
+    r = await owner.patch(path, json={"revision": 3, "cluster_id": None})
+    assert r.status_code == 200 and r.json()["cluster_id"] is None
+
+    with_one = await _create(owner, cluster_id="c-beta-00002")
+    assert with_one["cluster_id"] == "c-beta-00002"
+    for bad in ("UPPER-CASE-ID", "short", "x" * 65, "a b c d e f g h"):
+        r = await owner.post("/api/v1/dashboards", json={"name": "n", "cluster_id": bad})
+        assert r.status_code == 422, bad
+        assert bad not in r.text  # the place and the reason, never the value (issue 842)
+
+
+async def test_a_dashboard_stored_before_the_saved_cluster_still_changes(env) -> None:
+    """A dashboard of schema 1 has no cluster_id in the store. A change of its name works, and
+    it keeps no cluster."""
+    user, client = env
+    owner = await user(EDIT)
+    made = await _create(owner)
+    old = {k: v for k, v in made.items() if k != "cluster_id"} | {"schema_version": 1}
+    await client.index(
+        index="system-dashboards", id=made["dashboard_id"], body=old, params={"refresh": "true"}
+    )
+    path = f"/api/v1/dashboards/{made['dashboard_id']}"
+    assert "cluster_id" not in (await owner.get(path)).json()
+    r = await owner.patch(path, json={"revision": 1, "name": "renamed"})
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "renamed" and r.json()["cluster_id"] is None
+    assert r.json()["schema_version"] == 2  # the change wrote the fields of schema 2
+
+
 async def test_only_the_owner_or_an_admin_changes_or_removes_it(env) -> None:
     user, client = env
     owner = await user(EDIT)

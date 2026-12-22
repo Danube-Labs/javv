@@ -438,7 +438,9 @@ revoked           boolean       revoke-on-role-change / logout-all
 #                          [{ panel, x: 0|1, y, w: 1|2, h: short|tall, scanner?: dashboard|trivy|grype,
 #                             filters?: <a view's preset> }]. `filters` only on the panels that read
 #                          findings counts (issue 999); opaque too, so no MAPPING_VERSION change.
-#                          A dashboard holds no cluster and no numbers: each panel reads at view time.
+#                          `cluster_id` (issue 1409, schema_version 2, unmapped: _source only, so no
+#                          MAPPING_VERSION change): the cluster it opens with, or null. It is never
+#                          queried. A dashboard holds no numbers: each panel reads at view time.
 #                          Listed by who may see it (owner / sharing / roles terms), fetched by _id.
 # system-notifications : { notification_id, user_id, type: sla_breach|assignment|report_ready|cluster_retiring, ref, cluster_id, created_at, read }
 #                        cluster_retiring (issue 765): one per settings admin when a cluster enters its retirement warning window; ref = its retires_at; id derived from (cluster, user, silent_since)

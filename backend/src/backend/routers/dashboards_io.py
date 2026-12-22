@@ -50,7 +50,8 @@ class ImportLine(DashboardFields):
     """One line of a file: the fields of a create, and the id it was exported with."""
 
     dashboard_id: str = Field(pattern=_ID_PATTERN)
-    schema_version: Literal[1] = DASHBOARD_SCHEMA_VERSION
+    # a file of version 1 has no cluster_id, so its dashboards open on the cluster of the top bar
+    schema_version: Literal[1, 2] = DASHBOARD_SCHEMA_VERSION
 
 
 _MAX_KEYS = len(ImportLine.model_fields) + len(_SET_BY_SESSION)
@@ -70,8 +71,9 @@ def _narrow(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def _export_line(doc: dict[str, Any]) -> dict[str, Any]:
     return {
         "dashboard_id": doc["dashboard_id"],
-        "schema_version": doc["schema_version"],
-        **{k: doc[k] for k in DashboardFields.model_fields},
+        "schema_version": DASHBOARD_SCHEMA_VERSION,
+        # a dashboard stored before schema 2 has no cluster_id: it exports as null
+        **{k: doc.get(k) for k in DashboardFields.model_fields},
     }
 
 

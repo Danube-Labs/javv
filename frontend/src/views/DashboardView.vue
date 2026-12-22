@@ -29,6 +29,7 @@ import DashboardGrid from '@/components/dashboards/DashboardGrid.vue'
 import PanelSettings from '@/components/dashboards/PanelSettings.vue'
 import RemoveDashboardDialog from '@/components/dashboards/RemoveDashboardDialog.vue'
 import SaveBar from '@/components/settings/SaveBar.vue'
+import DashboardClusterSwitch from '@/components/dashboards/DashboardClusterSwitch.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -37,7 +38,7 @@ import UiSegControl from '@/components/ui/UiSegControl.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { useCsvExport } from '@/composables/useCsvExport'
 import { useStretchWidth } from '@/composables/useStretchWidth'
-import { detailsChange, detailsOf, sameDetails, type DashboardDetails, type Sharing } from '@/dashboards/details'
+import { detailsChange, detailsOf, openingCluster, sameDetails, type DashboardDetails, type Sharing } from '@/dashboards/details'
 import {
   addedPanel,
   editRefusal,
@@ -81,6 +82,8 @@ interface DashboardDoc {
   description: string
   owner: string
   scanner: ScannerLens
+  /** missing on a dashboard stored before issue 1409 */
+  cluster_id?: string | null
   panels: DashboardPanel[]
   sharing: Sharing
   roles: string[]
@@ -103,9 +106,12 @@ const headCard = ref<HTMLElement | null>(null)
 useStretchWidth(headCard)
 const notFound = ref(false)
 const failedStatus = ref<number | null>(null)
+/** the dashboard whose saved cluster this open has applied (below) */
+let openedOn: string | null = null
 
 async function load(id: string) {
   dash.value = null
+  openedOn = null
   notFound.value = false
   failedStatus.value = null
   try {
@@ -123,6 +129,19 @@ watch(
   () => route.params.id,
   (id) => {
     if (typeof id === 'string') void load(id)
+  },
+  { immediate: true },
+)
+/** Each open of a dashboard selects its saved cluster while the cluster list has it (issue
+ *  1409). It waits for that list: the shell sets the cluster of the link when the list arrives,
+ *  and that set must come first. A pick in the head after that lasts until the page opens again. */
+watch(
+  () => [dash.value, clusterStore.loaded && !clusterStore.failed] as const,
+  ([doc, listed]) => {
+    if (!doc || !listed || openedOn === doc.dashboard_id) return
+    openedOn = doc.dashboard_id
+    const saved = openingCluster(doc, clusterStore.clusters)
+    if (saved && saved !== clusterStore.selectedId) clusterStore.select(saved)
   },
   { immediate: true },
 )
@@ -286,6 +305,7 @@ async function save() {
         </template>
       </div>
       <div v-if="dash" class="head-actions">
+        <DashboardClusterSwitch />
         <UiSegControl v-model="scanner" :options="SCANNER_SWITCH_OPTS" label="Scanner" head />
         <!-- the save bar holds the only ways out of unsaved changes: Discard and Save changes -->
         <template v-if="editing">

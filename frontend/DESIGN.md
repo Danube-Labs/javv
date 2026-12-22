@@ -450,6 +450,11 @@ small glyph keeps its thin letter (600) and its 7px corner, and gets only the co
 The head of a cluster card is a band of 10% of the tone, with a line of 25%. Options A1 (the glyph
 only) and A2 (the glyph and the name) lost to A3.
 
+**The cluster switch of a dashboard (operator ruling 2026-12-21 on pictures, issue 1409, K2).** A
+head `UiButton` (`control`, `head`) with the small glyph, the name and a chevron, next to the scanner
+switch. It opens `ClusterMenu`, the one menu of the clusters, which the switcher of the top bar opens
+too. K1, a `UiSelect` in the head, lost: the operator wanted the menu of the top bar.
+
 **The state dot of the selected cluster ("Inline", operator ruling 2026-12-10).** A 6px dot stands
 before the cluster name in the switcher. It reads the data of the two banners (`system/clusterDot.ts`):
 - gray after the retirement

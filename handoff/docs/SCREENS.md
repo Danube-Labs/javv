@@ -1567,7 +1567,7 @@ that the page cannot read leave the import done or still at work. In these three
 says what a second import does in each mode. The list reads again after each answer.
 
 **Read page (`/dashboards/:id`):** the head card with the name, the description, who can see it, the owner, when it changed and the selected cluster. On the right,
-the scanner switch (`UiSegControl`, the Overview options) and **Export**. While the dashboard
+the cluster switch, the scanner switch (`UiSegControl`, the Overview options) and **Export**. While the dashboard
 loads, the head card shows `Dashboard` and no actions. It stretches when the name arrives (issue
 902). The page ignores a late answer for a dashboard that the user left.
 - **Panels:** in blocks (`pageBlocks` in `dashboards/layout.ts`,
@@ -1584,6 +1584,20 @@ loads, the head card shows `Dashboard` and no actions. It stretches when the nam
   renders again only the panels that follow it, so the other panels do not read their data again.
 - **Data:** each panel reads its own data at the selected cluster, T and window (D8,
   DESIGN.md §10).
+- **The cluster switch (issue 1409, K2, operator ruling 2026-12-21 on pictures):** a head
+  `UiButton` with the glyph, the name and a chevron. It opens `ClusterMenu`, the menu of the
+  cluster switcher of the top bar. A pick selects the cluster of the top bar, so the switch, the
+  top bar and `?cluster=` show one cluster. The switch has no note under it.
+- **The cluster that a dashboard opens with (issue 1409, option S):** the owner sets it in the
+  details window, in the field "Data from cluster" (a `UiSelect`). The line under the box says
+  "When you open the dashboard, the panels show the data of this cluster." The first option is "The
+  cluster of the top bar", and JAVV then stores `null`.
+
+  Each open of the dashboard page selects the saved cluster (operator, 2026-12-22). That includes
+  a link with `?cluster=` of another cluster, a bookmark and Back. A pick in the cluster switch of
+  the head lasts until the page opens again. The top bar keeps the cluster after the user leaves
+  the page. A retired or deleted cluster is not in the list of clusters, so the page opens on the
+  cluster of the top bar.
 - **Panel filters (issue 999, decision 2 C):** eight panels can keep findings filters. They are
   Findings summary, Package type, Findings by namespace, Riskiest images (issue 1063), Top
   components, Top vulnerabilities (issue 1176), New findings (issue 1292) and Triage progress.

@@ -30,6 +30,7 @@ import {
   VALUE_ERROR_WORDS,
 } from '@/dashboards/files'
 import { useAuthStore } from '@/stores/auth'
+import { useClusterStore } from '@/stores/cluster'
 import { useToastStore } from '@/stores/toast'
 import DashboardsView from '@/views/DashboardsView.vue'
 
@@ -138,6 +139,24 @@ describe('the list', () => {
     await link.trigger('click', { button: 0 })
     await flushPromises()
     expect(router.currentRoute.value.path).toBe(`/dashboards/${'a'.repeat(32)}`)
+  })
+
+  it('opens a plain link: the page itself selects the saved cluster (issue 1409)', async () => {
+    signIn([])
+    const clusters = useClusterStore()
+    clusters.clusters = [
+      { cluster_id: 'c-alpha-0001', cluster_name: 'alpha' },
+      { cluster_id: 'c-beta-00002', cluster_name: 'beta' },
+    ]
+    clusters.selectedId = 'c-alpha-0001'
+    vi.mocked(listDashboardsApiV1DashboardsGet).mockResolvedValue(ok({ dashboards: [{ ...DOCS[0], cluster_id: 'c-beta-00002' }] }))
+    const { w, router } = await mountList()
+    const link = w.find('a.vc-link')
+    expect(link.attributes('href')).toBe(`/dashboards/${'a'.repeat(32)}`)
+    await link.trigger('click', { button: 0 })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(`/dashboards/${'a'.repeat(32)}`)
+    expect(clusters.selectedId).toBe('c-alpha-0001')
   })
 
   it('says it is loading, and a count it has not read is "-", not 0', async () => {

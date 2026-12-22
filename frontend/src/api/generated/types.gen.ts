@@ -191,6 +191,10 @@ export type CreateView = {
  */
 export type DashboardFields = {
     /**
+     * Cluster Id
+     */
+    cluster_id?: string | null;
+    /**
      * Description
      */
     description?: string;
@@ -862,6 +866,10 @@ export type TriagePatch = {
  * fields are not fields here, so a write of them is unrepresentable (extra=forbid).
  */
 export type UpdateDashboard = {
+    /**
+     * Cluster Id
+     */
+    cluster_id?: string | null;
     /**
      * Description
      */

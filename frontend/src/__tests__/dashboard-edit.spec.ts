@@ -371,6 +371,26 @@ describe('edit mode', () => {
     expect(patchBody().body.panels).toContainEqual(expect.objectContaining({ panel: 'findings-summary', filters }))
   })
 
+  it('a save keeps the cluster that the user picked after the open (issue 1409)', async () => {
+    const saved = { cluster_id: 'c2' }
+    vi.mocked(getDashboardApiV1DashboardsDashboardIdGet).mockResolvedValue(answer(200, doc(saved)))
+    vi.mocked(updateDashboardApiV1DashboardsDashboardIdPatch).mockResolvedValue(answer(200, doc({ ...saved, revision: 5 })))
+    const clusters = useClusterStore()
+    const list = [
+      { cluster_id: 'c1', cluster_name: 'alpha' },
+      { cluster_id: 'c2', cluster_name: 'beta' },
+    ]
+    Object.assign(clusters, { clusters: list, loaded: true })
+    const { w } = await mountView('?edit=1')
+    expect(clusters.selectedId).toBe('c2')
+    clusters.select('c1')
+    await drop({ 'triage-progress': { x: 0, y: 20 } })
+    await button(w, 'Save changes').trigger('click')
+    await flushPromises()
+    expect(updateDashboardApiV1DashboardsDashboardIdPatch).toHaveBeenCalledOnce()
+    expect(clusters.selectedId).toBe('c1')
+  })
+
   it('a drop makes the layout unsaved; a save sends the revision and the new panels', async () => {
     const { w } = await mountView('?edit=1')
     expect(w.find('.save-msg').text()).toBe('All changes saved')

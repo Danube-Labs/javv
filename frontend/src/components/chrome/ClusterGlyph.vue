@@ -8,7 +8,7 @@
  *
  * With `id` (the `cluster_id`), the tile takes the tone of the cluster (issue 1409, option A3), so
  * the same cluster has the same color on each screen. Without it, the tile is slate. `small` is
- * the 24px tile of a menu row.
+ * the 24px tile of a menu row and of the cluster switch of a dashboard.
  */
 import { computed } from 'vue'
 

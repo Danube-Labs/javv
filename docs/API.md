@@ -736,6 +736,7 @@ The fields that you set:
 | `name` | 1 to 128 characters |
 | `description` | At most 1,024 characters |
 | `scanner` | `all` (default), `trivy` or `grype`: the scanner that the dashboard opens with |
+| `cluster_id` | The cluster that the dashboard opens with, or `null` (default). The dashboard page selects it each time the dashboard opens, also from a link to another cluster. A dashboard with no cluster, or with a cluster that is not in `GET /api/v1/clusters`, opens on the selected cluster. The field has the shape of a `cluster_id`. The route does not examine that the cluster exists. In a change, `null` clears it. A dashboard of schema version 1 has no `cluster_id`. A change of such a dashboard stores it as version 2. |
 | `sharing` | `private` (default), `everyone` or `roles` |
 | `roles` | The roles that can see the dashboard, with `sharing: roles` only. At least one. |
 | `panels` | At most 24 panels |
@@ -780,8 +781,10 @@ change adds 1 to `revision`. The audit log has a row for each change (`dashboard
 #### Dashboard files
 
 A dashboard file is NDJSON: one dashboard on each line, then one summary line. A line has
-`dashboard_id`, `schema_version`, `name`, `description`, `scanner`, `panels`, `sharing` and
-`roles`. A line has no owner, user names or times. The summary line is
+`dashboard_id`, `schema_version`, `name`, `description`, `scanner`, `cluster_id`, `panels`,
+`sharing` and `roles`. The export writes `schema_version` 2. The import takes 1 and 2. A line of
+version 1 has no `cluster_id`, so its dashboard opens on the selected cluster. A line has no
+owner, user names or times. The summary line is
 `{"exported_count": N, "missing_ids": [...]}`. A missing ID is an ID that does not exist or a
 dashboard that you cannot see. The export does not need `can_export`.
 
@@ -799,7 +802,7 @@ A different type gets 415.
   `revision` in a line. JAVV sets them.
 - Each line gets the checks of `POST /api/v1/dashboards`. A `dashboard_id` has 32 lower-case
   hexadecimal characters. A line must be UTF-8. The import ignores a byte order mark at the start
-  of a line. An object in a line has at most 14 fields. A field that is in an object two times
+  of a line. An object in a line has at most 15 fields. A field that is in an object two times
   counts two times.
 - A line can have a role from a different JAVV. If this JAVV has no role with that name, the
   line gets 422 (`unknown_role`), and the line does not make a dashboard.

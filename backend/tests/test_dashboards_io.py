@@ -8,6 +8,7 @@ sends a value of the file back (issue 842), and refuses a file over the limit be
 
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -103,6 +104,7 @@ async def test_an_exported_line_names_nobody(env) -> None:
         "name",
         "description",
         "scanner",
+        "cluster_id",  # the cluster it opens with (issue 1409): an id, never a person
         "panels",
         "sharing",
         "roles",
@@ -148,6 +150,58 @@ async def test_an_export_imports_again_with_the_importer_as_owner(env) -> None:
     rows = await _audit_rows(client, new_id)
     assert [row["action"] for row in rows] == ["dashboard_create"]
     assert rows[0]["actor"] == importer.username
+
+
+async def test_an_export_keeps_the_saved_cluster_and_imports_it_again(env) -> None:
+    """Issue 1409: a line of schema 2 carries the cluster the dashboard opens with. A line of
+    schema 1 has none, so its dashboard opens on the cluster of the top bar."""
+    user, client = env
+    author = await user(EDIT)
+    made = await _create(author, cluster_id="c-alpha-0001")
+    exported = (
+        await author.get(
+            "/api/v1/dashboards/export.ndjson", params={"dashboard_id": made["dashboard_id"]}
+        )
+    ).text
+    line = json.loads(exported.splitlines()[0])
+    assert line["schema_version"] == 2 and line["cluster_id"] == "c-alpha-0001"
+
+    importer = await user(EDIT)
+    out = (await _import(importer, exported, copy="true")).json()
+    copy = (await importer.get(f"/api/v1/dashboards/{out['results'][0]['dashboard_id']}")).json()
+    assert copy["cluster_id"] == "c-alpha-0001"
+
+    r = await _import(importer, _file(_line()))
+    assert r.status_code == 200 and r.json()["created"] == 1, r.text
+    old = (
+        await importer.get(f"/api/v1/dashboards/{r.json()['results'][0]['dashboard_id']}")
+    ).json()
+    assert old["cluster_id"] is None and old["schema_version"] == 2
+
+    bad = await _import(importer, _file(_line(schema_version=3)))
+    assert bad.json()["invalid"] == 1
+
+
+async def test_a_dashboard_stored_before_the_saved_cluster_exports_as_schema_2(env) -> None:
+    """A stored dashboard of schema 1 has no cluster_id. After an upgrade, each one is like this."""
+    user, client = env
+    author = await user(EDIT)
+    made = await _create(author)
+    old = {k: v for k, v in made.items() if k != "cluster_id"} | {"schema_version": 1}
+    await client.index(
+        index="system-dashboards", id=made["dashboard_id"], body=old, params={"refresh": "true"}
+    )
+    r = await author.get(
+        "/api/v1/dashboards/export.ndjson", params={"dashboard_id": made["dashboard_id"]}
+    )
+    assert r.status_code == 200, r.text
+    line = _lines(r)[0]
+    assert line["schema_version"] == 2 and line["cluster_id"] is None
+
+
+def test_the_api_page_gives_the_limit_of_fields() -> None:
+    text = (Path(__file__).parents[2] / "docs" / "API.md").read_text(encoding="utf-8")
+    assert f"An object in a line has at most {dashboards_io._MAX_KEYS} fields." in text
 
 
 async def test_the_import_ignores_a_forged_owner_and_authors(env) -> None:

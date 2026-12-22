@@ -61,8 +61,10 @@ import {
   NO_ROLE_NOTE,
   createFailureCopy,
   detailsChange,
+  detailsOf,
   detailsProblem,
   newDashboardBody,
+  openingCluster,
   removeFailureCopy,
   roleOptions,
   toggled,
@@ -101,6 +103,7 @@ const details = (over: Partial<DashboardDetails> = {}): DashboardDetails => ({
   name: 'Weekly risk review',
   description: '',
   scanner: 'all',
+  cluster_id: null,
   sharing: 'roles',
   roles: ['triager'],
   ...over,
@@ -162,10 +165,26 @@ describe('the details rules', () => {
       name: 'Mine',
       description: '',
       scanner: 'all',
+      cluster_id: null,
       sharing: 'everyone',
       roles: [],
       panels: [],
     })
+  })
+
+  it('the saved cluster (issue 1409): a change sets or clears it, and only a listed one opens', () => {
+    expect(detailsChange(details(), details({ cluster_id: 'c-alpha-0001' }))).toEqual({ cluster_id: 'c-alpha-0001' })
+    expect(detailsChange(details({ cluster_id: 'c-alpha-0001' }), details())).toEqual({ cluster_id: null })
+    expect(detailsChange(details({ cluster_id: 'c-a' }), details({ cluster_id: 'c-a' }))).toEqual({})
+    // a dashboard stored before the field has none
+    const { cluster_id: _gone, ...old } = details({ cluster_id: 'x' })
+    expect(detailsOf(old).cluster_id).toBeNull()
+    const listed = [{ cluster_id: 'c-alpha-0001' }, { cluster_id: 'c-beta-00002' }]
+    expect(openingCluster({ cluster_id: 'c-beta-00002' }, listed)).toBe('c-beta-00002')
+    // retired or deleted: not listed, so the top bar keeps its cluster
+    expect(openingCluster({ cluster_id: 'c-gone-00003' }, listed)).toBeNull()
+    expect(openingCluster({ cluster_id: null }, listed)).toBeNull()
+    expect(openingCluster({}, listed)).toBeNull()
   })
 
   it('the window offers the listed roles and a saved role that the list does not have', () => {
@@ -231,6 +250,10 @@ describe('the details window', () => {
       ['gone role', 'true'],
     ])
     expect(w.find('label[for="dash-name"]').exists()).toBe(true)
+    expect(w.find('label[for="dash-cluster"]').text()).toBe('Data from cluster')
+    expect(w.find('select#dash-cluster').element.parentElement?.textContent).toContain(
+      'When you open the dashboard, the panels show the data of this cluster.',
+    )
     expect(w.find('input#dash-name').attributes('maxlength')).toBe('128')
     expect(w.find('input#dash-description').attributes('maxlength')).toBe('1024')
     expect(w.find('input#dash-name').classes()).toContain('set-input--prose')
@@ -252,7 +275,7 @@ describe('the details window', () => {
     expect(button(w, 'Apply').attributes('disabled')).toBeUndefined()
     await button(w, 'Apply').trigger('click')
     expect(w.emitted('apply')).toEqual([
-      [{ name: 'Monday review', description: '', scanner: 'grype', sharing: 'roles', roles: ['viewer'] }],
+      [{ name: 'Monday review', description: '', scanner: 'grype', cluster_id: null, sharing: 'roles', roles: ['viewer'] }],
     ])
   })
 
@@ -437,7 +460,7 @@ describe('New dashboard on the list', () => {
     await dialogButton(w, 'Create').trigger('click')
     await flushPromises()
     expect(vi.mocked(createDashboardApiV1DashboardsPost).mock.calls[0]![0]).toEqual({
-      body: { name: 'Mine', description: '', scanner: 'all', sharing: 'private', roles: [], panels: [] },
+      body: { name: 'Mine', description: '', scanner: 'all', cluster_id: null, sharing: 'private', roles: [], panels: [] },
     })
     expect(router.currentRoute.value.fullPath).toBe(`/dashboards/${ID}?edit=1`)
   })

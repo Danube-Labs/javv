@@ -41,6 +41,8 @@ the change touches. Three tips have rulings:
   (`top-bar.spec.ts`). A named variant, such as `.time-range-hist`, can set its own rim and text.
 - A cluster glyph is `components/chrome/ClusterGlyph.vue`. Never draw a glyph of your own. Give it
   the `cluster_id` (`id`), so it takes the tone of the cluster. `small` gives the 24px glyph of a menu.
+- The menu of the clusters is `components/chrome/ClusterMenu.vue` (issue 1409, K2): the top-bar
+  switcher and the cluster switch of a dashboard open it. Never build another list of clusters.
 - The state dot of the cluster reads `stores/freshness.ts`, which the freshness banner fills. Do not
   send a second freshness read for it.
 - The collapse button of the sidebar is the first item of its head in the two states (option C).

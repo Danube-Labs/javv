@@ -118,7 +118,7 @@ def _sweep_residue() -> None:
             params={"refresh": "true", "conflicts": "proceed", "ignore_unavailable": "true"},
             json={"query": {"prefix": {"username": _RESIDUE_USER_PREFIX}}},
         )
-        c.post(  # a dashboard holds no cluster, so its test owner marks it (issue 440)
+        c.post(  # a dashboard belongs to no cluster, so its test owner marks it (issue 440)
             "/system-dashboards/_delete_by_query",
             params={"refresh": "true", "conflicts": "proceed", "ignore_unavailable": "true"},
             json={"query": {"prefix": {"owner": _RESIDUE_USER_PREFIX}}},

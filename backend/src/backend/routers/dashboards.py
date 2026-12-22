@@ -32,6 +32,7 @@ from pydantic import (
 from backend.audit.writer import append_field_change
 from backend.auth.capabilities import ROLES_INDEX, holds, require_capability
 from backend.auth.principal import Principal, get_current_principal
+from backend.core.identifiers import ClusterId
 from backend.dashboards.catalog import (
     AUDIT_FILTER_PANELS,
     FILTER_PANELS,
@@ -50,7 +51,8 @@ Authenticated = Annotated[Principal, Depends(get_current_principal)]
 CanEdit = Annotated[Principal, Depends(require_capability("can_edit_dashboards"))]
 
 DASHBOARDS_INDEX = "system-dashboards"
-DASHBOARD_SCHEMA_VERSION = 1
+# 2: the cluster a dashboard opens with (issue 1409); a stored dashboard of version 1 has none
+DASHBOARD_SCHEMA_VERSION = 2
 MAX_PANELS = 24  # ruling Q2: a full dashboard measured 590 ms for its 24 panel reads
 MAX_DASHBOARDS = 1_000  # ruling D9: the list ceiling, as for the saved views
 _MAX_Y = 1_000  # 24 panels of at most 26 rows each fit with room to spare
@@ -145,6 +147,9 @@ class DashboardFields(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     description: str = Field(default="", max_length=1024)
     scanner: Literal["all", "trivy", "grype"] = "all"  # the switch the dashboard opens with
+    # the cluster the dashboard opens with (issue 1409); none, or a cluster that is gone, opens on
+    # the cluster of the top bar. A user sees each cluster, so the id tells nobody anything new
+    cluster_id: ClusterId | None = None
     panels: list[DashboardPanel] = Field(default_factory=list, max_length=MAX_PANELS)
     sharing: Literal["private", "everyone", "roles"] = "private"
     roles: list[_RoleName] = Field(default_factory=list, max_length=32)
@@ -178,6 +183,8 @@ class UpdateDashboard(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
     description: str | None = Field(default=None, max_length=1024)
     scanner: Literal["all", "trivy", "grype"] | None = None
+    # null clears the saved cluster, so the dashboard opens on the cluster of the top bar
+    cluster_id: ClusterId | None = None
     panels: list[DashboardPanel] | None = Field(default=None, max_length=MAX_PANELS)
     sharing: Literal["private", "everyone", "roles"] | None = None
     roles: list[_RoleName] | None = Field(default=None, max_length=32)
@@ -310,7 +317,8 @@ async def create_doc(
         "revision": 1,
         "schema_version": DASHBOARD_SCHEMA_VERSION,
     }
-    # a dashboard holds no cluster (the cluster picker applies at read time, D8): a fleet-wide row
+    # the audit row of a dashboard is fleet-wide: its saved cluster is only the cluster that it
+    # opens with (issue 1409), and each panel reads the selected cluster at view time (D8)
     await append_field_change(
         client,
         actor=principal.user_id,
@@ -353,8 +361,11 @@ async def update_dashboard(
     client = cast(Any, request.app.state.opensearch)
     doc, cas = await _visible_or_404(client, principal, dashboard_id)
     _check_write(principal, doc, body.revision)
-    current = {k: doc[k] for k in DashboardFields.model_fields}
+    # a dashboard stored before schema 2 has no cluster_id
+    current = {k: doc[k] for k in DashboardFields.model_fields if k in doc}
     change = body.model_dump(exclude_unset=True, exclude={"revision"}, exclude_none=True)
+    if "cluster_id" in body.model_fields_set:  # an explicit null clears it
+        change["cluster_id"] = body.cluster_id
     # The stored panels are checked only when the change sends panels: a new measurement of the
     # heights must not refuse a change of the name to a dashboard it made overlap (ruling of
     # 2026-10-25).
@@ -380,6 +391,7 @@ async def update_dashboard(
         "updated_by": principal.username,
         "updated_at": datetime.now(UTC).isoformat(),
         "revision": doc["revision"] + 1,
+        "schema_version": DASHBOARD_SCHEMA_VERSION,
     }
     await append_field_change(
         client,
