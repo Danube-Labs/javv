@@ -181,3 +181,62 @@ def test_a_push_with_no_digest_stops_it(tmp_path: Path) -> None:
     assert run.returncode == 1
     assert "helm push printed no digest" in run.stderr
     assert run.stdout == ""
+
+
+# fails the first $FAILS pushes of each chart with $MESSAGE, then pushes as the one above does
+_FAKE_HELM_SLOW_REGISTRY = """#!/bin/sh
+if [ "$1" = push ]; then
+  echo "$2" >>"$HOME/pushes.log"
+  if [ "$(grep -cxF "$2" "$HOME/pushes.log")" -le FAILS ]; then
+    echo 'Error: MESSAGE' >&2
+    exit 1
+  fi
+fi
+""" + _FAKE_HELM_PUSH.removeprefix("#!/bin/sh\n")
+_NOT_FOUND = f'failed to perform "Tag" on destination: sha256:{"a" * 64}: not found'
+
+
+def _push_to_slow_registry(
+    tmp_path: Path, fails: int, message: str = _NOT_FOUND
+) -> tuple[subprocess.CompletedProcess[str], list[str], list[str]]:
+    """The run, the packages in the order of their pushes, and the waits."""
+    out = tmp_path / "out"
+    assert _run(tmp_path, "package", VERSION, str(out)).returncode == 0
+    helm = _FAKE_HELM_SLOW_REGISTRY % shutil.which("helm")
+    fake = {
+        "helm": helm.replace("FAILS", str(fails)).replace("MESSAGE", message),
+        "sleep": '#!/bin/sh\necho "$1" >>"$HOME/sleeps.log"\n',
+    }
+    run = _run(tmp_path, "push", str(out), "oci://localhost:5000/charts", tools=fake)
+    sleeps = tmp_path / "sleeps.log"
+    return (
+        run,
+        (tmp_path / "pushes.log").read_text().splitlines(),
+        sleeps.read_text().splitlines() if sleeps.exists() else [],
+    )
+
+
+def test_a_registry_that_shows_a_chart_late_gets_the_same_package_again(tmp_path: Path) -> None:
+    run, pushes, sleeps = _push_to_slow_registry(tmp_path, fails=2)
+    assert run.returncode == 0, run.stderr
+    # stdout holds only what cosign signs: the words about a retry go to stderr
+    assert [line.split("@")[0] for line in run.stdout.splitlines()] == [
+        f"localhost:5000/charts/{c}" for c in sorted(CHARTS)
+    ]
+    assert len(pushes) == 9 and len(set(pushes)) == 3
+    assert len(sleeps) == 6
+    assert "not found" in run.stderr
+
+
+def test_a_registry_that_never_shows_the_chart_stops_the_release(tmp_path: Path) -> None:
+    run, pushes, sleeps = _push_to_slow_registry(tmp_path, fails=99)
+    assert run.returncode == 1
+    assert len(pushes) == 10 and len(sleeps) == 9  # the first chart only, and no wait at the end
+    assert _NOT_FOUND in run.stderr and run.stdout == ""
+
+
+def test_a_push_that_fails_for_another_reason_is_not_tried_again(tmp_path: Path) -> None:
+    run, pushes, sleeps = _push_to_slow_registry(tmp_path, fails=99, message="denied: no access")
+    assert run.returncode == 1
+    assert len(pushes) == 1 and sleeps == []
+    assert "denied: no access" in run.stderr

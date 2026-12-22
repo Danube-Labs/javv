@@ -23,7 +23,8 @@ discipline (see [git-workflow.md](git-workflow.md)) is the input that drives all
   `release-please.yml` does that in the same run, and verifies the signatures signed out. The
   `Publish charts` job then publishes the three Helm charts at `oci://ghcr.io/danube-labs/charts`
   under the same version, each signed (issue 725), with the scanner images pinned by digest in
-  `javv-scanner`. It runs only after the images are published. If either job fails, the release notes
+  `javv-scanner`. The registry can take a chart and show it only later. The job then waits and pushes
+  the same package again, for 5 minutes at most. It runs only after the images are published. If either job fails, the release notes
   say so at the top. The `Publish docs` job runs last: it publishes the release's operator docs
   as its `major.minor` version and as `latest`, which the docs site opens on (issue 639). It adds
   no note when it fails; the site keeps opening the version before until the job is re-run. When the cause is outside the workflow (a registry or Sigstore outage), re-run

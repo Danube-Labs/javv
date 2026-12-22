@@ -10,7 +10,7 @@
 #     tag. An image that does not verify stops the release.
 #
 #   development/scripts/publish-charts.sh push <out dir> <oci registry> [helm push args...]
-#     Pushes each package, then prints "<registry host and path>/<chart>@<digest>" per chart,
+#     Pushes each package, and pushes it again while the registry does not show it yet. Then prints "<registry host and path>/<chart>@<digest>" per chart,
 #     the form cosign signs.
 #
 # Requires helm, yq, jq, docker (buildx imagetools, for the digests) and cosign.
@@ -21,6 +21,8 @@ CHARTS=(javv-opensearch javv javv-scanner)
 SCANNERS=(trivy grype)
 SCANNER_IDENTITY='^https://github\.com/Danube-Labs/javv(-poc)?/\.github/workflows/scanner-images\.yml@refs/(heads/main|tags/scanner-v.+)$'
 ISSUER=https://token.actions.githubusercontent.com
+PUSH_TRIES=10
+PUSH_WAIT_SECONDS=30
 
 package() {
   local version=$1 out=$2 chart scanner repo tag digest
@@ -63,11 +65,26 @@ package() {
   done
 }
 
+# ghcr can take a chart and show it only later. `helm push` then uploads the chart, and its tag
+# fails with "not found". A push of the same package gives the same digest, so it finds the first
+# upload once the registry shows it. Any other error stops at once.
+push_one() {
+  local tgz=$1 registry=$2 try pushed
+  shift 2
+  for ((try = 1; ; try++)); do
+    pushed=$(helm push "$tgz" "$registry" "$@" 2>&1) && { echo "$pushed"; return 0; }
+    echo "$pushed" >&2
+    [[ $pushed == *'"Tag" on destination'*': not found'* ]] && [ "$try" -lt "$PUSH_TRIES" ] || return 1
+    echo "the registry does not show $(basename "$tgz") yet: try $try of $PUSH_TRIES, wait ${PUSH_WAIT_SECONDS}s" >&2
+    sleep "$PUSH_WAIT_SECONDS"
+  done
+}
+
 push() {
   local out=$1 registry=$2 tgz chart pushed digest
   shift 2
   for tgz in "$out"/*.tgz; do
-    pushed=$(helm push "$tgz" "$registry" "$@" 2>&1) || { echo "$pushed" >&2; exit 1; }
+    pushed=$(push_one "$tgz" "$registry" "$@") || exit 1
     digest=$(sed -n 's/^Digest: //p' <<<"$pushed")
     chart=$(helm show chart "$tgz" | yq -r .name)
     case "$digest" in
