@@ -148,7 +148,8 @@ describe('style rules: one shared press (issue 1409)', () => {
   const MOVES = /(?:^|[;{\s])(?:transform|translate|scale|rotate|top|right|bottom|left|inset(?:-[a-z-]+)?|margin(?:-[a-z-]+)?)\s*:\s*(?!none\b)[^\s;}][^;}]*/
   const pressMoves = (css: string): string[] =>
     [...withoutCssComments(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter((m) => /:active\b/.test(m[1]!) && MOVES.test(m[2]!))
+      // the ::before or ::after of a pressed surface can move: the surface itself stays
+      .filter((m) => m[1]!.split(',').some((sel) => /:active\b/.test(sel) && !/::(before|after)\s*$/.test(sel)) && MOVES.test(m[2]!))
       .map((m) => m[1]!.trim())
   const styles = (rel: string): string => {
     const source = readFileSync(join(SRC, rel), 'utf8')
@@ -177,6 +178,8 @@ describe('style rules: one shared press (issue 1409)', () => {
     expect(pressMoves('.x:active {\n  background: var(--control-active-bg);\n  padding-top: 2px;\n  border-left: 0;\n}')).toEqual([])
     expect(pressMoves('.x:has(.y:active) {\n  transform: none;\n}')).toEqual([])
     expect(pressMoves('.x:hover {\n  transform: translateY(-1px);\n}')).toEqual([])
+    expect(pressMoves('.x:active::after {\n  top: -2px;\n}')).toEqual([])
+    expect(pressMoves('.x:active::after, .y:active {\n  top: 1px;\n}')).toHaveLength(1)
   })
 
   it('base.css holds the skin: the token, the sink, the card that its link covers and reduced motion', () => {

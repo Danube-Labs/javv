@@ -951,6 +951,10 @@ button.stat-cell:hover .cell-go,
 .tbl tbody tr:first-child .cell-actionable .val-act-btn {
   color: var(--slate);
 }
+/* a press fills the button with the slate, so its mark turns light again */
+.tbl tbody tr:first-child .cell-actionable .val-act-btn:active {
+  color: var(--table-head-fg);
+}
 /* The divider, drawn from the EXCLUDE button back into the gap (operator ruling 2026-07-28,
    re-run after the corners went square — the rule fringed on the rounded build and lost, then
    won on this one). It rides `.val-act-not::after`, which the mark rules leave unused on that
@@ -1558,6 +1562,14 @@ textarea.set-input {
   }
   .press-card:has(.press-card-link:active) .press-card-link.press-card-link:active::after {
     top: -2px;
+  }
+  /* the ::before of a value button is its mark: the box grows, and the mark keeps its place */
+  .val-act-btn:active::before {
+    inset: -2px -1px auto;
+    width: auto;
+    height: 10px;
+    padding: 8px 4px 0;
+    background-clip: content-box;
   }
 }
 @media (prefers-reduced-motion: reduce) {

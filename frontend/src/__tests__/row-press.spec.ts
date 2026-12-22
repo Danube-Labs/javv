@@ -102,6 +102,14 @@ describe('a pressed surface keeps the click on its first pixel', () => {
     expect(motion).toMatch(/content: '';\s*position: absolute;\s*inset: -2px -1px 100%;/)
   })
 
+  it('a value button and the current sidebar item, whose ::before is taken, do it in their own way', () => {
+    expect(motion).toMatch(/\.val-act-btn:active::before \{\s*inset: -2px -1px auto;[^}]*background-clip: content-box;/)
+    // the mark stays where it is at rest: 3px from the left and 6px from the top, 2px high
+    expect(motion).toMatch(/height: 10px;\s*padding: 8px 4px 0;/)
+    const side = withoutCssComments(readFileSync(join(SRC, 'components/chrome/SideNav.vue'), 'utf8'))
+    expect(side).toMatch(/\.side-item\.router-link-active:active::after \{\s*content: '';\s*position: absolute;\s*inset: -2px -1px 100%;/)
+  })
+
   it('a card does it with the ::after of its link', () => {
     expect(motion).toMatch(/\.press-card-link\.press-card-link:active::after \{\s*top: -2px;/)
   })

@@ -289,6 +289,15 @@ onMounted(async () => {
   border-radius: 0 3px 3px 0;
   background: var(--coral);
 }
+/* the ::before of the current item is its coral bar, so its ::after keeps the click on the first
+   pixel (the press skin of base.css) */
+@media (prefers-reduced-motion: no-preference) {
+  .side-item.router-link-active:active::after {
+    content: '';
+    position: absolute;
+    inset: -2px -1px 100%;
+  }
+}
 .collapsed .side-item.router-link-active::before {
   left: -10px;
 }
