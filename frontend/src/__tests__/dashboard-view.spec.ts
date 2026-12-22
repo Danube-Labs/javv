@@ -66,7 +66,7 @@ vi.mock('@/dashboards/catalog', () => ({
         framed: true,
         props: (ctx: { clusterId: string }) => ({ query: { cluster_id: ctx.clusterId } }),
       },
-      // the panel that counts scans, not findings (issue 1293)
+      // the panel that counts images, not findings (issue 1293)
       'scan-ingest': {
         id: 'scan-ingest',
         name: 'Scan ingest',
@@ -76,7 +76,7 @@ vi.mock('@/dashboards/catalog', () => ({
         usesScanner: true,
         framed: false,
         takesFilters: true,
-        counts: 'scans',
+        counts: 'images',
         props: () => ({}),
       },
       // the panel with audit filters (issue 1063)
@@ -296,7 +296,7 @@ describe('the read page', () => {
     const { w } = await mountView()
     await w.find('.dash-corner button').trigger('click')
     await flushPromises()
-    expect(w.find('.pf-intro').text()).toBe('The numbers of this panel count only these scans.')
+    expect(w.find('.pf-intro').text()).toBe('The numbers of this panel count only these images.')
   })
 
   it('draws each panel with the cluster and the scanner the owner saved', async () => {

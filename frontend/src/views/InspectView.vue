@@ -16,6 +16,7 @@ import InspectRail from '@/components/system/InspectRail.vue'
 import RepairActionsCard from '@/components/system/RepairActionsCard.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import UiCopyButton from '@/components/ui/UiCopyButton.vue'
 import UiSegControl from '@/components/ui/UiSegControl.vue'
 import UiTextBox from '@/components/ui/UiTextBox.vue'
 import { logger } from '@/lib/logger'
@@ -204,8 +205,11 @@ const budgetPct = computed(() =>
           </div>
           <div class="pane">
             <div class="pane-label">
-              Response
-              <span v-if="tookMs !== null" class="quiet">took {{ tookMs }} ms</span>
+              <span>
+                Response
+                <span v-if="tookMs !== null" class="quiet">took {{ tookMs }} ms</span>
+              </span>
+              <UiCopyButton v-if="responseText" :text="responseText" variant="control" label="Copy the response" />
             </div>
             <pre v-if="responseText" class="response">{{ responseText }}</pre>
             <p v-else class="response-empty">Run a query. The answer of OpenSearch shows here, as OpenSearch sends it.</p>
@@ -323,7 +327,9 @@ const budgetPct = computed(() =>
   color: var(--soft);
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
+  /* the height of the Copy button of the Response pane, so the two panes start at one line */
+  min-height: 30px;
   margin-bottom: 8px;
 }
 .pane-label .quiet {

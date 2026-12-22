@@ -2,14 +2,17 @@
  * scan runs per day, one bar series per scanner — never merged). */
 import type { BarSeriesOption, EChartsOption } from 'echarts'
 
-import { dayLabel } from '@/lib/format'
+import { dayLabel, fmt } from '@/lib/format'
 import { CHART_SCANNER, CHART_UI } from '@/styles/tokens'
 
 import { chartTooltip } from './chartTooltip'
 
+/** `scans` is the value of the bar: the images on Scan ingest (issue 1409), the refused pushes on
+ *  Failed ingests. `runs`, when there, goes after the value in the hover. */
 export interface ScanPoint {
   date: string
   scans: number
+  runs?: number
 }
 export type ScanActivityData = Partial<Record<'trivy' | 'grype', ScanPoint[]>>
 
@@ -29,7 +32,7 @@ export function buildScanActivityOption(series: ScanActivityData, unit?: string)
         name: scanner,
         type: 'bar' as const,
         cursor: 'default',
-        data: rows.map((p) => p.scans),
+        data: rows.map((p) => (p.runs ? { value: p.scans, tip: `${fmt(p.runs)} ${p.runs === 1 ? 'run' : 'runs'}` } : p.scans)),
         itemStyle: { color: CHART_SCANNER[scanner], borderRadius: [2, 2, 0, 0] as number[] },
         barMaxWidth: 14,
       },

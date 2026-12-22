@@ -362,6 +362,40 @@
   --bar-control-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(5, 8, 11, 0.55);
   --bar-control-press-edge: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 0 0 rgba(5, 8, 11, 0);
   --bar-icon-hover-line: rgba(255, 255, 255, 0.24); /* the bell: no fill at rest */
+  /* the light rim of a cluster glyph on the slate bar: a deep tone has a weak edge there (issue 1409) */
+  --bar-glyph-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+
+  /* -- cluster identity (issue 1409, operator ruling 2026-12-21, option A3): one deep tone for each
+     cluster, picked from its cluster_id (lib/clusterColor.ts). A tone names which cluster it is,
+     never a severity or a state, so the set keeps away from red, orange and yellow. The letter of a
+     glyph (--side-brand-fg) on each tone is 6.66 to 8.24 to 1, and --soft on the band of a card
+     head is 4.91 to 5.00 to 1 (cluster-color.spec.ts) */
+  --cluster-1: #1f4e79; /* blue */
+  --cluster-2: #3b3f8f; /* indigo */
+  --cluster-3: #5b3a7a; /* plum */
+  --cluster-4: #1e5a6b; /* petrol */
+  --cluster-5: #2e5b3c; /* pine */
+  --cluster-6: #5e4a2c; /* umber */
+  --cluster-7: #3a4a5c; /* steel */
+  --cluster-8: #6e2f57; /* mulberry */
+  /* the band of a cluster card head and its line: 10% and 25% of the tone on the card, derived as
+     the -bg and -line of a severity are */
+  --cluster-1-band: color-mix(in srgb, var(--cluster-1) 10%, var(--card));
+  --cluster-1-band-line: color-mix(in srgb, var(--cluster-1) 25%, var(--card));
+  --cluster-2-band: color-mix(in srgb, var(--cluster-2) 10%, var(--card));
+  --cluster-2-band-line: color-mix(in srgb, var(--cluster-2) 25%, var(--card));
+  --cluster-3-band: color-mix(in srgb, var(--cluster-3) 10%, var(--card));
+  --cluster-3-band-line: color-mix(in srgb, var(--cluster-3) 25%, var(--card));
+  --cluster-4-band: color-mix(in srgb, var(--cluster-4) 10%, var(--card));
+  --cluster-4-band-line: color-mix(in srgb, var(--cluster-4) 25%, var(--card));
+  --cluster-5-band: color-mix(in srgb, var(--cluster-5) 10%, var(--card));
+  --cluster-5-band-line: color-mix(in srgb, var(--cluster-5) 25%, var(--card));
+  --cluster-6-band: color-mix(in srgb, var(--cluster-6) 10%, var(--card));
+  --cluster-6-band-line: color-mix(in srgb, var(--cluster-6) 25%, var(--card));
+  --cluster-7-band: color-mix(in srgb, var(--cluster-7) 10%, var(--card));
+  --cluster-7-band-line: color-mix(in srgb, var(--cluster-7) 25%, var(--card));
+  --cluster-8-band: color-mix(in srgb, var(--cluster-8) 10%, var(--card));
+  --cluster-8-band-line: color-mix(in srgb, var(--cluster-8) 25%, var(--card));
   /* the state dot of the cluster on the bar fill (operator ruling on review finding 2, 2026-12-10):
      the status reds and ambers are 1.6:1 and 2.1:1 there, under the 3:1 floor of a mark */
   --bar-dot-down: #ff8a80;
@@ -377,6 +411,9 @@
   /* the count of a number on a numbers strip (UiCountTo), with a soft start; it runs in script,
      not in a transition (operator 2026-12-10, issue 1347) */
   --dur-count: 700ms;
+  /* the press (operator 2026-12-21, issue 1409): each button and each surface that a user presses
+     sinks this far, through the .press skin of base.css */
+  --press-shift: 1px;
 
   /* -- layout ------------------------------------------------------------ */
   --sidebar-w: 226px;

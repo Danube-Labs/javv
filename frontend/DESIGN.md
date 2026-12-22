@@ -26,6 +26,7 @@ shadows in the slate hue (§4, §12 tip 7) set the parts apart. The app has no d
 | **Brand** | `--coral` `--coral-d` `--amber` `--teal` `--slate*` | Chrome, active nav, focus, links. **The primary button is slate (`--slate2`, hover `--slate`), not coral** (operator ruling 2026-10-29 on built specimens, issue 1004). Coral shares the red-orange of critical, KEV and "down". **The slate accent (`--slate2`) also marks a lead that is not an alarm** (operator ruling 2026-11-08 on built pictures, issue 1140, R8): first place on the Contributors podium (line and badge), the "SLA met" dot, and the one-series activity charts (`CHART_ACCENT`: Contributors, Audit log, Approval list, the Triage activity panel). The coral hover line of a clickable card stays. The cluster card of All clusters is the one ruled exception: it shows its hover by a gray edge (`--control-hover-line`), with no lift (issue 1347). Coral/amber must **never** encode severity. Teal = info only. |
 | **Severity** | `--sev-<severity>-{fg,bg,line,solid}` | **DATA ONLY.** Six D46 canonicals: `critical high medium low negligible unknown`. `negligible` is muted, never red (A-1). From script use `SEV_COLOR` / `CHART_SEV` (`@/styles/tokens`). **Chip language A (operator 2026-07-11):** `-bg`/`-line` are DERIVED from the level's `-solid` (10% / 30% flattened on white — never hand-picked pastels); weight ESCALATES: critical renders solid + inner highlight (`--chip-hi`), high the heavy `--sev-high-ring`, tails near-neutral. State pills = soft 9% tint + `--state-*-solid` dot, no ring (workflow reads quieter than severity). Alarms (KEV `--kev-grad`, SLA overdue) carry the ONE depth treatment: `inset 0 1px 0 var(--chip-hi)` + a soft drop (`--chip-crit-drop`/`--kev-drop`). The primary button has a bevel, `--shadow-primary`: a light line inside its top edge and a close drop. It is the button level of the layered shadows (operator ruling 2026-12-09 on A/B pictures, issue 1347). It replaces the flat fill of 2026-07-17. **Chart ramp (issue 659):** `CHART_SEV` also steps lighter at every level, critical to unknown, so mix bars and charts keep their bands in grayscale; critical and high stay the full solids. |
 | **Status** | `--state-<open\|stale\|ack\|resolved>-*` · `--health-{ok,degraded,down}-*` · `--kev-*` · `--scanner-{trivy,grype}-*` · `--scope-{cluster,scanner,org}` | Finding state pills, health ramp (the same ramp as the degraded banner), KEV tag, scanner tags, settings scope dots/badges (M9e — darkened from the prototype so the white badge label computes AA). **Status has its own hues (operator rulings 2026-10-02 on built specimens, issue 659):** open is rose, acknowledged is indigo; a status token is never a copy of a severity token (`tokens.spec.ts` fails one; `--health-down-fg` is the one listed leftover). **One caution amber:** `--hist-*` (viewing history, picker and banner alike), `--health-degraded-fg/-bg` and `--sla-tight-fg` share one set of values. **Overdue** is `--sla-over-bg`, the KEV maroon, not critical's red. **Lightness carries it too:** the triage bar (`--triage-seg-handled`, `--state-open-solid`, `--triage-seg-ack`, `--state-stale-line`) and the health dots (`--health-ok-dot` / `--health-degraded-dot`) are a lightness step apart, so they read in grayscale. |
+| **Identity** | `--cluster-1` to `--cluster-8` | **Which cluster it is, never a severity or a state** (operator ruling 2026-12-21 on pictures, issue 1409, option A3). The glyph of a cluster takes its tone, and the head of a cluster card a band of 10% of it. `clusterToneClass()` of `lib/clusterColor.ts` picks the tone from the `cluster_id`, so a cluster has one tone on each screen and after a rename. The 8 deep tones keep away from the severity colors (`cluster-color.spec.ts`). Two clusters can share a tone. |
 
 ### Surfaces & text
 ```
@@ -127,14 +128,15 @@ Never an icon font / emoji / other icon library in app chrome.
 bar            var(--slate), 57px with its line var(--side-foot-line)
 wide control   .bar-control (base.css): fill var(--slate3), rim var(--bar-control-line),
                edge var(--bar-control-edge); hover var(--bar-control-hover-bg) +
-               var(--bar-control-hover-line); press translateY(1px) + var(--bar-control-press-edge)
+               var(--bar-control-hover-line); press .press (1px) + var(--bar-control-press-edge)
 control text   var(--side-fg-hover)   cluster name var(--side-brand-fg)
 dim text       cluster ID, chevron, key hint: var(--side-fg), hover var(--side-fg-hover) (AA)
 past time      rim var(--amber), text var(--hist-bg), icon var(--amber)
 bell           no fill at rest; hover var(--side-control-hover-bg) + var(--bar-icon-hover-line);
-               press translateY(1px) + var(--bar-control-press-edge)
+               press .press (1px) + var(--bar-control-press-edge)
 avatar         var(--slate3), press var(--slate2), hover ring var(--slate) + var(--side-label)
-cluster glyph  ClusterGlyph: 28px, var(--r-sm), var(--text-glyph) bold, own layer
+cluster glyph  ClusterGlyph: 28px, var(--r-sm), var(--text-glyph) bold, own layer,
+               fill the tone of the cluster, rim var(--bar-glyph-rim) on the bar
 state dot      6px before the cluster name (system/clusterDot.ts): ok var(--health-ok-dot),
                silent var(--bar-dot-down), retiring var(--bar-dot-degraded), none var(--health-none-dot)
 ```
@@ -142,8 +144,9 @@ state dot      6px before the cluster name (system/clusterDot.ts): ok var(--heal
 ### Cluster cards and Needs attention (All clusters, issue 1347, operator rulings 2026-12-10 on the live page)
 ```
 cluster card     .card, edge transparent at rest, var(--control-hover-line) on hover, white fill always,
-                 press translateY(1px), focus ring on the card only
-count link       hover var(--coral-text) + underline, press top: 1px
+                 head band var(--cl-band) (10% of the tone), line var(--cl-band-line) (25%) (issue 1409, A3),
+                 press .press-card (1px), focus ring on the card only
+count link       hover var(--coral-text) + underline, press .press (1px)
 scanner box      1px dashed var(--scanner-box-line) (--soft at 45%), hover var(--scanner-<name>-bg) + -line,
                  press var(--scanner-<name>-press)
 large numbers    var(--text-card-kpi) 500, red var(--sev-critical-fg) only for a critical or KEV count above 0
@@ -385,6 +388,21 @@ issue 817):** on press the primary button sinks 1px and shrinks to 97%. A slate 
 pseudo-element whose opacity animates (transform and opacity only). Under reduced motion nothing
 moves; the darker fill and the ring still show the press. Owned by `UiButton`.
 
+**One shared press (operator ruling 2026-12-21, issue 1409, on a demo page of the options):** each
+button and each surface that a user presses sinks 1px (`--press-shift`). The `.press` skin of
+base.css holds the sink, its time `--dur-quick` and the curve `--ease-out`. Under reduced motion
+nothing moves. `UiButton` puts `.press` on each button, so each kind sinks: control, mini, quiet,
+ghost, head and wide. The primary adds its 97% and its ring (issue 817).
+
+The top bar controls, the bell and the count links of a cluster card take `.press` too. A card
+that the `::after` of its link covers takes `.press-card`, and its link takes `.press-card-link`.
+The card then sinks when a user presses that link, and not when the user presses a link inside
+the card. The skin moves `translate`, so the `transform` of an element stays its own. An element
+with a transition list of its own adds `translate` to it.
+
+The scanner switch (`UiSegControl`) does not sink: the operator kept it as it is.
+`style-rules.spec.ts` fails a press that moves an element outside base.css and `UiButton.vue`.
+
 **Screen head controls (operator ruling 2026-10-29 on built specimens, issue 1039, option D):**
 every control in a screen head is one height, 30px: the buttons and the scanner switch. A primary
 or ghost button in a head takes the padding of the `control` variant. The head sits on the page
@@ -420,7 +438,17 @@ of another class can set its own rim and text, as `.time-range-hist` does at a p
 the radius fall on whole screen pixels at 1x to 2x.
 
 With its own layer, the browser smooths the white letter in gray. With subpixel smoothing, the letter showed red and blue edges, and these
-looked pixelated at 1x to 1.5x. The menu of the switcher keeps its small glyph.
+looked pixelated at 1x to 1.5x.
+
+**The color of a cluster (operator ruling 2026-12-21 on pictures, issue 1409, option A3).** The glyph
+takes the `cluster_id` and fills with the tone of the cluster (the Identity bucket of §2). Without an
+ID it stays slate. On the slate bar, a deep tone has a weak edge, so the glyph there gets a light rim
+(`--bar-glyph-rim`). The menu of the switcher uses the same glyph in its small size of 24px. The
+small glyph keeps its thin letter (600) and its 7px corner, and gets only the color (operator,
+2026-12-22).
+
+The head of a cluster card is a band of 10% of the tone, with a line of 25%. Options A1 (the glyph
+only) and A2 (the glyph and the name) lost to A3.
 
 **The state dot of the selected cluster ("Inline", operator ruling 2026-12-10).** A 6px dot stands
 before the cluster name in the switcher. It reads the data of the two banners (`system/clusterDot.ts`):
@@ -587,6 +615,7 @@ the raw markup/CSS they encapsulate is a review failure — extend the component
 | `UiField` | mono uppercase micro-label + parenthesized `hint`, 14px band / 6px label gap (`first` zeroes the top) | any labeled control |
 | `UiDropdown` | open state + outside-mousedown + document Escape + relative anchor; `trigger`/default slots (menu markup stays yours); `t-pop` motion, or `t-pour` with `motion="t-pour"` for a menu with the dark head of a window (issue 1240) | any popover menu |
 | `UiCloseButton` | the one "✕" (issue 1140, R2, operator ruling on built pictures): at rest no fill and no line; on hover the kit wash and line with coral text; the press fill and the focus ring. A required `label` is the name for a screen reader and the hover text. `dark` is the look on a slate head (the colors of the sidebar collapse button, issue 1049); `small` fits a chip or a filter pill. `close-buttons-guard.spec.ts` fails a "×" in any template and a "✕" outside this piece | every control that closes something (a window, the side panel, a popover, a toast, a banner, a notification) or clears one value (a chip, a filter). A text button that clears takes the `close` icon of `AppIcon` (Clear all in the bell) |
+| `UiCopyButton` | a `UiButton` that copies its `text` with `copyText` (`lib/clipboard.ts`) and then says "Copied ✓". A new `text` puts "Copy" back. A browser that blocks the clipboard gets the toast of `copyText`. `variant` goes to the button, and `label` is the name for a screen reader (issue 1409) | every button that copies a text. A copy whose text is not on the screen calls `copyText` with its own words for a blocked copy (Copy diagnostics) |
 | `ModalShell` | backdrop + card + head/✕/actions, Escape + outside-click dismiss. The head is the slate band of the table heads (issue 1049). The card has no border line, only `--shadow-overlay` (issues 1127 and 1347). | every dialog |
 | `PopoverShell` | a card with an arrow next to the element it belongs to (`lib/placeBeside.ts`: right, else left, else over its top edge, else above the trigger), no backdrop, head/✕, Escape + outside-mousedown dismiss (a mousedown on its trigger leaves the decision to the trigger), focus in on open and back to the trigger on close, the genie motion `t-pour` from the tip of its arrow (issue 1240); no border line, the edge is `--pop-drop` and the card sits on whole pixels (issue 1240); `band` gives it the dark head of a window, and the arrow takes the head color when it points from the head (`arrowOnHead`, issue 1205); `under` sends it under the whole element when no side has room, centred on its trigger, else above the element | a few settings for one thing on the page that must stay in view while the user changes it (the panel settings of a dashboard; the Triage form of a finding, with `band`) |
 | `UiLoadingBar` | the 2px coral loading bar on the bottom edge of its positioned parent. It shows only after 250 ms of work and grows more slowly near the end. When the work ends, it fills and fades. It has `role="progressbar"`. The parent owns `busy` | the top bar's sign that the app works, fed by `system/pendingWork.ts` (open page changes and API requests). Also a panel that needs its own sign |

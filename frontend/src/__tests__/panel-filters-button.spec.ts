@@ -137,12 +137,12 @@ describe('the filters button of Triage activity (issue 1063)', () => {
   })
 })
 
-describe('the filters text of Scan ingest, which counts scans (issue 1293)', () => {
-  it('says that the numbers count only these scans', async () => {
-    const { w } = mountButton({ panelName: 'Scan ingest', filters: { present: true, namespace: ['shop'] }, counts: 'scans' })
+describe('the filters text of Scan ingest, which counts images (issue 1293)', () => {
+  it('says that the numbers count only these images', async () => {
+    const { w } = mountButton({ panelName: 'Scan ingest', filters: { present: true, namespace: ['shop'] }, counts: 'images' })
     await w.find('button').trigger('click')
     await flushPromises()
-    expect(popover()!.querySelector('.pf-intro')?.textContent).toBe('The numbers of this panel count only these scans.')
+    expect(popover()!.querySelector('.pf-intro')?.textContent).toBe('The numbers of this panel count only these images.')
   })
 
   it('says scans in the help of the Filters field of its settings, and findings on the other panels', () => {
@@ -158,7 +158,7 @@ describe('the filters text of Scan ingest, which counts scans (issue 1293)', () 
       w.unmount()
       return text
     }
-    expect(help('scan-ingest')).toBe('The panel counts only the scans that match these filters.')
+    expect(help('scan-ingest')).toBe('The panel counts only the images that match these filters.')
     expect(help('findings-summary')).toBe('The panel counts only the findings that match these filters.')
   })
 })

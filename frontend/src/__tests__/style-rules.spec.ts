@@ -137,6 +137,77 @@ describe('style rules — nothing else animates layout', () => {
 })
 
 /**
+ * One shared press (operator ruling 2026-12-21, issue 1409): each button and each surface that a
+ * user presses sinks --press-shift, through the .press skin of base.css. UiButton puts the skin on
+ * each button, and the primary adds its 97% (issue 817). A press that moves an element anywhere
+ * else is a copy of the skin that drifts from it, as the bell copied the press of the top bar.
+ */
+describe('style rules: one shared press (issue 1409)', () => {
+  /** a property that moves an element, with a value other than none */
+  const MOVES = /(?:^|[;{\s])(?:transform|translate|scale|rotate|top|right|bottom|left|inset(?:-[a-z-]+)?|margin(?:-[a-z-]+)?)\s*:\s*(?!none\b)[^\s;}][^;}]*/
+  const pressMoves = (css: string): string[] =>
+    [...withoutCssComments(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /:active\b/.test(m[1]!) && MOVES.test(m[2]!))
+      .map((m) => m[1]!.trim())
+  const styles = (rel: string): string => {
+    const source = readFileSync(join(SRC, rel), 'utf8')
+    if (rel.endsWith('.css')) return source
+    if (!rel.endsWith('.vue')) return ''
+    return parseSfc(source).descriptor.styles.map((st) => st.content).join('\n')
+  }
+  const HOMES = ['styles/base.css', 'components/ui/UiButton.vue']
+
+  it('no press moves an element outside base.css and UiButton.vue', () => {
+    const hits = walk(SRC)
+      .map((p) => relative(SRC, p).split('\\').join('/'))
+      .filter((rel) => !HOMES.includes(rel))
+      .flatMap((rel) => pressMoves(styles(rel)).map((sel) => `${rel}: ${sel}`))
+    expect(hits, `a press of its own; use the .press skin of base.css: ${hits.join(' | ')}`).toEqual([])
+  })
+
+  it('the check finds a planted sink and lets a press with no movement pass', () => {
+    expect(pressMoves('.x:active {\n  transform: translateY(1px);\n}')).toEqual(['.x:active'])
+    expect(pressMoves('.x :deep(.row-link:active) {\n  top: 1px;\n}')).toEqual(['.x :deep(.row-link:active)'])
+    expect(pressMoves('@media (prefers-reduced-motion: no-preference) {\n  .x:active {\n    translate: 0 1px;\n  }\n}')).toEqual(['.x:active'])
+    expect(pressMoves('.x:has(.y:active) {\n  scale: 0.97;\n}')).toEqual(['.x:has(.y:active)'])
+    for (const move of ['margin: 1px 0 -1px', 'left: 1px', 'inset-block-start: 1px', 'rotate: 1deg']) {
+      expect({ move, hits: pressMoves(`.x:active {\n  ${move};\n}`) }).toEqual({ move, hits: ['.x:active'] })
+    }
+    expect(pressMoves('.x:active {\n  background: var(--control-active-bg);\n  padding-top: 2px;\n  border-left: 0;\n}')).toEqual([])
+    expect(pressMoves('.x:has(.y:active) {\n  transform: none;\n}')).toEqual([])
+    expect(pressMoves('.x:hover {\n  transform: translateY(-1px);\n}')).toEqual([])
+  })
+
+  it('base.css holds the skin: the token, the sink, the card that its link covers and reduced motion', () => {
+    const tokens = readFileSync(join(SRC, 'styles/tokens.css'), 'utf8')
+    expect(tokens).toMatch(/--press-shift: 1px;/)
+    const base = withoutCssComments(readFileSync(join(SRC, 'styles/base.css'), 'utf8'))
+    // :where() has no specificity: a plain .press comes after .bar-control and would drop its fades
+    expect(base).toMatch(/:where\(\.press\),\s*:where\(\.press-card\) \{\s*transition: translate var\(--dur-quick\) var\(--ease-out\);\s*\}/)
+    expect(base).not.toMatch(/(?:^|[\s,}])\.press(?:-card)?\s*(?:,[^{}]*)?\{\s*transition:(?!\s*none)/)
+    expect(base).toMatch(
+      /\.press:active:not\(:disabled\),\s*\.press-card:has\(\.press-card-link:active\) \{\s*translate: 0 var\(--press-shift\);\s*\}/,
+    )
+    const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*\.press,[\s\S]*?\n\}/.exec(base)?.[0] ?? ''
+    expect(reduced).toContain('transition: none;')
+    expect(reduced).toMatch(/\.press-card:has\(\.press-card-link:active\) \{\s*translate: none;/)
+  })
+
+  it('UiButton puts the skin on each button, and its own transitions keep translate', () => {
+    const sfc = parseSfc(readFileSync(join(SRC, 'components/ui/UiButton.vue'), 'utf8')).descriptor
+    expect(sfc.template!.content).toMatch(/class="ui-btn press"/)
+    const css = withoutCssComments(sfc.styles.map((st) => st.content).join('\n'))
+    // a transition list of its own replaces the one of the skin, so each list names translate
+    const lists = [...css.matchAll(/transition:([^;]+);/g)].map((m) => m[1]!).filter((l) => l.trim() !== 'none')
+    expect(lists.length).toBeGreaterThan(1)
+    for (const list of lists.filter((l) => !/^\s*opacity\b/.test(l))) expect(list).toMatch(/\btranslate var\(--dur-quick\) var\(--ease-out\)/)
+    // the primary adds the 97% only: the sink is the skin, so a translateY here would make it 2px
+    expect(css).toMatch(/\.ui-btn--primary:active:not\(:disabled\) \{\s*transform: scale\(0\.97\);\s*\}/)
+    expect(css).not.toMatch(/translateY/)
+  })
+})
+
+/**
  * One skeleton pulse (issue 481): `.skel` + `@keyframes skel-shimmer` live in base.css and
  * `UiSkeleton` composes them. The pulse had been re-declared in 18 files under 8 keyframe names
  * before anyone counted, so a view that grows its own shimmer fails here instead of drifting.
@@ -751,7 +822,8 @@ describe('base.css: reduced motion stops every transition', () => {
     }
     return out
   }
-  const selectors = (prelude: string) => prelude.split(',').map((s) => s.replace(/\s+/g, ' ').trim())
+  const selectors = (prelude: string) =>
+    prelude.split(',').map((s) => s.replace(/\s+/g, ' ').trim().replace(/^:where\((\.[\w-]+)\)$/, '$1'))
 
   it('each selector with a transition has transition: none under reduced motion', () => {
     const css = readFileSync(join(SRC, 'styles/base.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')

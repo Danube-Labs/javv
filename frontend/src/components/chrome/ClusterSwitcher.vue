@@ -25,14 +25,13 @@ const dot = computed(() =>
     ? clusterDot(retirementStatus(selected.value, now.value), freshness.check, staleness.bannerThresholdS)
     : 'none',
 )
-const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 </script>
 
 <template>
   <UiDropdown v-if="selected" class="cluster-dd">
     <template #trigger="{ toggle, open }">
-      <button class="cluster-btn bar-control" @click="toggle">
-        <ClusterGlyph :name="selected.cluster_name" />
+      <button class="cluster-btn bar-control press" @click="toggle">
+        <ClusterGlyph :name="selected.cluster_name" :id="selected.cluster_id" />
         <span class="info">
           <span class="name"><i class="cl-dot" :class="`cl-dot--${dot}`" aria-hidden="true" />{{ selected.cluster_name }}</span>
           <span class="id mono">{{ selected.cluster_id }}</span>
@@ -50,7 +49,7 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
           :class="{ on: c.cluster_id === clusterStore.selectedId }"
           @click="clusterStore.select(c.cluster_id); close()"
         >
-          <span class="glyph sm">{{ glyph(c.cluster_name) }}</span>
+          <ClusterGlyph :name="c.cluster_name" :id="c.cluster_id" small />
           <span class="info">
             <span class="name">{{ c.cluster_name }}</span>
             <span class="id mono">{{ c.cluster_id }}</span>
@@ -104,8 +103,9 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 .cluster-btn:hover .chev {
   color: var(--side-fg-hover);
 }
+/* a deep tone has a weak edge on the slate bar, so the glyph there gets a light rim (issue 1409) */
 .cluster-btn .cluster-glyph {
-  background: var(--slate2);
+  box-shadow: var(--bar-glyph-rim);
 }
 /* the state dot of the selected cluster: 6px, inline before its name ("Inline", operator ruling
    2026-12-10). The banners under the bar say the same state in words */
@@ -126,23 +126,6 @@ const glyph = (name: string) => (name[0] ?? '?').toUpperCase()
 }
 .cl-dot--retiring {
   background: var(--bar-dot-degraded);
-}
-.glyph {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--slate);
-  color: var(--side-brand-fg);
-  display: grid;
-  place-items: center;
-  font-weight: 600;
-  font-size: var(--text-body);
-  flex: none;
-}
-.glyph.sm {
-  width: 24px;
-  height: 24px;
-  font-size: var(--text-mono-cell);
 }
 .info {
   display: flex;

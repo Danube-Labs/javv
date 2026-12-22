@@ -6,26 +6,15 @@
  * `primary` is for the window whose job is the copy (issue 1127, D3 G): the button is the main
  * action, as tall as the box.
  */
-import { ref } from 'vue'
+import UiCopyButton from '@/components/ui/UiCopyButton.vue'
 
-import UiButton from '@/components/ui/UiButton.vue'
-import { copyText } from '@/lib/clipboard'
-
-const props = defineProps<{ value: string; copy?: string; primary?: boolean }>()
-
-const copied = ref(false)
-
-async function onCopy() {
-  copied.value = await copyText(props.value)
-}
+defineProps<{ value: string; copy?: string; primary?: boolean }>()
 </script>
 
 <template>
   <div class="copy-value" :class="{ 'copy-value--primary': primary }">
     <div class="copy-box mono-cell sm" :class="{ 'copy-box--row': copy && !primary }">{{ value }}</div>
-    <UiButton v-if="copy" :variant="primary ? 'primary' : undefined" :aria-label="copy" @click="onCopy">
-      {{ copied ? 'Copied ✓' : 'Copy' }}
-    </UiButton>
+    <UiCopyButton v-if="copy" :text="value" :variant="primary ? 'primary' : undefined" :label="copy" />
   </div>
 </template>
 

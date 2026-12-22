@@ -24,6 +24,7 @@ import RowLink from '@/components/ui/RowLink.vue'
 import UiCountTo from '@/components/ui/UiCountTo.vue'
 import { useFadeThrough } from '@/composables/useFadeThrough'
 import { useNow } from '@/composables/useNow'
+import { clusterToneClass } from '@/lib/clusterColor'
 import { facetCount, fmt, type ScannerLens } from '@/lib/scannerLens'
 import { useAllClustersStore, type ClusterRow } from '@/stores/allClusters'
 import { useClusterStore } from '@/stores/cluster'
@@ -122,12 +123,12 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
 
 <template>
   <section ref="root" class="fleet-cards">
-    <article v-for="row in fleet.rows" :key="row.cluster_id" class="card fc-card">
+    <article v-for="row in fleet.rows" :key="row.cluster_id" class="card fc-card press-card" :class="clusterToneClass(row.cluster_id)">
       <header class="fc-head">
-        <ClusterGlyph :name="row.cluster_name" />
+        <ClusterGlyph :name="row.cluster_name" :id="row.cluster_id" />
         <div class="fc-id">
           <span class="fc-name-line">
-            <RowLink class="fc-title" :to="overviewRoute(row)" :title="`Open the overview of ${row.cluster_name}`" @open="open(row)">
+            <RowLink class="fc-title press-card-link" :to="overviewRoute(row)" :title="`Open the overview of ${row.cluster_name}`" @open="open(row)">
               <span class="fc-name">{{ row.cluster_name }}<AppIcon class="cell-go" name="chevron" :size="12" /></span>
             </RowLink>
             <DotWord
@@ -164,7 +165,7 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
               <div>
                 <dt>Critical</dt>
                 <dd>
-                  <RowLink :to="findingsRoute(row, { scanner: sc, severity: 'critical' })" @open="goFindings(row, { scanner: sc, severity: 'critical' })">
+                  <RowLink class="press" :to="findingsRoute(row, { scanner: sc, severity: 'critical' })" @open="goFindings(row, { scanner: sc, severity: 'critical' })">
                     <span class="mono-cell fc-num" :class="{ 'fc-alarm': per(row, 'severity', 'critical', sc) > 0 }"><UiCountTo :value="per(row, 'severity', 'critical', sc)" /></span>
                   </RowLink>
                 </dd>
@@ -172,7 +173,7 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
               <div>
                 <dt>High</dt>
                 <dd>
-                  <RowLink :to="findingsRoute(row, { scanner: sc, severity: 'high' })" @open="goFindings(row, { scanner: sc, severity: 'high' })">
+                  <RowLink class="press" :to="findingsRoute(row, { scanner: sc, severity: 'high' })" @open="goFindings(row, { scanner: sc, severity: 'high' })">
                     <span class="mono-cell fc-num"><UiCountTo :value="per(row, 'severity', 'high', sc)" /></span>
                   </RowLink>
                 </dd>
@@ -180,7 +181,7 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
               <div>
                 <dt>KEV</dt>
                 <dd>
-                  <RowLink :to="findingsRoute(row, { scanner: sc, attr: 'kev' })" @open="goFindings(row, { scanner: sc, attr: 'kev' })">
+                  <RowLink class="press" :to="findingsRoute(row, { scanner: sc, attr: 'kev' })" @open="goFindings(row, { scanner: sc, attr: 'kev' })">
                     <span class="mono-cell fc-num" :class="{ 'fc-alarm': per(row, 'kev', 'true', sc) > 0 }"><UiCountTo :value="per(row, 'kev', 'true', sc)" /></span>
                   </RowLink>
                 </dd>
@@ -188,22 +189,22 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
             </dl>
             <ul class="fc-tags" aria-label="The other severities">
               <li v-for="s in MINOR" :key="s">
-                <RowLink :to="findingsRoute(row, { scanner: sc, severity: s })" @open="goFindings(row, { scanner: sc, severity: s })">
+                <RowLink class="press" :to="findingsRoute(row, { scanner: sc, severity: s })" @open="goFindings(row, { scanner: sc, severity: s })">
                   <SevLetter :level="s" /><span class="mono-cell"><UiCountTo :value="per(row, 'severity', s, sc)" /></span>
                 </RowLink>
               </li>
             </ul>
             <MixBar :counts="mixFor(row, sc)" :attribution="sc" />
-            <RowLink :to="findingsRoute(row, { scanner: sc, attr: 'fixable' })" @open="goFindings(row, { scanner: sc, attr: 'fixable' })">
+            <RowLink class="press" :to="findingsRoute(row, { scanner: sc, attr: 'fixable' })" @open="goFindings(row, { scanner: sc, attr: 'fixable' })">
               <span class="fc-sub">Fix available: <b class="mono-cell fc-ink">{{ fmt(per(row, 'fixable', 'true', sc)) }}</b> ({{ pctOf(per(row, 'fixable', 'true', sc), total(row, sc)) }}%)</span>
             </RowLink>
           </div>
         </div>
         <footer class="fc-foot">
-          <RowLink :to="findingsRoute(row, { state: 'open', ...lensQuery })" @open="goFindings(row, { state: 'open', ...lensQuery })">
+          <RowLink class="press" :to="findingsRoute(row, { state: 'open', ...lensQuery })" @open="goFindings(row, { state: 'open', ...lensQuery })">
             <span>Triaged: <b class="mono-cell"><UiCountTo :value="triaged(row)" suffix="%" /></b></span>
           </RowLink>
-          <RowLink :to="findingsRoute(row, { attr: 'disagree', ...lensQuery })" @open="goFindings(row, { attr: 'disagree', ...lensQuery })">
+          <RowLink class="press" :to="findingsRoute(row, { attr: 'disagree', ...lensQuery })" @open="goFindings(row, { attr: 'disagree', ...lensQuery })">
             <span>The scanners disagree on the severity of <b class="mono-cell"><UiCountTo :value="disagreeVulns(row)" /></b> vulnerabilities (<UiCountTo :value="lens(row, 'disagree', 'true')" /> findings).</span>
           </RowLink>
         </footer>
@@ -232,15 +233,17 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
   border-color: transparent;
   transition:
     border-color var(--dur-quick) var(--ease-out),
-    transform var(--dur-quick) var(--ease-out);
+    translate var(--dur-quick) var(--ease-out);
 }
 .fc-card:hover {
   border-color: var(--control-hover-line);
 }
-/* a press sinks the card 1px, as a saved-view card and the top bar controls do (operator ruling
-   2026-12-11, issue 1347). The white fill stays. */
-.fc-card:has(.fc-title:active) {
-  transform: translateY(1px);
+/* a press of the name sinks the card 1px, and a press of a count or a foot link sinks that link
+   1px (operator ruling 2026-12-11, issue 1347): the .press-card and .press skins of base.css
+   (issue 1409). The white fill stays. The skin moves translate, which an inline link does not
+   take, so the links are inline blocks; :where keeps the inline-flex of the tags */
+.fc-card :deep(:where(.row-link.press)) {
+  display: inline-block;
 }
 /* the focus ring goes around the card, not around the name too */
 .fc-title:focus-visible {
@@ -257,10 +260,17 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
   inset: 0;
   border-radius: inherit;
 }
+/* the head is a band of the tone of the cluster (issue 1409, option A3): 10% of the tone on the
+   card, with a line of 25% (tokens.css). It spans the card, so it takes the inner radius of the card */
 .fc-head {
   display: flex;
   align-items: center;
   gap: 12px;
+  margin: -22px -24px 16px;
+  padding: 16px 24px;
+  border-radius: calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;
+  background: var(--cl-band);
+  border-bottom: 1px solid var(--cl-band-line);
 }
 .fc-id {
   display: flex;
@@ -438,10 +448,6 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
 .fc-card :deep(.row-link:not(.fc-title, .fc-sc-main):hover) b {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-/* a press sinks a count or a foot link 1px, as it does the card */
-.fc-card :deep(.row-link:not(.fc-title, .fc-sc-main):active) {
-  top: 1px;
 }
 .fc-foot {
   display: flex;

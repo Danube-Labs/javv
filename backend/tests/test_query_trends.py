@@ -60,6 +60,10 @@ def test_scans_trend_counts_committed_scans_by_cardinality_never_docs() -> None:
     assert dh["min_doc_count"] == 0  # continuous axis — quiet days are real data points
     # THE dedup rule (task B, #139): cardinality(commit_key), never a raw doc count
     assert timeline["aggs"]["scans"] == {"cardinality": {"field": "commit_key"}}
+    # the chart counts the different images, and its tooltip the runs (issue 1409)
+    assert timeline["aggs"]["images"] == {"cardinality": {"field": "image_digest"}}
+    assert timeline["aggs"]["runs"] == {"cardinality": {"field": "scan_run_id"}}
+    assert set(timeline["aggs"]) == {"scans", "images", "runs"}
     # the window is a query filter, not a client-side trim; it stops at now (issue 1291)
     [window] = body["query"]["bool"]["filter"]
     assert window["range"]["ingested_at"]["gte"] == _gte(30)
