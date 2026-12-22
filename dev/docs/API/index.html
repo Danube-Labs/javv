@@ -3755,6 +3755,10 @@ permissions of the user who opens the dashboard.</p>
 <td><code>all</code> (default), <code>trivy</code> or <code>grype</code>: the scanner that the dashboard opens with</td>
 </tr>
 <tr>
+<td><code>cluster_id</code></td>
+<td>The cluster that the dashboard opens with, or <code>null</code> (default). The dashboard page selects it each time the dashboard opens, also from a link to another cluster. A dashboard with no cluster, or with a cluster that is not in <code>GET /api/v1/clusters</code>, opens on the selected cluster. The field has the shape of a <code>cluster_id</code>. The route does not examine that the cluster exists. In a change, <code>null</code> clears it. A dashboard of schema version 1 has no <code>cluster_id</code>. A change of such a dashboard stores it as version 2.</td>
+</tr>
+<tr>
 <td><code>sharing</code></td>
 <td><code>private</code> (default), <code>everyone</code> or <code>roles</code></td>
 </tr>
@@ -3836,8 +3840,10 @@ change adds 1 to <code>revision</code>. The audit log has a row for each change 
 <code>dashboard_update</code> and <code>dashboard_delete</code>).</p>
 <h4 id="dashboard-files">Dashboard files<a class="headerlink" href="#dashboard-files" title="Permanent link">&para;</a></h4>
 <p>A dashboard file is NDJSON: one dashboard on each line, then one summary line. A line has
-<code>dashboard_id</code>, <code>schema_version</code>, <code>name</code>, <code>description</code>, <code>scanner</code>, <code>panels</code>, <code>sharing</code> and
-<code>roles</code>. A line has no owner, user names or times. The summary line is
+<code>dashboard_id</code>, <code>schema_version</code>, <code>name</code>, <code>description</code>, <code>scanner</code>, <code>cluster_id</code>, <code>panels</code>,
+<code>sharing</code> and <code>roles</code>. The export writes <code>schema_version</code> 2. The import takes 1 and 2. A line of
+version 1 has no <code>cluster_id</code>, so its dashboard opens on the selected cluster. A line has no
+owner, user names or times. The summary line is
 <code>{"exported_count": N, "missing_ids": [...]}</code>. A missing ID is an ID that does not exist or a
 dashboard that you cannot see. The export does not need <code>can_export</code>.</p>
 <p>The export sorts the dashboards by name. Without <code>dashboard_id</code>, it gives the first 1,000, and
@@ -3853,7 +3859,7 @@ A different type gets 415.</p>
   <code>revision</code> in a line. JAVV sets them.</li>
 <li>Each line gets the checks of <code>POST /api/v1/dashboards</code>. A <code>dashboard_id</code> has 32 lower-case
   hexadecimal characters. A line must be UTF-8. The import ignores a byte order mark at the start
-  of a line. An object in a line has at most 14 fields. A field that is in an object two times
+  of a line. An object in a line has at most 15 fields. A field that is in an object two times
   counts two times.</li>
 <li>A line can have a role from a different JAVV. If this JAVV has no role with that name, the
   line gets 422 (<code>unknown_role</code>), and the line does not make a dashboard.</li>
