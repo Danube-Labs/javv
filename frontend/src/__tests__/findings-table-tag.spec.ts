@@ -34,9 +34,19 @@ const row = (key: string, over: Partial<FindingRow> = {}): FindingRow => ({
   ...over,
 })
 
+// the +/- shows only where a host turns `valueActions` on, as the Findings screen does (issue 1409)
 const mountTable = (rows: FindingRow[], hidden: string[] = [], selections: Record<string, string[]> = {}) =>
   mount(FindingsTable, {
-    props: { rows, sort: 'severity_rank', order: 'desc', loading: false, settled: true, hidden: new Set(hidden), selections },
+    props: {
+      rows,
+      sort: 'severity_rank',
+      order: 'desc',
+      loading: false,
+      settled: true,
+      hidden: new Set(hidden),
+      selections,
+      valueActions: true,
+    },
     global: { plugins: [PrimeVue] },
     attachTo: document.body,
   })
