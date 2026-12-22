@@ -450,6 +450,7 @@ function onHeaderReorder(dragIndex: number, dropIndex: number) {
           :selections="filters.selections"
           :modes="filters.modes"
           reorderable
+          value-actions
           @pick-value="filters.pickValue"
           :dense="dense"
           :filtered="Object.values(filters.selections).some((v) => v.length > 0)"
