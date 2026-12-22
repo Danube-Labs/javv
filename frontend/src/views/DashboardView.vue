@@ -141,6 +141,8 @@ watch(
     openedOn = doc.dashboard_id
     const saved = openingCluster(doc, clusterStore.clusters)
     if (saved && saved !== clusterStore.selectedId) clusterStore.select(saved)
+    if (doc.cluster_id && !saved)
+      logger.warn('dashboard_cluster_unknown', { dashboard_id: doc.dashboard_id, cluster_id: doc.cluster_id })
   },
   { immediate: true },
 )

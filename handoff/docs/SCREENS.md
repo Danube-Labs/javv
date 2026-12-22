@@ -1594,7 +1594,7 @@ loads, the head card shows `Dashboard` and no actions. It stretches when the nam
   a link with `?cluster=` of another cluster, a bookmark and Back. A pick in the top bar lasts
   until the page opens again. The top bar keeps the cluster after the user leaves
   the page. A retired or deleted cluster is not in the list of clusters, so the page opens on the
-  cluster of the top bar.
+  cluster of the top bar. The browser then logs `dashboard_cluster_unknown`.
 - **Panel filters (issue 999, decision 2 C):** eight panels can keep findings filters. They are
   Findings summary, Package type, Findings by namespace, Riskiest images (issue 1063), Top
   components, Top vulnerabilities (issue 1176), New findings (issue 1292) and Triage progress.
