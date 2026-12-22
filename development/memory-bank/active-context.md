@@ -74,7 +74,8 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - PR 1412: each button sinks 1px on a press, through one shared skin.
   - PR 1413: a bar of the scan chart counts each image one time, and the hover gives the runs.
   - PR 1414: each cluster has one color, in its glyph and in the head of its card.
-  - PR 1415: a dashboard can save its cluster, and a switch in its head changes the cluster.
+  - PR 1415: a dashboard can save its cluster. It also added a cluster button to the head of a
+    dashboard. The operator removed the button on the same day, before a release held it.
   - PR 1416: a dropdown draws its own arrow, so the arrow aligns with the text.
   - PR 1417: rows, menu rows and items of the sidebar sink 1px too. A press on the first pixel of a
     surface keeps its click. A screen reader hears that a Copy button copied the text.

@@ -29,7 +29,6 @@ import DashboardGrid from '@/components/dashboards/DashboardGrid.vue'
 import PanelSettings from '@/components/dashboards/PanelSettings.vue'
 import RemoveDashboardDialog from '@/components/dashboards/RemoveDashboardDialog.vue'
 import SaveBar from '@/components/settings/SaveBar.vue'
-import DashboardClusterSwitch from '@/components/dashboards/DashboardClusterSwitch.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -134,7 +133,7 @@ watch(
 )
 /** Each open of a dashboard selects its saved cluster while the cluster list has it (issue
  *  1409). It waits for that list: the shell sets the cluster of the link when the list arrives,
- *  and that set must come first. A pick in the head after that lasts until the page opens again. */
+ *  and that set must come first. A pick in the top bar after that lasts until the page opens again. */
 watch(
   () => [dash.value, clusterStore.loaded && !clusterStore.failed] as const,
   ([doc, listed]) => {
@@ -305,7 +304,6 @@ async function save() {
         </template>
       </div>
       <div v-if="dash" class="head-actions">
-        <DashboardClusterSwitch />
         <UiSegControl v-model="scanner" :options="SCANNER_SWITCH_OPTS" label="Scanner" head />
         <!-- the save bar holds the only ways out of unsaved changes: Discard and Save changes -->
         <template v-if="editing">

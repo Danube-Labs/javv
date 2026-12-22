@@ -1,9 +1,8 @@
 <script setup lang="ts">
 /**
- * THE menu of the clusters (issue 1409, K2): a head and one row for each cluster, with its glyph,
- * name and mono `cluster_id`. The cluster switcher of the top bar and the cluster switch of a
- * dashboard open this one menu inside their `UiDropdown`. The host selects the cluster, so the two
- * switches keep one state: the cluster of the top bar.
+ * THE menu of the clusters: a head and one row for each cluster, with its glyph, name and mono
+ * `cluster_id`. The cluster switcher of the top bar opens it inside its `UiDropdown` and selects
+ * the cluster.
  */
 import ClusterGlyph from '@/components/chrome/ClusterGlyph.vue'
 import type { ClusterEntry } from '@/stores/cluster'
