@@ -428,7 +428,9 @@ looked pixelated at 1x to 1.5x.
 **The color of a cluster (operator ruling 2026-12-21 on pictures, issue 1409, option A3).** The glyph
 takes the `cluster_id` and fills with the tone of the cluster (the Identity bucket of §2). Without an
 ID it stays slate. On the slate bar, a deep tone has a weak edge, so the glyph there gets a light rim
-(`--bar-glyph-rim`). The menu of the switcher uses the same glyph in its small size of 24px.
+(`--bar-glyph-rim`). The menu of the switcher uses the same glyph in its small size of 24px. The
+small glyph keeps its thin letter (600) and its 7px corner, and gets only the color (operator,
+2026-12-22).
 
 The head of a cluster card is a band of 10% of the tone, with a line of 25%. Options A1 (the glyph
 only) and A2 (the glyph and the name) lost to A3.

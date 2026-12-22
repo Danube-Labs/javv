@@ -77,7 +77,11 @@ describe('ClusterGlyph', () => {
   it('has a small size of 24px for a menu row', () => {
     const w = mount(ClusterGlyph, { props: { name: 'beta', id: 'c-b', small: true } })
     expect(w.classes()).toContain('cluster-glyph--sm')
-    expect(styles('components/chrome/ClusterGlyph.vue')).toMatch(/\.cluster-glyph--sm \{\s*width: 24px;\s*height: 24px;/)
+    const small = styles('components/chrome/ClusterGlyph.vue').match(/\.cluster-glyph--sm \{([^}]*)\}/)![1]!
+    expect(small).toMatch(/^\s*width: 24px;\s*height: 24px;/)
+    // the menu row keeps a thin letter and a 7px corner (issue 1409)
+    expect(small).toContain('border-radius: 7px;')
+    expect(small).toContain('font-weight: 600;')
   })
 
   it('the menu of the switcher uses the small kit glyph and draws none of its own (issue 1409)', () => {

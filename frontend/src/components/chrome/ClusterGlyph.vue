@@ -37,9 +37,13 @@ const tone = computed(() => (props.id ? clusterToneClass(props.id) : null))
   font-weight: 700;
   will-change: transform;
 }
+/* the menu row keeps the thin letter and the 7px corner of its glyph before the color (operator,
+   2026-12-22, issue 1409): only the 28px glyph of the bar and the cards is bold */
 .cluster-glyph--sm {
   width: 24px;
   height: 24px;
+  border-radius: 7px;
   font-size: var(--text-mono-cell);
+  font-weight: 600;
 }
 </style>
