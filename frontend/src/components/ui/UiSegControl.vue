@@ -81,8 +81,10 @@ const emit = defineEmits<{ 'update:modelValue': [value: T] }>()
 .ui-seg-opt:active:not(.ui-seg-on) {
   background: var(--control-active-bg);
 }
-/* in a screen head the bar is 30px high, as the head buttons (UiButton `head`), and has their edge */
+/* in a screen head the bar is 30px high, as the head buttons (UiButton `head`), and has their line
+   and their edge */
 .ui-seg--head {
+  border-color: var(--control-hover-line);
   box-shadow: var(--control-edge);
 }
 .ui-seg--head .ui-seg-opt {

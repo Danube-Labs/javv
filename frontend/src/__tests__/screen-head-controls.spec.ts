@@ -71,7 +71,9 @@ describe('the controls of a screen head (issue 1039)', () => {
   })
 
   it('a head switch has the same edge', () => {
-    expect(read('components/ui/UiSegControl.vue')).toMatch(/\.ui-seg--head \{\s*box-shadow: var\(--control-edge\);/)
+    expect(read('components/ui/UiSegControl.vue')).toMatch(
+      /\.ui-seg--head \{\s*border-color: var\(--control-hover-line\);\s*box-shadow: var\(--control-edge\);/,
+    )
   })
 
   // the layered shadows (operator 2026-12-09, issue 1347) replace the no-blur clause of issue 1039:
