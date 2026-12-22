@@ -1435,14 +1435,14 @@ textarea.set-input {
     background var(--dur-quick) var(--ease-out),
     border-color var(--dur-quick) var(--ease-out),
     box-shadow var(--dur-quick) var(--ease-out),
-    transform var(--dur-quick) var(--ease-out);
+    translate var(--dur-quick) var(--ease-out);
 }
 .bar-control:hover {
   background: var(--bar-control-hover-bg);
   border-color: var(--bar-control-hover-line);
 }
+/* the drop goes away on a press. The sink is the .press skin, on each bar control */
 .bar-control:active {
-  transform: translateY(1px);
   box-shadow: var(--bar-control-press-edge);
 }
 .bar-control:focus-visible {
@@ -1454,8 +1454,36 @@ textarea.set-input {
     transition: none;
   }
   .bar-control:active {
-    transform: none;
     background: var(--slate2);
+  }
+}
+
+/* ---- the press (operator ruling 2026-12-21, issue 1409): each button and each surface that a
+   user presses sinks --press-shift. UiButton puts .press on each button. The top bar controls, the
+   bell and the count links of a cluster card take it too. A card that the ::after of its link
+   covers is .press-card: it sinks when that link (.press-card-link) is pressed. A press of an
+   element also matches :active on each parent, so a card with a plain :active sinks with each
+   link inside it. The skin moves translate, so the transform of an element (the 97% of the
+   primary) stays its own. An element with a transition list of its own adds translate to it. The
+   transition sits in :where(), so the list of another skin, such as .bar-control, wins over it.
+   Under reduced motion nothing moves. style-rules.spec.ts fails a press that moves an element
+   outside this file and UiButton.vue. */
+:where(.press),
+:where(.press-card) {
+  transition: translate var(--dur-quick) var(--ease-out);
+}
+.press:active:not(:disabled),
+.press-card:has(.press-card-link:active) {
+  translate: 0 var(--press-shift);
+}
+@media (prefers-reduced-motion: reduce) {
+  .press,
+  .press-card {
+    transition: none;
+  }
+  .press:active:not(:disabled),
+  .press-card:has(.press-card-link:active) {
+    translate: none;
   }
 }
 
