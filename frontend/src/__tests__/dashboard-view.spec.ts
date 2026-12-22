@@ -441,7 +441,7 @@ describe('the saved cluster (issue 1409)', () => {
     expect(clusters.selectedId).toBe('c-2')
   })
 
-  it('a pick in the head lasts until the page opens again', async () => {
+  it('a pick in the top bar lasts until the page opens again', async () => {
     const clusters = useClusterStore()
     Object.assign(clusters, { clusters: TWO, selectedId: 'c-1', loaded: true })
     savedOn('c-2')

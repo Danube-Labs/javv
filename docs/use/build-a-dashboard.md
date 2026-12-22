@@ -29,8 +29,8 @@ cluster. It then selects that cluster each time it opens.
 
 ## Change the cluster
 
-Select the cluster button next to the scanner switch, then select a cluster. All the panels show
-the data of that cluster, and the top bar changes to it too.
+Select the cluster at the left of the top bar, then select a different cluster. All the panels show
+the data of that cluster.
 
 This does not change the dashboard. The next time the dashboard opens, it selects its saved cluster
 again.

@@ -62,7 +62,6 @@ describe('ClusterGlyph', () => {
   it.each([
     ['components/chrome/ClusterSwitcher.vue'],
     ['components/chrome/ClusterMenu.vue'],
-    ['components/dashboards/DashboardClusterSwitch.vue'],
     ['components/dashboards/FleetCards.vue'],
   ])(
     '%s uses the one glyph, with the cluster_id for its tone (issue 1409)',
