@@ -268,3 +268,12 @@ describe('state token map', () => {
     }
   })
 })
+
+describe('the arrow of a dropdown', () => {
+  it('--select-arrow has the color of --soft: a data URI cannot read the token', () => {
+    const soft = /--soft:\s*#([0-9a-f]{6})/i.exec(tokensCss)?.[1]
+    const stroke = /--select-arrow:[^;]*?stroke='%23([0-9a-f]{6})'/i.exec(tokensCss)?.[1]
+    expect(soft).toBeDefined()
+    expect(stroke).toBe(soft)
+  })
+})

@@ -157,6 +157,9 @@
     drop-shadow(0 12px 18px rgb(22 35 47 / 14%));
   --control-hover-line: #cdd1d4;
   --control-hover-bg: #f4eee2; /* the visible hover wash — border-shift alone is invisible */
+  /* the arrow of a dropdown (`.set-select`): the chevron of AppIcon turned down, 1.8 stroke, in the
+     color of --soft. A data URI cannot read a variable, so the color is written here. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a6770' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   --control-active-bg: #ece4d3; /* pressed */
 
   /* -- the caution amber: "viewing history" (picker AND banner), plus any quiet notice that

@@ -637,7 +637,10 @@ keyboard focus ring, `--invalid` and disabled. `--prose` sets text that people w
 note) in the UI face, and the default mono face is for code-like data (a username, a date).
 `textarea.set-input` changes only its height. `.set-select` is the dropdown, and `--row` is its
 size in a table row. `--small` is the size of the pager's rows-per-page list (operator 2026-10-30
-on built pictures, issue 1055, B3 option A). `UiTextBox`, `UiTextArea` and `UiSelect` are the kit
+on built pictures, issue 1055, B3 option A). The dropdown draws its own arrow, the chevron of
+`AppIcon` turned down (`--select-arrow` in tokens.css). The arrow has the inset of the text on the
+other side, so the text and the arrow align (issue 1409). A state of the dropdown changes the fill
+with `background-color`, and keeps the arrow. `UiTextBox`, `UiTextArea` and `UiSelect` are the kit
 pieces that wear them (issue 1055, G1 option B), and `SettingsInput` and `UiDateTime` draw the box
 too. The style rules test refuses a copy outside base.css.
 
