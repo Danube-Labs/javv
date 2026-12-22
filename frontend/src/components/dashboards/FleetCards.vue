@@ -24,6 +24,7 @@ import RowLink from '@/components/ui/RowLink.vue'
 import UiCountTo from '@/components/ui/UiCountTo.vue'
 import { useFadeThrough } from '@/composables/useFadeThrough'
 import { useNow } from '@/composables/useNow'
+import { clusterToneClass } from '@/lib/clusterColor'
 import { facetCount, fmt, type ScannerLens } from '@/lib/scannerLens'
 import { useAllClustersStore, type ClusterRow } from '@/stores/allClusters'
 import { useClusterStore } from '@/stores/cluster'
@@ -122,9 +123,9 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
 
 <template>
   <section ref="root" class="fleet-cards">
-    <article v-for="row in fleet.rows" :key="row.cluster_id" class="card fc-card press-card">
+    <article v-for="row in fleet.rows" :key="row.cluster_id" class="card fc-card press-card" :class="clusterToneClass(row.cluster_id)">
       <header class="fc-head">
-        <ClusterGlyph :name="row.cluster_name" />
+        <ClusterGlyph :name="row.cluster_name" :id="row.cluster_id" />
         <div class="fc-id">
           <span class="fc-name-line">
             <RowLink class="fc-title press-card-link" :to="overviewRoute(row)" :title="`Open the overview of ${row.cluster_name}`" @open="open(row)">
@@ -259,10 +260,17 @@ function goFindings(row: ClusterRow, q: Record<string, string>) {
   inset: 0;
   border-radius: inherit;
 }
+/* the head is a band of the tone of the cluster (issue 1409, option A3): 10% of the tone on the
+   card, with a line of 25% (tokens.css). It spans the card, so it takes the inner radius of the card */
 .fc-head {
   display: flex;
   align-items: center;
   gap: 12px;
+  margin: -22px -24px 16px;
+  padding: 16px 24px;
+  border-radius: calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;
+  background: var(--cl-band);
+  border-bottom: 1px solid var(--cl-band-line);
 }
 .fc-id {
   display: flex;

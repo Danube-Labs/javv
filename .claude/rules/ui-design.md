@@ -39,7 +39,8 @@ the change touches. Three tips have rulings:
 - The cluster switcher, the time picker and the search wear `.bar-control` (base.css). A component
   adds its layout and never sets a value of the skin again, also not in a state rule
   (`top-bar.spec.ts`). A named variant, such as `.time-range-hist`, can set its own rim and text.
-- A cluster glyph is `components/chrome/ClusterGlyph.vue`. Never draw a glyph of your own.
+- A cluster glyph is `components/chrome/ClusterGlyph.vue`. Never draw a glyph of your own. Give it
+  the `cluster_id` (`id`), so it takes the tone of the cluster. `small` gives the 24px glyph of a menu.
 - The state dot of the cluster reads `stores/freshness.ts`, which the freshness banner fills. Do not
   send a second freshness read for it.
 - The collapse button of the sidebar is the first item of its head in the two states (option C).
@@ -99,6 +100,9 @@ the change touches. Three tips have rulings:
   `-bg`/`-line` are **derived** from that level's `-solid` (10%/30% flattened) — never hand-picked pastels.
 - **Status** (`--state-* --health-* --kev-* --scanner-{trivy,grype}-* --scope-*`) = workflow state,
   health ramp, KEV, scanner tags. State pills read **quieter** than severity by design.
+- **Identity** (`--cluster-1` to `--cluster-8`) = which cluster it is, never a severity or a state
+  (issue 1409, A3). Take the tone with `clusterToneClass()` of `lib/clusterColor.ts`, from the
+  `cluster_id`, never from the name.
 - No raw hex in components. AA contrast is the floor, not a target.
 
 **Type — two families, fixed scale (§3)**
