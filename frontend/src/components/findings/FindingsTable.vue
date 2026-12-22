@@ -276,6 +276,7 @@ const cellActive = (key: string, value: string): FilterMode | null =>
       :class="{ 'tbl-paths': pathsOn }"
       :reorderable-columns="props.reorderable"
       :pt="{ table: { class: `tbl tbl-hover ${props.dense ? 'tbl-dense' : ''} ${props.reorderable ? 'tbl-reorder' : ''}` } }"
+      :row-class="() => 'press'"
       @sort="onSort"
       @column-reorder="onColReorder"
       @row-click="(e) => emit('rowClick', e.data as FindingRow)"

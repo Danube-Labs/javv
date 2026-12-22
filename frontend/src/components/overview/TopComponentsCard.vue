@@ -142,6 +142,7 @@ function goFindings(pkg: string) {
             <tr
               v-for="x in shown"
               :key="x.row.package_name"
+              class="press"
               :title="`Open the findings of ${x.row.package_name}`"
               @click="goFindings(x.row.package_name)"
             >

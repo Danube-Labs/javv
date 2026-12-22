@@ -148,7 +148,7 @@ cluster card     .card, edge transparent at rest, var(--control-hover-line) on h
                  press .press-card (1px), focus ring on the card only
 count link       hover var(--coral-text) + underline, press .press (1px)
 scanner box      1px dashed var(--scanner-box-line) (--soft at 45%), hover var(--scanner-<name>-bg) + -line,
-                 press var(--scanner-<name>-press)
+                 press var(--scanner-<name>-press) + .press-card (1px, the box only)
 large numbers    var(--text-card-kpi) 500, red var(--sev-critical-fg) only for a critical or KEV count above 0
 letter tags      SevLetter (components/chips): var(--sev-<level>-fg/-bg/-line), 16px
 needs attention  with an item: head var(--health-degraded-bg), line var(--attention-head-line),
@@ -399,6 +399,13 @@ that the `::after` of its link covers takes `.press-card`, and its link takes `.
 The card then sinks when a user presses that link, and not when the user presses a link inside
 the card. The skin moves `translate`, so the `transform` of an element stays its own. An element
 with a transition list of its own adds `translate` to it.
+
+**A press sinks one surface (operator ruling 2026-12-22, issue 1409).** Each table row that opens
+something takes `.press`. A row holds other controls, such as the value buttons and Edit. When a
+user presses one of these, the row does not sink. The link of the row (`RowLink`) opens what the
+row opens, so it sinks the row. `.press-stop` marks a part of a row where a press does nothing.
+A scanner box in a cluster card is a `.press-card` too: a press of the box sinks the box, not the
+card. `row-press.spec.ts` holds these rules.
 
 The scanner switch (`UiSegControl`) does not sink: the operator kept it as it is.
 `style-rules.spec.ts` fails a press that moves an element outside base.css and `UiButton.vue`.

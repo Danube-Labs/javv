@@ -192,6 +192,7 @@ function open(row: ImageRow) {
             <tr
               v-for="x in shown"
               :key="x.row.image_digest"
+              class="press"
               :title="`Open ${x.row.image_repo}:${x.row.tag}`"
               @click="open(x.row)"
             >

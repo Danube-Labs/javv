@@ -203,6 +203,10 @@ describe('the link layers of a card (DESIGN.md §5, clickable cards)', () => {
     // the card and its name take the card skin of base.css: the card sinks when its name is pressed
     expect(tpl).toContain('class="card fc-card press-card"')
     expect(tpl).toContain('<RowLink class="fc-title press-card-link" ')
+    // a scanner box and its total do the same: a press of the total sinks the box
+    expect(tpl).toContain('class="fc-sc press-card"')
+    expect(tpl).toMatch(/<RowLink\s+class="fc-sc-main press-card-link"/)
+    expect(rule('.fc-sc')).toContain('translate var(--dur-quick) var(--ease-out)')
     // each count and foot link takes .press; the name and the box link do not
     const links = [...tpl.matchAll(/<RowLink\b[^>]*>/g)].map((m) => m[0])
     const counts = links.filter((l) => !/fc-title|fc-sc-main/.test(l))

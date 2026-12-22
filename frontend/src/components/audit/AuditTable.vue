@@ -75,6 +75,7 @@ function onRowClick(row: AuditEvent) {
       :loading="props.loading"
       data-key="event_id"
       :pt="{ table: { class: 'tbl tbl-dense tbl-hover' } }"
+      :row-class="(e: AuditEvent) => (clickable(e) ? 'press' : '')"
       @row-click="(e) => onRowClick(e.data as AuditEvent)"
     >
       <Column header="When" class="fit">

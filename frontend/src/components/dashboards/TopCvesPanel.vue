@@ -135,6 +135,7 @@ function goFindings(cve: string) {
             <tr
               v-for="r in shown"
               :key="r.value"
+              class="press"
               :title="`Open the findings of ${r.value}`"
               @click="goFindings(r.value)"
             >

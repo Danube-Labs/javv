@@ -13,6 +13,7 @@ import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { parse as parseSfc } from 'vue/compiler-sfc'
 
+import { withoutCssComments } from './helpers/css'
 import { splitTopLevel } from './helpers/topLevel'
 
 const SRC = resolve(process.cwd(), 'src')
@@ -185,12 +186,14 @@ describe('style rules: one shared press (issue 1409)', () => {
     // :where() has no specificity: a plain .press comes after .bar-control and would drop its fades
     expect(base).toMatch(/:where\(\.press\),\s*:where\(\.press-card\) \{\s*transition: translate var\(--dur-quick\) var\(--ease-out\);\s*\}/)
     expect(base).not.toMatch(/(?:^|[\s,}])\.press(?:-card)?\s*(?:,[^{}]*)?\{\s*transition:(?!\s*none)/)
-    expect(base).toMatch(
-      /\.press:active:not\(:disabled\),\s*\.press-card:has\(\.press-card-link:active\) \{\s*translate: 0 var\(--press-shift\);\s*\}/,
-    )
+    // which surface sinks, with controls inside it, is in row-press.spec.ts
+    const sinks = [...base.matchAll(/([^{}]+)\{\s*translate: (0 var\(--press-shift\)|none);\s*\}/g)]
+    expect(sinks.map((m) => m[2])).toEqual(['0 var(--press-shift)', 'none'])
+    // the reduced-motion rule must win, so it has the same selectors as the rule that sinks
+    expect(sinks[1]![1]!.replace(/\s+/g, ' ').trim()).toBe(sinks[0]![1]!.replace(/\s+/g, ' ').trim())
     const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*\.press,[\s\S]*?\n\}/.exec(base)?.[0] ?? ''
     expect(reduced).toContain('transition: none;')
-    expect(reduced).toMatch(/\.press-card:has\(\.press-card-link:active\) \{\s*translate: none;/)
+    expect(reduced).toMatch(/\{\s*translate: none;\s*\}/)
   })
 
   it('UiButton puts the skin on each button, and its own transitions keep translate', () => {
@@ -659,8 +662,6 @@ function scanTemplate(node: TplNode, source: string, hits: EmDashHit[]) {
   }
   for (const child of node.children ?? []) scanTemplate(child, source, hits)
 }
-
-const withoutCssComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
 /** Every em dash in `source` outside a comment, by line. */
 function emDashes(source: string, kind: 'vue' | 'ts' | 'css'): EmDashHit[] {
