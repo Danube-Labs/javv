@@ -1,15 +1,15 @@
 # Active context
 
-As of: 2026-12-22
+As of: 2026-12-23
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
 
 ## Where the project is
 
-- The last release is 0.10.1 (2026-12-16), a security patch. It built all images again, with a
-  newer base image, newer libraries and Trivy 0.77.0. The release before it is 0.10.0 (2026-12-11). The operator ruled it a minor release, not 0.9.16. It
-  holds the work of issues 1318 and 1347 below.
+- The last release is 0.10.2 (2026-12-22). It holds the work of issues 1371, 1404 and 1409 below.
+  The release before it is 0.10.1 (2026-12-16), a security patch. Release 0.10.0 (2026-12-11) holds
+  the work of issues 1318 and 1347 below. The operator ruled it a minor release, not 0.9.16.
 - Issue 1318 closed on 2026-12-09. The reads at a past time now read the present rows of the
   latest scans, not the whole scan history. PRs 1324, 1336, 1342, 1348 and 1351 hold its work.
   The Findings screen at a past time went from about 7 s to 2.6 to 3.0 s on the dev store.
@@ -82,8 +82,8 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - PR 1418: the press skin has one selector and one block for motion. A user sees no change.
 
   Safari did not run the browser tests of PRs 1417 and 1418. Chromium and Firefox did.
-- The release PR 1389 (0.10.2) is open. It holds the PRs of issues 1371, 1404 and 1409. It merges
-  only on the word of the operator.
+- The release PR 1424 (0.10.3) is open. It holds only PR 1423, which makes the release job push a
+  Helm chart again when the registry shows it late. It merges only on the word of the operator.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
@@ -142,10 +142,13 @@ Small items that no issue tracks.
 - A walk of the dev store found no tooltip on the strip Handled findings of Contributors, in the
   range "Last 90 days". On a scratch store the strip shows its tooltip. The cause is not known
   (after issue 1275).
-- The release run of 0.9.12 failed one time at "Push the charts". `helm push` of `javv-scanner`
-  gave `failed to perform "Tag" on destination: sha256:…: not found`, after `javv` and
-  `javv-opensearch` were in the registry. A re-run of the failed jobs pushed and signed the three
-  charts and published the docs. The cause is not known.
+- PR 1423 made the step "Push the charts" of the release job try again. The two steps after it,
+  which sign and pull the charts, do not try again. It is not known if the registry can fail them
+  in the same way.
+- The sweep in `backend/tests/conftest.py` leaves some records of the test clusters in the index
+  `system-config`. Their keys start with `cluster-retirement:`, `cluster-delete:`, `retirement:` and
+  `staleness:`. On 2026-12-22 the test store held 718 of them. The case `list_clusters` of
+  `backend/tests/test_mcp_read_tools.py` failed, and it passed after somebody deleted them by hand.
 - At a past time, the rows take a scan by its scan time (`@timestamp`, the start of the scan
   cycle). The Scan ingest strip counts it by the time of the server (`ingested_at`). At a time
   inside a scan cycle, the strip can show fewer scans than the rows. On the dev store, the gap was
