@@ -79,6 +79,10 @@ schema_version    short
 ```
 *(No `severity_rank` here - OE-5/D38; as-of-T severity sort uses a fixed order map
 `crit>high>med>low>negligible>unknown`. No `status` field - absence in a later snapshot = resolved.)*
+**Read `kev` from `_source` (issue 1344):** do not filter, sort or count on `kev` in OpenSearch here. An
+upgrade changes only the template, not the mapping of a backing index. Thus an index from before mapping
+v20 keeps `kev` in `_source` but does not index it. A filter on `kev` finds no rows there, and OpenSearch
+gives no error. The rows from before mapping v20 have no `kev` value at all.
 **Read via the catalog (R-CATALOG, D37/D40):** never `sort @timestamp desc, size 1` on occurrences - resolve
 the **max-`scan_order`** committed `scan_run_id` from `javv-scan-events` first (order by `scan_order`, not
 `@timestamp` - D40/C-r3), then read occurrences for **that exact run** (zero rows = clean image; a clean
