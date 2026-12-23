@@ -82,6 +82,9 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - PR 1418: the press skin has one selector and one block for motion. A user sees no change.
 
   Safari did not run the browser tests of PRs 1417 and 1418. Chromium and Firefox did.
+- Issue 1344 has its ruling (2026-12-23). The history indices from before mapping v20 do not index
+  `kev`, and JAVV does not index their rows again. `docs/engineering/INDEX-MAP.md` tells how to
+  read `kev`.
 - The release PR 1424 (0.10.3) is open. It holds only PR 1423, which makes the release job push a
   Helm chart again when the registry shows it late. It merges only on the word of the operator.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
@@ -90,7 +93,6 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 
 - Issue 1362: OpenSearch pages and counts the present rows at a past time. It changes ruling
   Q14 B of issue 1318, so it waits for a ruling of the operator.
-- Issue 1344: the history indices made before mapping v20 do not index `kev`.
 
 Apart from this, the operator chooses the next step from the tables below.
 
