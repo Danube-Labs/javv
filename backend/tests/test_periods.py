@@ -337,6 +337,32 @@ def test_two_scans_in_one_millisecond_have_the_same_time() -> None:
     assert [r["scan_order"] for r in kept] == [2]
 
 
+def test_a_time_with_no_zone_is_utc() -> None:
+    # the ingest once took such a time, and OpenSearch reads it as UTC
+    old = _run(1, "2026-11-01T06:00:00")
+    built = build_periods([old, _run(2, _at(1, 7))], {"trivy-1": [_finding("a")]})
+    assert [(r["valid_from"], r["valid_to"], r["present"]) for r in built] == [
+        ("2026-11-01T06:00:00", _at(1, 7), True),
+        (_at(1, 7), OPEN_END, False),
+    ]
+
+
+def test_two_times_with_other_offsets_are_compared_as_times() -> None:
+    # 08:30+02:00 is 06:30 in UTC, so it is before 07:00 although its text is not
+    early = _run(1, "2026-11-01T08:30:00+02:00", scanner="grype")
+    built = build_periods(
+        [_run(1, _at(1, 7)), early], {"trivy-1": [_finding("t")], "grype-1": [_finding("g")]}
+    )
+    assert {r["sla_clock_at"] for r in built} == {"2026-11-01T08:30:00+02:00"}
+
+
+def test_no_namespaces_is_an_empty_list() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a", namespaces=None))
+    assert rows.last("a")["namespaces"] == []
+    assert rows.scan(_run(2, _at(2)), _finding("a", namespaces=[])) == NOTHING
+
+
 def test_a_build_gives_the_rows_of_the_scans_one_after_the_other() -> None:
     scans = [
         (_run(1, _at(1)), [_finding("a"), _finding("b")]),

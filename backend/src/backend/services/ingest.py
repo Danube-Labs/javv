@@ -29,6 +29,7 @@ from backend.services.reconcile import reconcile_absent
 from backend.services.sla_clock import recompute_sla_clocks
 from backend.services.watermarks import advance_watermark
 from backend.snapshots.occurrences import OCCURRENCES_SERIES, build_occurrence_rows
+from backend.snapshots.period_sync import mark_scan, write_scan
 
 
 def _h(*parts: str) -> str:
@@ -216,6 +217,8 @@ async def ingest_envelope(client: AsyncOpenSearch, env: IngestEnvelope, *, prefi
         for row_id, row in rows:
             occ_actions += [{"index": {"_index": occ, "_id": row_id}}, row]
         await bulk_write(client, occ_actions)
+    # 1c) the period rows of this scan are in work from here on (issue 1429)
+    marked = await mark_scan(client, docs["scan_event"], prefix=prefix)
     # 2) the commit doc — the catalog marker; a clean scan (0 findings) still commits (D30)
     try:
         await bulk_write(
@@ -226,6 +229,10 @@ async def ingest_envelope(client: AsyncOpenSearch, env: IngestEnvelope, *, prefi
         drop_kept(env.cluster_id)  # a write that failed can still have landed
         raise
     await _drop_kept_rows(client, env.cluster_id, prefix)
+    # 2b) the period rows, before 3a: a late scan returns there, and its image needs a build
+    await write_scan(
+        client, docs["scan_event"], [row for _, row in rows], marked=marked, prefix=prefix
+    )
     # 3a) advance the per-digest watermark (CAS at commit, D40) — the create+update guard; a
     #     stale/out-of-order run (scan_order < max_committed) skips ALL cache writes so it can never
     #     resurrect a since-retired finding (history above is idempotent + scan_order-ordered)

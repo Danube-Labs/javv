@@ -13,7 +13,7 @@ rows of one image, one scan after the other, with that comparison. Pure function
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
 
@@ -28,7 +28,9 @@ OPEN_END = "9999-12-31T00:00:00+00:00"
 @dataclass(frozen=True)
 class PeriodChange:
     """What one scan changes in the rows of its image. Write `new` first: a write that stops
-    after it leaves two open rows for a finding, and the next comparison ends the older one."""
+    after it leaves two open rows for a finding, and the next comparison ends the older one.
+    Write `clocks` last, and in the open rows after the ended ones: the comparison sees only open
+    rows, so one with the old clock shows that the write stopped."""
 
     new: list[dict[str, Any]]
     ended: dict[str, str]  # the id of a row -> its `valid_to`
@@ -40,9 +42,12 @@ def period_id(row: Mapping[str, Any]) -> str:
 
 
 @lru_cache(maxsize=4096)
-def _time(value: str) -> datetime:
-    """A time as OpenSearch compares it: a `date` field has no microseconds."""
+def time_of(value: str) -> datetime:
+    """A time as OpenSearch compares it: a `date` field has no microseconds, and a time with no
+    zone is UTC."""
     at = datetime.fromisoformat(value)
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
     return at.replace(microsecond=at.microsecond // 1000 * 1000)
 
 
@@ -82,7 +87,7 @@ def compare_scan(
     at = run["@timestamp"]
     ended: dict[str, str] = {}
     current: dict[str, dict[str, Any]] = {}
-    for row in sorted(open_rows, key=lambda r: _time(r["valid_from"])):
+    for row in sorted(open_rows, key=lambda r: time_of(r["valid_from"])):
         older = current.get(row["finding_key"])
         if older is not None:
             ended[period_id(older)] = row["valid_from"]
@@ -123,7 +128,7 @@ def compare_scan(
     clocks: dict[str, str] = {}
     for row in (*current.values(), *new.values()):
         clock = clocks.get(row["cve_id"])
-        if clock is None or _time(row["first_seen_at"]) < _time(clock):
+        if clock is None or time_of(row["first_seen_at"]) < time_of(clock):
             clocks[row["cve_id"]] = row["first_seen_at"]
     return PeriodChange(
         new=[row | {"sla_clock_at": clocks[row["cve_id"]]} for row in new.values()],
@@ -131,7 +136,7 @@ def compare_scan(
         clocks={
             row["cve_id"]: clocks[row["cve_id"]]
             for row in current.values()
-            if _time(row["sla_clock_at"]) != _time(clocks[row["cve_id"]])
+            if time_of(row["sla_clock_at"]) != time_of(clocks[row["cve_id"]])
         },
     )
 
@@ -143,12 +148,12 @@ def visible_runs(runs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     earliest: dict[str, datetime] = {}
     kept: list[Mapping[str, Any]] = []
     for run in sorted(runs, key=lambda r: r["scan_order"], reverse=True):
-        at = _time(run["@timestamp"])
+        at = time_of(run["@timestamp"])
         if run["scanner"] in earliest and at >= earliest[run["scanner"]]:
             continue  # also the copy of a scan record in a second backing index
         earliest[run["scanner"]] = at
         kept.append(run)
-    return sorted(kept, key=lambda r: _time(r["@timestamp"]))
+    return sorted(kept, key=lambda r: time_of(r["@timestamp"]))
 
 
 def build_periods(
