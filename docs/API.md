@@ -678,7 +678,7 @@ in the audit log. Snapshots from before keep the data.
 
 1. It writes a marker for the delete.
 2. It deletes the tokens of the cluster. A scanner that still pushes gets 401.
-3. It deletes the history indices of the cluster.
+3. It deletes the history indices and the period index of the cluster.
 4. It deletes the rows of the cluster in `findings`, `javv-scan-watermarks`, `javv-scan-orders`,
    `system-decisions`, `system-notifications` and `system-reports`.
 5. It deletes the settings and the name of the cluster, then its retirement record.
@@ -1054,12 +1054,13 @@ A write route that is not in this table has no tool. `test_mcp_read_coverage.py`
 | `javv_ingest_accepted_total` | counter | `scanner` | Envelopes that the backend accepted and wrote |
 | `javv_ingest_rejected_total` | counter | `reason` | Envelopes that the backend refused. `reason` is `bad_token`, `rate_limited`, `too_large`, `bad_gzip`, `bad_json`, `invalid_envelope`, `unallocated_order`, `clock_skew`, `scope_mismatch` or `storage_error`. |
 | `javv_ingest_failures_unrecorded_total` | counter | `reason` | Refused pushes with no record ([Records of a refused push](#records-of-a-refused-push)). A value larger than 0 means that the **Failed ingests** table does not show all the refused pushes. |
+| `javv_period_write_failures_total` | counter | none | Steps of a push that could not write the period rows of the scan, or that took longer than their time limit ([the index](runbooks/indices-and-data.md#the-current-state-and-the-settings)). JAVV accepts the push, because the history is complete without these rows. Each one also logs `period rows not written`. |
 | `javv_ingest_findings_written_total` | counter | `scanner` | Findings that the backend wrote. Two entries of an envelope for one finding count one time. |
 | `javv_http_request_duration_seconds` | histogram | `method`, `route`, `status` | The time of each request. `route` is the route pattern, not the full path. A path with no route counts as `unmatched`. `/metrics` and the probes are not counted. |
 | `javv_opensearch_request_errors_total` | counter | `kind` | Failed requests to OpenSearch: `conn` and `timeout` on reads, `429` and `503` on writes, and `other` for a check of the store that failed. `429` also counts each request that got 429 "The search backend is busy". The backend logs `store busy` for these at most once in 10 seconds, with `held_back`. |
 | `javv_opensearch_backoff_retries_total` | counter | none | Writes that OpenSearch refused with 429 or 503, and that the backend sent again. A high rate means that OpenSearch is too busy. |
 | `javv_sla_clock_missing_total` | counter | none | Pages of findings with a row that has no `sla_clock_at`. The backend calculates the value for these rows, and logs a warning. A steady rate means that the store needs the `rebuild_state` job. |
-| `javv_cas_conflicts_total` | counter | `site` | Writes that lost a race to a different writer: `watermarks`, `scan_orders`, `inventory_orders`, `reconcile`, `reproject`, `merge`, `report_claim` and `retirement`. A high rate means many writers on the same data. |
+| `javv_cas_conflicts_total` | counter | `site` | Writes that lost a race to a different writer: `watermarks`, `scan_orders`, `inventory_orders`, `reconcile`, `reproject`, `merge`, `report_claim`, `retirement` and `periods`. A high rate means many writers on the same data. |
 | `javv_limit_rejections_total` | counter | `limit` | Requests that a limit refused: `pit_cap`, `export_rows`, `bulk_targets`, `bulk_inline`, `client_events`, `inspect_bytes`, `dashboard_import` and `mcp_rate` |
 | `javv_pits_open` | gauge | none | The cursors and exports that are open now. A cursor that a client stopped using counts until `JAVV_SEARCH_PIT_KEEP_ALIVE` plus 30 seconds after the last page that the client read, and then stops counting. |
 | `javv_export_rows_total` / `javv_export_bytes_total` | counter | `format` | The rows and bytes that the exports sent. If a client stops the download, the count shows what it received. |

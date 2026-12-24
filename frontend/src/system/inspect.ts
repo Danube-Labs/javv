@@ -25,13 +25,15 @@ export interface RailGroups {
   system: RailEntry[]
 }
 
-/** time-partitioned append families (INDEX-MAP §top) — many rollover indices, one rail row each */
+/** the indices with the name of a cluster or a rollover number (INDEX-MAP §top): many indices, one
+ * rail row for each family */
 const HISTORY_FAMILIES = [
   'javv-finding-occurrences',
   'javv-images',
   'javv-scan-events',
   'javv-inventory-runs',
   'javv-ingest-failures',
+  'javv-finding-periods',
   'system-audit-log',
   'javv-metrics',
 ] as const

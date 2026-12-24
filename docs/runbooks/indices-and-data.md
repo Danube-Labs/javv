@@ -37,8 +37,8 @@ A snapshot from **Settings › Data & OpenSearch › Snapshot now**:
 - **Does not hold the sessions.** A sign-out only marks its session as ended, so a restored copy
   could make an ended session valid again. After a restore, the users sign in again.
 - **Does not hold the scan history** (`javv-finding-occurrences-*`, `javv-scan-events-*`,
-  `javv-inventory-runs-*` and `javv-ingest-failures-*`), `javv-scan-orders` or
-  `javv-scan-watermarks`. Thus a restore does not bring back the history that time travel reads.
+  `javv-inventory-runs-*` and `javv-ingest-failures-*`), `javv-finding-periods-*`,
+  `javv-scan-orders` or `javv-scan-watermarks`. Thus a restore does not bring back the history that time travel reads.
 
 Also:
 
@@ -73,11 +73,13 @@ Each cluster has its own series of each of these indices:
 
 ## The current state and the settings
 
-Each of these is one index. JAVV makes it at the first start of the backend.
+Each of these is one index. JAVV makes it at the first start of the backend. Only the index
+`javv-finding-periods-<cluster_id>` is different: JAVV makes one for each cluster, at its first scan.
 
 | Index | What it holds | How long JAVV keeps it |
 |---|---|---|
 | `findings` | The current state of each finding, with its triage | The findings cleanup deletes a finding that no scan found for longer than its window (180 days by default, [Findings cleanup](../CONFIGURATION.md#findings-cleanup)). |
+| `javv-finding-periods-<cluster_id>` | One row for each time in which a finding stays the same, for a later release of time travel. JAVV makes these rows from the scans. | JAVV deletes it with the cluster. The retention does not change it. |
 | `javv-scan-watermarks` | For each image and scanner, the newest scan that JAVV applied | The findings cleanup deletes the document of an image when `findings` has no row for the image. The last scan of the image must also be older than the cleanup window. |
 | `javv-scan-orders` | The `scan_order` counter of each cluster and scanner | JAVV never deletes it. |
 | `system-decisions` | The decisions, for example the risk acceptances, also the revoked ones | JAVV never deletes them. |
@@ -94,7 +96,7 @@ Each of these is one index. JAVV makes it at the first start of the backend.
 
 ## When you delete a cluster
 
-A delete of a retired cluster deletes its history indices and its tokens. It also deletes its
+A delete of a retired cluster deletes its history indices, its period index and its tokens. It also deletes its
 documents in `findings`, `javv-scan-watermarks`, `javv-scan-orders`, `system-decisions`,
 `system-notifications`, `system-reports` and `system-config`. It keeps its rows in the audit log
 ([Delete a cluster](../API.md#delete-a-cluster)).

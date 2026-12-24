@@ -97,8 +97,10 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - Slice 0, a probe, ended on 2026-12-24 (comment 8030631670). On the mock store, a Findings
     screen took 0.65 to 0.97 s with 50,000 touched findings. The operator accepted three changes
     to the plan, C1 to C3 (comment 8031960390).
-  - Slice 1 adds the mapping and the functions that compare a scan with the rows. No code writes
-    or reads the index yet.
+  - Slice 1 (PR 1432) added the mapping and the functions that compare a scan with the rows.
+  - Slice 2 writes the rows of each scan in the ingest. A review changed its design (comment
+    8037839839): the ingest only compares, and the job of slice 3 does each build. No screen reads
+    the index yet.
 
 Apart from this, the operator chooses the next step from the tables below.
 

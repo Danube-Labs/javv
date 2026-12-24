@@ -118,6 +118,12 @@ export const FAMILY_ROWS: FamilyRow[] = [
     kind: 'append',
   },
   {
+    pattern: 'javv-finding-periods-*',
+    purpose: 'one row for each time in which a finding stays the same',
+    kind: 'protected',
+    why: 'Each scan changes it. The retention does not delete it, because a row that started long ago can still show the finding of today.',
+  },
+  {
     pattern: 'system-audit-log-*',
     purpose: 'who did what, and when',
     kind: 'protected',

@@ -35,6 +35,12 @@ FINDINGS_WRITTEN = Counter(
     "javv_ingest_findings_written_total", "Finding docs written", ["scanner"]
 )
 
+PERIOD_WRITE_FAILURES = Counter(
+    "javv_period_write_failures_total",
+    "Steps of the ingest that could not write the period rows of a scan (issue 1429). The push is"
+    " accepted: the history is complete without them",
+)
+
 # --- M-1: the request histogram (#220) -----------------------------------------
 
 # search-API-shaped buckets; 30s = the OpenSearch client timeout ceiling
@@ -92,7 +98,8 @@ CAS_CONFLICTS = Counter(
     "seq_no/primary_term CAS conflicts by site — early warning for multi-writer contention (D40)",
     ["site"],  # watermarks | scan_orders | reproject | report_claim (M7 slice 2) |
     # inventory_orders | reconcile | merge (issue 510 — the commit-race drain loops) |
-    # retirement (issue 765: an un-retire that lost to a concurrent retire)
+    # retirement (issue 765: an un-retire that lost to a concurrent retire) |
+    # periods (issue 1429: two scans of one image at one time)
 )
 
 # --- M-4: limit pressure ----------------------------------------------------------
@@ -215,6 +222,7 @@ __all__ = [
     "LIMIT_REJECTIONS",
     "OS_BACKOFF_RETRIES",
     "OS_REQUEST_ERRORS",
+    "PERIOD_WRITE_FAILURES",
     "PITS_OPEN",
     "RETIREMENT_HELD",
     "RETIREMENT_NOTIFY_FAILURES",
