@@ -4249,13 +4249,23 @@ workload?</p>
 <td>The setting <code>JAVV_PUSH_RETRY_BUDGET_SECONDS</code> decides how long the scanner tries. These values only space the tries: each wait is a random time up to its limit, which doubles from the first.</td>
 </tr>
 <tr>
+<td><strong>Time limit of the period rows:</strong> how long the two steps of a push that write them can take</td>
+<td><code>snapshots/period_sync.MARK_LIMIT_S</code> (5 s), <code>ROWS_LIMIT_S</code> (10 s)</td>
+<td>A scanner waits 30 s for the answer to a push, which is a fixed value too. The two limits leave it half of that time. After a limit, JAVV accepts the push, and the image waits for its rows.</td>
+</tr>
+<tr>
+<td><strong>Size of a bulk write of the period rows</strong></td>
+<td><code>snapshots/period_sync._ROWS_PER_BULK</code> (20k)</td>
+<td>OpenSearch refuses a request of more than 100 MB. The value only divides the writes of a large image.</td>
+</tr>
+<tr>
 <td><strong>Read page size:</strong> the reader reads in pages, so this value is a batch size, not a limit on results</td>
-<td><code>decisions/reproject._PAGE</code> (10k), <code>triage/bulk._FREEZE_PAGE</code> (10k), <code>services/disagreement._SEARCH_PAGE</code> (10k), <code>jobs/rebuild_state._PAGE</code> (1k), <code>export/sweep._PAGE_SIZE</code> (500), <code>routers/findings._GROUP_CLOCK_PAGE</code> (1k), <code>routers/contributors._ROWS_PAGE_SIZE</code> (10k), <code>query/pit._ROW_PAGE</code> (10k), <code>query/human_at._ROW_PAGE</code> (10k), and the row walks of <code>jobs/rebuild_state</code> and <code>jobs/staleness</code> (10k). Also <code>query/pit._PAGE</code> (1k), <code>query/as_of_t._PAGE</code> (1k), <code>services/sla_clock._SEARCH_PAGE</code> (10k), <code>routers/scanners._RUNS_PAGE</code> (1k), <code>export/approvals_csv._PAGE_SIZE</code> (500), <code>export/audit_csv._PAGE_SIZE</code> (500), <code>jobs/findings_cleanup._PAGE</code> (500), <code>jobs/report_sweep._PAGE</code> (500) and <code>reports/storage._READ_PAGE</code> (500). Some <code>search_after</code> walks use <code>query/paging.search_to_exhaustion</code>. The others have their own loop.</td>
+<td><code>decisions/reproject._PAGE</code> (10k), <code>triage/bulk._FREEZE_PAGE</code> (10k), <code>services/disagreement._SEARCH_PAGE</code> (10k), <code>snapshots/period_sync._PAGE</code> (10k), <code>jobs/rebuild_state._PAGE</code> (1k), <code>export/sweep._PAGE_SIZE</code> (500), <code>routers/findings._GROUP_CLOCK_PAGE</code> (1k), <code>routers/contributors._ROWS_PAGE_SIZE</code> (10k), <code>query/pit._ROW_PAGE</code> (10k), <code>query/human_at._ROW_PAGE</code> (10k), and the row walks of <code>jobs/rebuild_state</code> and <code>jobs/staleness</code> (10k). Also <code>query/pit._PAGE</code> (1k), <code>query/as_of_t._PAGE</code> (1k), <code>services/sla_clock._SEARCH_PAGE</code> (10k), <code>routers/scanners._RUNS_PAGE</code> (1k), <code>export/approvals_csv._PAGE_SIZE</code> (500), <code>export/audit_csv._PAGE_SIZE</code> (500), <code>jobs/findings_cleanup._PAGE</code> (500), <code>jobs/report_sweep._PAGE</code> (500) and <code>reports/storage._READ_PAGE</code> (500). Some <code>search_after</code> walks use <code>query/paging.search_to_exhaustion</code>. The others have their own loop.</td>
 <td>Each value is at or below the <code>from</code>/<code>size</code> limit of OpenSearch, 10k. A sweep uses a smaller value to keep its memory constant. The caller reads pages until there are no more, so each value gives complete results. A value changes only the number of round trips and the memory.</td>
 </tr>
 <tr>
 <td><strong>Conflict retries:</strong> a guard against a loop, not a dial</td>
-<td><code>decisions/reproject._CONFLICT_RETRIES</code> (8), <code>services/reconcile._CONFLICT_RETRIES</code> (10), <code>services/merge._CONFLICT_RETRIES</code> (10), <code>decisions/lifecycle._CAS_RETRIES</code> (8), <code>triage/service._CAS_RETRIES</code> (8), <code>services/scan_orders._CAS_RETRIES</code> (32), <code>services/watermarks._CAS_RETRIES</code> (32), <code>admin/cluster_delete._RETRIES</code> (5)</td>
+<td><code>decisions/reproject._CONFLICT_RETRIES</code> (8), <code>services/reconcile._CONFLICT_RETRIES</code> (10), <code>services/merge._CONFLICT_RETRIES</code> (10), <code>decisions/lifecycle._CAS_RETRIES</code> (8), <code>triage/service._CAS_RETRIES</code> (8), <code>services/scan_orders._CAS_RETRIES</code> (32), <code>services/watermarks._CAS_RETRIES</code> (32), <code>snapshots/period_sync._CAS_RETRIES</code> (32), <code>admin/cluster_delete._RETRIES</code> (5)</td>
 <td>Real contention is about 1: one CronJob for each scanner, with <code>Forbid</code>. A run that gets to the limit shows a fault to examine. A larger limit would hide the fault. A cluster delete refreshes the index before each retry, because a row that changed since the last refresh conflicts with every pass until then. The two values of 10 guard the same commit race from the two sides. They wait longer after each retry with <code>repositories/bulk.race_backoff_delay</code>: from 0.02 s to 2 s, about 8.5 s in total. This total is longer than the <code>_bulk</code> backoff of a racing pass, 7.5 s at most.</td>
 </tr>
 <tr>

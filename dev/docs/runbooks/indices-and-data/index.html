@@ -1537,8 +1537,8 @@ data needs, see <a href="../opensearch-sizing/">Sizing OpenSearch</a>.</p>
 <li><strong>Does not hold the sessions.</strong> A sign-out only marks its session as ended, so a restored copy
   could make an ended session valid again. After a restore, the users sign in again.</li>
 <li><strong>Does not hold the scan history</strong> (<code>javv-finding-occurrences-*</code>, <code>javv-scan-events-*</code>,
-  <code>javv-inventory-runs-*</code> and <code>javv-ingest-failures-*</code>), <code>javv-scan-orders</code> or
-  <code>javv-scan-watermarks</code>. Thus a restore does not bring back the history that time travel reads.</li>
+  <code>javv-inventory-runs-*</code> and <code>javv-ingest-failures-*</code>), <code>javv-finding-periods-*</code>,
+  <code>javv-scan-orders</code> or <code>javv-scan-watermarks</code>. Thus a restore does not bring back the history that time travel reads.</li>
 </ul>
 <p>Also:</p>
 <ul>
@@ -1604,7 +1604,8 @@ data needs, see <a href="../opensearch-sizing/">Sizing OpenSearch</a>.</p>
 </tbody>
 </table>
 <h2 id="the-current-state-and-the-settings">The current state and the settings<a class="headerlink" href="#the-current-state-and-the-settings" title="Permanent link">&para;</a></h2>
-<p>Each of these is one index. JAVV makes it at the first start of the backend.</p>
+<p>Each of these is one index. JAVV makes it at the first start of the backend. Only the index
+<code>javv-finding-periods-&lt;cluster_id&gt;</code> is different: JAVV makes one for each cluster, at its first scan.</p>
 <table>
 <thead>
 <tr>
@@ -1618,6 +1619,11 @@ data needs, see <a href="../opensearch-sizing/">Sizing OpenSearch</a>.</p>
 <td><code>findings</code></td>
 <td>The current state of each finding, with its triage</td>
 <td>The findings cleanup deletes a finding that no scan found for longer than its window (180 days by default, <a href="../../CONFIGURATION/#findings-cleanup">Findings cleanup</a>).</td>
+</tr>
+<tr>
+<td><code>javv-finding-periods-&lt;cluster_id&gt;</code></td>
+<td>One row for each time in which a finding stays the same, for a later release of time travel. JAVV makes these rows from the scans.</td>
+<td>JAVV deletes it with the cluster. The retention does not change it.</td>
 </tr>
 <tr>
 <td><code>javv-scan-watermarks</code></td>
@@ -1687,7 +1693,7 @@ data needs, see <a href="../opensearch-sizing/">Sizing OpenSearch</a>.</p>
 </tbody>
 </table>
 <h2 id="when-you-delete-a-cluster">When you delete a cluster<a class="headerlink" href="#when-you-delete-a-cluster" title="Permanent link">&para;</a></h2>
-<p>A delete of a retired cluster deletes its history indices and its tokens. It also deletes its
+<p>A delete of a retired cluster deletes its history indices, its period index and its tokens. It also deletes its
 documents in <code>findings</code>, <code>javv-scan-watermarks</code>, <code>javv-scan-orders</code>, <code>system-decisions</code>,
 <code>system-notifications</code>, <code>system-reports</code> and <code>system-config</code>. It keeps its rows in the audit log
 (<a href="../../API/#delete-a-cluster">Delete a cluster</a>).</p>

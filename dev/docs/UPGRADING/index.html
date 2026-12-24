@@ -2257,7 +2257,7 @@ applied it automatically on the first start.</p>
 <td>Unreleased</td>
 <td>24</td>
 <td>3, 4 and 5</td>
-<td>Nothing. The backend adds a template for a new index on the first start. JAVV does not use this index yet.</td>
+<td>Nothing. The backend adds a template for a new index on the first start. The first scan of each cluster then makes the index <code>javv-finding-periods-&lt;cluster_id&gt;</code>, and each scan writes to it. No screen reads it yet. It adds one shard for each cluster.</td>
 </tr>
 <tr>
 <td>0.10.0</td>

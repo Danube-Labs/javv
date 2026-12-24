@@ -1501,6 +1501,11 @@ almost all of the data in OpenSearch.</p>
 <td>1.54 M documents, 436 MB, about <strong>280 bytes each</strong></td>
 </tr>
 <tr>
+<td><code>javv-finding-periods-&lt;cluster&gt;</code></td>
+<td>One row for each time in which a finding stays the same</td>
+<td>From 9 % to 29 % of the size of the history, on four clusters</td>
+</tr>
+<tr>
 <td><code>findings</code></td>
 <td>The current state of each finding, with its triage</td>
 <td>123 k documents, 60 MB, about 490 bytes each</td>
@@ -1541,19 +1546,20 @@ default retention of 90 days:</p>
 <p>Shards are usually the first limit.</p>
 <ul>
 <li>Each index has <strong>one primary shard</strong>.</li>
-<li>Each cluster that you scan has five series of indices.</li>
+<li>Each cluster that you scan has five series of indices, and one index with the period rows of its
+  findings (<code>javv-finding-periods-&lt;cluster&gt;</code>).</li>
 <li>JAVV starts a new index in a series at the first of these limits: 30 days, 5 million documents or
   50 GB.</li>
 <li>JAVV deletes an index when all of its data is older than the retention of the cluster.</li>
 <li>With the default settings (a new index each 30 days, a retention of 90 days), each series keeps
-  about five indices. Thus <strong>each cluster that you scan uses about 25 shards</strong>.</li>
+  about five indices. Thus <strong>each cluster that you scan uses about 26 shards</strong>.</li>
 <li>Other indices use about 15 shards. This number does not change when you add clusters.</li>
 <li>The audit log is not in that count. It starts a new index each 30 days, and JAVV never deletes
   it.</li>
 </ul>
 <p>By default, OpenSearch permits <strong>1,000 shards on each node</strong> (<code>cluster.max_shards_per_node</code>):</p>
 <ul>
-<li>With the default settings, one node has space for <strong>about 38 clusters that you scan</strong>.</li>
+<li>With the default settings, one node has space for <strong>about 37 clusters that you scan</strong>.</li>
 <li>This number is a calculation from the default settings. Nobody did a load test to get it.</li>
 <li>Each shard also uses heap memory, whatever its size.</li>
 </ul>

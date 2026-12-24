@@ -3604,7 +3604,7 @@ in the audit log. Snapshots from before keep the data.</p>
 <ol>
 <li>It writes a marker for the delete.</li>
 <li>It deletes the tokens of the cluster. A scanner that still pushes gets 401.</li>
-<li>It deletes the history indices of the cluster.</li>
+<li>It deletes the history indices and the period index of the cluster.</li>
 <li>It deletes the rows of the cluster in <code>findings</code>, <code>javv-scan-watermarks</code>, <code>javv-scan-orders</code>,
    <code>system-decisions</code>, <code>system-notifications</code> and <code>system-reports</code>.</li>
 <li>It deletes the settings and the name of the cluster, then its retirement record.</li>
@@ -4382,6 +4382,12 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td>Refused pushes with no record (<a href="#records-of-a-refused-push">Records of a refused push</a>). A value larger than 0 means that the <strong>Failed ingests</strong> table does not show all the refused pushes.</td>
 </tr>
 <tr>
+<td><code>javv_period_write_failures_total</code></td>
+<td>counter</td>
+<td>none</td>
+<td>Steps of a push that could not write the period rows of the scan, or that took longer than their time limit (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). JAVV accepts the push, because the history is complete without these rows. Each one also logs <code>period rows not written</code>.</td>
+</tr>
+<tr>
 <td><code>javv_ingest_findings_written_total</code></td>
 <td>counter</td>
 <td><code>scanner</code></td>
@@ -4415,7 +4421,7 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td><code>javv_cas_conflicts_total</code></td>
 <td>counter</td>
 <td><code>site</code></td>
-<td>Writes that lost a race to a different writer: <code>watermarks</code>, <code>scan_orders</code>, <code>inventory_orders</code>, <code>reconcile</code>, <code>reproject</code>, <code>merge</code>, <code>report_claim</code> and <code>retirement</code>. A high rate means many writers on the same data.</td>
+<td>Writes that lost a race to a different writer: <code>watermarks</code>, <code>scan_orders</code>, <code>inventory_orders</code>, <code>reconcile</code>, <code>reproject</code>, <code>merge</code>, <code>report_claim</code>, <code>retirement</code> and <code>periods</code>. A high rate means many writers on the same data.</td>
 </tr>
 <tr>
 <td><code>javv_limit_rejections_total</code></td>
