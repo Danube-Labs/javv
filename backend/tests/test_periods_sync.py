@@ -27,6 +27,7 @@ from backend.core.metrics import PERIOD_WRITE_FAILURES
 from backend.core.settings import get_settings
 from backend.models.envelope import IngestEnvelope
 from backend.services.ingest import build_docs, ingest_envelope
+from backend.snapshots import period_sync
 from backend.snapshots.period_sync import (
     ALL_TIMES,
     build_reason,
@@ -190,6 +191,14 @@ async def image(prefix: str) -> AsyncIterator[Image]:
     await client.close()
 
 
+@pytest.fixture
+def logs(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The log lines of `period_sync`. After a test made the app, `capture_logs` sees none."""
+    capture = structlog.testing.LogCapture()
+    monkeypatch.setattr(period_sync, "log", structlog.wrap_logger(None, processors=[capture]))
+    return capture.entries
+
+
 class Killed(BaseException):
     """The process ends here. No handler for errors takes it."""
 
@@ -218,6 +227,10 @@ def _stop(
         yield sent
     finally:
         client.transport.perform_request = real
+
+
+def _failures() -> float:
+    return PERIOD_WRITE_FAILURES._value.get()
 
 
 # --- the scans that the ingest compares -----------------------------------------------------
@@ -332,13 +345,12 @@ def test_only_a_scan_of_the_same_scanner_is_in_the_way(scanner: str, want: str |
     assert build_reason(state, run, _before(4, 4)) == want
 
 
-async def test_a_late_scan_asks_for_a_build(image: Image) -> None:
+async def test_a_late_scan_asks_for_a_build(image: Image, logs: list[Any]) -> None:
     for env in (_scan(1, 1, _f("1-a")), _scan(3, 13, _f("1-a"), _f("2-a"))):
         await image.push(env)
     rows = await image.rows()
-    with structlog.testing.capture_logs() as logs:
-        await image.push(_scan(2, 7, _f("2-a")))
-        await image.push(_scan(4, 19, _f("1-a")))
+    await image.push(_scan(2, 7, _f("2-a")))
+    await image.push(_scan(4, 19, _f("1-a")))
     assert await image.rows() == rows  # no row changes until the build
     state = await image.state()
     assert (state["in_work_from"], state["scans_in_work"]) == (ALL_TIMES, {})
@@ -402,10 +414,12 @@ async def test_a_slow_repeat_does_not_open_a_row_again(image: Image) -> None:
         return await real(method, url, *args, **kwargs)
 
     rows: list[dict[str, Any]] = []
+    before = _failures()
     image.client.transport.perform_request = request
     await image.push(slow)
     assert len(rows) == 3
     assert await image.rows() == rows
+    assert _failures() == before  # a row that is there already is not an error
 
 
 async def test_with_no_kept_copies_a_scan_finds_the_scan_before_it(
@@ -506,22 +520,16 @@ async def test_a_newer_scan_after_a_write_that_stopped(image: Image) -> None:
 # --- an error of the store ------------------------------------------------------------------
 
 
-def _failures() -> float:
-    return PERIOD_WRITE_FAILURES._value.get()
-
-
 _AWAY = ConnectionError("store away")
 
 
-async def test_an_error_never_stops_the_push(image: Image) -> None:
+async def test_an_error_never_stops_the_push(image: Image, logs: list[Any]) -> None:
     await image.push(_scan(1, 1, _f("1-a")))
     for n in range(1, 10):
         order, before = n + 1, _failures()
         env = _scan(order, 6 * order, _f("1-a", cvss=float(n)))
-        with (
-            _stop(image.client, n, error=_AWAY),
-            structlog.testing.capture_logs() as logs,
-        ):
+        logs.clear()
+        with _stop(image.client, n, error=_AWAY):
             assert await image.push(env) == 1
         (warned,) = [e for e in logs if e["event"] == "period rows not written"]
         assert _failures() - before == 1
