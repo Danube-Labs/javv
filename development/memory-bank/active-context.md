@@ -1,6 +1,6 @@
 # Active context
 
-As of: 2026-12-23
+As of: 2026-12-24
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
@@ -91,8 +91,14 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 
 ## Next
 
-- Issue 1362: OpenSearch pages and counts the present rows at a past time. It changes ruling
-  Q14 B of issue 1318, so it waits for a ruling of the operator.
+- Issue 1429: the reads at a past time get an index with one row for each time in which a finding
+  stays the same. It replaces issue 1362, which closed on 2026-12-23. Comment 7991546105 has the
+  plan in seven slices, and comment 8029255723 has the rulings R1 to R6.
+  - Slice 0, a probe, ended on 2026-12-24 (comment 8030631670). On the mock store, a Findings
+    screen took 0.65 to 0.97 s with 50,000 touched findings. The operator accepted three changes
+    to the plan, C1 to C3 (comment 8031960390).
+  - Slice 1 adds the mapping and the functions that compare a scan with the rows. No code writes
+    or reads the index yet.
 
 Apart from this, the operator chooses the next step from the tables below.
 

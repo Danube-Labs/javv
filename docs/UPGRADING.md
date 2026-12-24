@@ -370,6 +370,7 @@ applied it automatically on the first start.
 
 | Release | Database schema | Report formats accepted | What to do |
 |---|---|---|---|
+| Unreleased | 24 | 3, 4 and 5 | Nothing. The backend adds a template for a new index on the first start. JAVV does not use this index yet. |
 | 0.10.0 | 23 | 3, 4 and 5 | The note **OpenSearch 3.10.1** below |
 | 0.9.14 | 23 | 3, 4 and 5 | The note **Image names with a tag and a digest** below |
 | 0.9.12 | 23 | 3, 4 and 5 | The note **A stricter check of TLS certificates** below |

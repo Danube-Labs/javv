@@ -30,6 +30,7 @@ from prometheus_client import REGISTRY
 from backend.admin import cluster_delete
 from backend.admin import cluster_retirement as retirement_admin
 from backend.admin.cluster_delete import (
+    CLUSTER_SERIES,
     SHARED_INDICES,
     delete_cluster,
     delete_marker_id,
@@ -77,7 +78,7 @@ async def _seed(client: AsyncOpenSearch, prefix: str, cid: str) -> None:
         f"tok-{cid}",
         {"token_hash": f"h-{cid}", "cluster_id": cid, "scanner": "trivy", "disabled": False},
     )
-    for series in SERIES:
+    for series in CLUSTER_SERIES:
         await _put(client, f"{p}{series}-{cid}-000001", f"h-{cid}", {"cluster_id": cid})
     for index in SHARED_INDICES:
         await _put(client, f"{p}{index}", f"{index}-{cid}", {"cluster_id": cid})
@@ -98,7 +99,7 @@ async def _snapshot(client: AsyncOpenSearch, prefix: str, cid: str) -> dict[str,
     indices = [f"{prefix}system-tokens", f"{prefix}{REPORTS_INDEX}"] + [
         f"{prefix}{i}" for i in SHARED_INDICES
     ]
-    indices += [f"{prefix}{s}-{cid}-000001" for s in SERIES]
+    indices += [f"{prefix}{s}-{cid}-000001" for s in CLUSTER_SERIES]
     for index in indices:
         resp = await client.search(
             index=index,
@@ -126,7 +127,7 @@ async def _left(client: AsyncOpenSearch, prefix: str, cid: str) -> list[str]:
         )["count"]
         if n:
             left.append(f"{index}: {n}")
-    for series in SERIES:
+    for series in CLUSTER_SERIES:
         if await client.indices.exists(index=f"{prefix}{series}-{cid}-000001"):
             left.append(f"{series} index")
     if await client.exists(index=f"{prefix}{REPORT_CHUNKS_INDEX}", id=f"r-{cid}-0"):
@@ -159,7 +160,7 @@ async def test_a_delete_leaves_nothing_and_the_other_cluster_byte_for_byte(real_
     assert not await client.indices.exists(index=stray[GONE])
     assert await client.indices.exists(index=stray[KEPT])
     assert await _snapshot(client, prefix, KEPT) == before
-    assert counts["history_indices"] == len(SERIES) + 1
+    assert counts["history_indices"] == len(CLUSTER_SERIES) + 1
     assert counts["tokens"] == 1 and counts["findings"] == 1
     assert counts[REPORTS_INDEX] == 1 and counts[REPORT_CHUNKS_INDEX] == 1
     assert counts[NOTIFICATIONS_INDEX] == 1

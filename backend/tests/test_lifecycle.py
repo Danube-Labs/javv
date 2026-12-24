@@ -24,6 +24,7 @@ from backend.jobs.lifecycle import (
 from backend.jobs.registry import run_job
 from backend.jobs.schedule import job_health
 from backend.services.aliases import ensure_write_alias
+from backend.snapshots.periods import PERIODS_SERIES
 from os_env import requires_opensearch
 
 GOLDEN = json.loads((Path(__file__).parent / "fixtures/envelope-trivy-golden.json").read_text())
@@ -123,6 +124,23 @@ async def test_sweep_manages_both_series(real_os) -> None:
     result = await run_lifecycle_sweep(client, now=NOW, prefix=prefix)
 
     assert result["rolled"] == 2  # scan-events AND images rolled
+
+
+@requires_opensearch
+async def test_sweep_leaves_the_period_index_alone(real_os) -> None:
+    # its open rows are the state of now, whatever their age (issue 1429)
+    client, prefix = real_os
+    alias = f"{prefix}{PERIODS_SERIES}-{CLUSTER}"
+    await ensure_write_alias(client, alias)
+    await _seed_event(client, alias, at=NOW - timedelta(days=400))
+    await write_lifecycle_settings(
+        client, LifecycleSettings(max_docs=1, retention_days=1), updated_by="t", prefix=prefix
+    )
+
+    result = await run_lifecycle_sweep(client, now=NOW, prefix=prefix)
+
+    assert (result["rolled"], result["dropped"]) == (0, 0)
+    assert await _write_index(client, alias) == f"{alias}-000001"
 
 
 # --- retention --------------------------------------------------------------------

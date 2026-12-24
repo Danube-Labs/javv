@@ -17,6 +17,7 @@
 | `javv-images-<cluster_id>-*` | append (inventory snapshots, per `inventory_run_id`) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-inventory-runs-<cluster_id>-*` | append (**inventory commit manifest**, 1/run) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-ingest-failures-<cluster_id>-*` | append (pushes rejected past the token check, issue 357) | cluster (scanner = field) | **yes** | per-cluster drop-whole-index (the same `retention_days`); a cluster delete drops the cluster's series (issue 765) |
+| `javv-finding-periods-<cluster_id>` | mutable (**period rows**, issue 1429) *(planned: no code writes it yet)* | cluster | **no**: one index behind an alias | The lifecycle sweep never rolls or drops it. A cluster delete drops it. |
 | `system-audit-log-*` | append (human-state timeline + trail) | time | **yes** (fleet settings; rollover-ONLY in the sweep - task F m-6, #143) | **keep long** - the sweep NEVER retention-drops it (no expiry in MVP) |
 | `javv-metrics-*` *(v1.1)* | append (downsample rollup) | cluster | **yes** | keep long (tiny) |
 | `findings` | mutable current-state ("now" cache) | none (field `cluster_id`) | **no** | `stale`/`present` are **flags**; `delete_by_query` only after a **long** window (D37/M12), or for a deleted cluster (issue 765) |
@@ -308,6 +309,60 @@ image_digest            keyword
 max_committed_scan_order long     the watermark - guards both create and update of findings (D40/C-r3)
 max_committed_scan_at    date     committed run @timestamp (display)
 schema_version          short
+```
+
+### `javv-finding-periods-<cluster_id>` - one row for each time in which a finding stays the same (issue 1429)
+A **period row** holds the values of a finding from `valid_from` until `valid_to`. The state of a cluster at T is
+the rows with `valid_from <= T < valid_to`, so a read at a past time needs no rebuild of the history. The history
+stays the source: `snapshots/periods.py` builds these rows from it.
+
+**Status:** the template and the functions exist. No code writes or reads the index yet.
+
+- **A new row starts** when a scan changes a value of the block "values" below. A finding that a scan does not
+  report gets a row with `present: false`. That row keeps the values of the last scan with the finding, and its
+  `valid_from` is the `resolved_at` of the finding.
+- **`_id`** = `finding_key` + `:` + `valid_from`, so the same scan writes the same row again.
+- **A scan counts only when some T can show it as the latest scan.** A scan can have a later `@timestamp` than a scan
+  with a higher `scan_order` (a clock that was ahead). The rows leave it out. In the rebuild of the history, a finding
+  that only this scan reports is gone. The period rows do not have this finding.
+- **One index for each cluster, with one shard** (ruling R4). The name is an alias of `-000001`. A full build can go
+  into a new index, which then takes the alias. It is not in the `SERIES` of the lifecycle sweep.
+- **A new field needs a new build.** An upgrade changes the template only, and this index has no rollover. So an index
+  that exists does not get the field before a job builds it again.
+- The file paths (`locations`) and the last scan of a row are not here. They stay in the history and in the scan
+  record.
+```
+kind              keyword        period | state
+cluster_id        keyword        tenant filter
+scanner           keyword
+image_digest      keyword
+finding_key       keyword
+cve_id            keyword
+package_name      keyword
+installed_version keyword
+-- values: a change of one of them starts a new row --
+image_repo        keyword        from the scan record of the scan
+tag               keyword
+namespaces        keyword[]      array-contains, as in the history (D30)
+severity          keyword        the word of the scanner (D16): index:false + doc_values:false, shown only
+severity_canonical keyword       D46: the QUERY key, derived from `severity`
+severity_rank     byte           5..0 - sort key
+cvss              float
+fixable           boolean
+fixed_version     keyword
+ptype             keyword
+kev               boolean        false when the scan did not record it (history rows from before v20). Safe to filter on here
+locations_total   integer        null when the scan did not report paths
+-- time --
+present           boolean        false = the latest scan does not report the finding
+first_seen_at     date           the earliest scan with the finding, kept when it goes and comes back
+sla_clock_at      date           the D21 group clock: min first_seen_at of the (cve_id, image_digest) group, both scanners, gone rows too. Equal in all rows of the group, because it does not change with T
+valid_from        date           time of the scan that started the row
+valid_to          date           time of the scan that ended it; 9999-12-31 = open
+-- the state row: one for each image, kind = state --
+applied_orders    object (enabled:false)  scanner -> the newest `scan_order` in the rows
+scans_in_work     object (enabled:false)  one entry for each scan whose rows are not complete yet
+in_work_from      date           the earliest time of a scan in work: from it on, the rows can be wrong
 ```
 
 ### `javv-scan-orders` - the authoritative `scan_order` allocation counter (D45)

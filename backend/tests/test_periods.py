@@ -1,0 +1,467 @@
+"""The period rows (issue 1429): one row for each time in which a finding stays the same.
+
+The unit cases hold the comparison of one scan with the open rows of its image. The parity cases
+take the seeds of `test_as_of_t_parity.py`, build the period rows from the history in the store,
+and compare the rows at each time of the seed with the rows that the rebuild of the history gives,
+present and gone.
+"""
+
+from collections import defaultdict
+from datetime import datetime
+from typing import Any
+
+import pytest
+
+from backend.core.bootstrap import INDEX_TEMPLATES
+from backend.query.search import SearchFilters
+from backend.sla.overdue import HANDLED_STATES, compute_overdue
+from backend.sla.policy import SlaPolicy
+from backend.snapshots.periods import (
+    OPEN_END,
+    PERIODS_SERIES,
+    PeriodChange,
+    build_periods,
+    compare_scan,
+    period_id,
+    visible_runs,
+)
+from os_env import requires_opensearch
+from test_as_of_t_parity import CLUSTER, SEEDS, RebuildReader, _event_times, _grid, _refresh
+
+DIGEST = "sha256:" + "aa11" * 16
+
+
+def _at(day: int, hour: int = 0) -> str:
+    return f"2026-11-{day:02d}T{hour:02d}:00:00+00:00"
+
+
+def _run(order: int, at: str, *, scanner: str = "trivy", **over: Any) -> dict[str, Any]:
+    """A scan record, as the catalog holds it."""
+    return {
+        "commit_key": f"{scanner}-{order}",
+        "scan_order": order,
+        "@timestamp": at,
+        "cluster_id": "c-periods",
+        "scanner": scanner,
+        "image_digest": DIGEST,
+        "image_repo": "registry.example/app",
+        "tag": "1.0",
+    } | over
+
+
+def _finding(name: str, *, cve: str = "CVE-2026-0001", **over: Any) -> dict[str, Any]:
+    """A history row, as the ingest writes it."""
+    return {
+        "finding_key": name,
+        "vuln_id": cve,
+        "package_name": "openssl",
+        "package_version": "3.0.1",
+        "namespaces": ["shop"],
+        "severity": "HIGH",
+        "severity_canonical": "high",
+        "cvss": 7.5,
+        "fixable": True,
+        "fixed_version": "3.0.2",
+        "ptype": "os",
+        "kev": False,
+        "locations_total": 0,
+    } | over
+
+
+class Rows:
+    """The rows of one image in memory. It writes a change as the store does."""
+
+    def __init__(self) -> None:
+        self.by_id: dict[str, dict[str, Any]] = {}
+
+    def open(self) -> list[dict[str, Any]]:
+        return [r for r in self.by_id.values() if r["valid_to"] == OPEN_END]
+
+    def add_new(self, change: PeriodChange) -> None:
+        for row in change.new:
+            assert period_id(row) not in self.by_id
+            self.by_id[period_id(row)] = dict(row)
+
+    def end_old(self, change: PeriodChange) -> None:
+        for row_id, end in change.ended.items():
+            self.by_id[row_id]["valid_to"] = end
+        for row in self.by_id.values():
+            row["sla_clock_at"] = change.clocks.get(row["cve_id"], row["sla_clock_at"])
+
+    def scan(self, run: dict[str, Any], *findings: dict[str, Any]) -> PeriodChange:
+        change = compare_scan(run, findings, self.open())
+        self.add_new(change)
+        self.end_old(change)
+        return change
+
+    def periods(self, finding_key: str) -> list[tuple[str, str, bool]]:
+        rows = [r for r in self.by_id.values() if r["finding_key"] == finding_key]
+        return sorted((r["valid_from"], r["valid_to"], r["present"]) for r in rows)
+
+    def last(self, finding_key: str) -> dict[str, Any]:
+        (row,) = [r for r in self.open() if r["finding_key"] == finding_key]
+        return row
+
+
+NOTHING = PeriodChange(new=[], ended={}, clocks={})
+
+
+# --- one scan against the open rows ---------------------------------------------------------
+
+
+def test_a_new_finding_starts_an_open_row() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"))
+    assert rows.last("a") == {
+        "kind": "period",
+        "cluster_id": "c-periods",
+        "scanner": "trivy",
+        "image_digest": DIGEST,
+        "finding_key": "a",
+        "cve_id": "CVE-2026-0001",
+        "package_name": "openssl",
+        "installed_version": "3.0.1",
+        "image_repo": "registry.example/app",
+        "tag": "1.0",
+        "namespaces": ["shop"],
+        "severity": "HIGH",
+        "severity_canonical": "high",
+        "severity_rank": 4,
+        "cvss": 7.5,
+        "fixable": True,
+        "fixed_version": "3.0.2",
+        "ptype": "os",
+        "kev": False,
+        "locations_total": 0,
+        "present": True,
+        "first_seen_at": _at(1),
+        "sla_clock_at": _at(1),
+        "valid_from": _at(1),
+        "valid_to": OPEN_END,
+    }
+
+
+def test_a_scan_with_the_same_findings_changes_nothing() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"), _finding("b"))
+    assert rows.scan(_run(2, _at(2)), _finding("b"), _finding("a")) == NOTHING
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("severity", "CRITICAL"),
+        ("severity", "High"),  # the same severity in other letters: the page shows the word
+        ("cvss", 9.1),
+        ("cvss", None),
+        ("fixable", False),
+        ("fixed_version", "3.0.3"),
+        ("ptype", None),
+        ("kev", True),
+        ("namespaces", ["shop", "web"]),
+        ("locations_total", 2),
+        ("locations_total", None),  # the scan did not report paths, which is not "no paths"
+    ],
+)
+def test_a_changed_value_ends_the_row_and_starts_a_new_one(field: str, value: Any) -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"))
+    rows.scan(_run(2, _at(2)), _finding("a", **{field: value}))
+    assert rows.periods("a") == [(_at(1), _at(2), True), (_at(2), OPEN_END, True)]
+    assert rows.last("a")[field] == value
+    assert rows.last("a")["first_seen_at"] == _at(1)
+
+
+@pytest.mark.parametrize("over", [{"image_repo": "registry.example/new"}, {"tag": "1.1"}])
+def test_a_new_image_name_starts_a_new_row(over: dict[str, str]) -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"))
+    rows.scan(_run(2, _at(2), **over), _finding("a"))
+    assert rows.periods("a") == [(_at(1), _at(2), True), (_at(2), OPEN_END, True)]
+    assert rows.last("a").items() >= over.items()
+
+
+def test_the_severity_comes_from_the_word_of_the_scanner() -> None:
+    # a history row from before mapping v15 has no `severity_canonical`
+    old = _finding("a", severity="Negligible")
+    del old["severity_canonical"]
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), old)
+    assert rows.last("a")["severity_canonical"] == "negligible"
+    assert rows.last("a")["severity_rank"] == 1
+
+
+@pytest.mark.parametrize("unrecorded", ["null", "absent"])
+def test_a_missing_kev_value_is_not_a_change(unrecorded: str) -> None:
+    # the history rows from before mapping v20 have no KEV value
+    old = _finding("a", kev=None)
+    if unrecorded == "absent":
+        del old["kev"]
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), old)
+    assert rows.last("a")["kev"] is False
+    assert rows.scan(_run(2, _at(2)), _finding("a", kev=False)) == NOTHING
+
+
+def test_a_finding_that_a_scan_does_not_report_is_gone() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"), _finding("b"))
+    change = rows.scan(_run(2, _at(2)), _finding("b"))
+    assert [r["finding_key"] for r in change.new] == ["a"]
+    assert rows.periods("a") == [(_at(1), _at(2), True), (_at(2), OPEN_END, False)]
+    assert rows.scan(_run(3, _at(3)), _finding("b")) == NOTHING  # gone stays gone, in one row
+
+
+def test_a_clean_scan_ends_each_finding() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"), _finding("b"))
+    rows.scan(_run(2, _at(2)))
+    assert [r["present"] for r in rows.open()] == [False, False]
+
+
+def test_a_gone_finding_keeps_the_values_of_its_last_scan() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"))
+    rows.scan(_run(2, _at(2), image_repo="registry.example/new", tag="2.0"))
+    gone = rows.last("a")
+    assert gone["present"] is False
+    assert (gone["image_repo"], gone["tag"]) == ("registry.example/app", "1.0")
+
+
+def test_a_finding_that_comes_back_keeps_its_first_time() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"))
+    rows.scan(_run(2, _at(2)))
+    rows.scan(_run(3, _at(3)), _finding("a"))
+    assert rows.periods("a") == [
+        (_at(1), _at(2), True),
+        (_at(2), _at(3), False),
+        (_at(3), OPEN_END, True),
+    ]
+    assert rows.last("a")["first_seen_at"] == _at(1)
+
+
+def test_a_scan_changes_the_rows_of_its_own_scanner_only() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("t"))
+    rows.scan(_run(1, _at(2), scanner="grype"), _finding("g"))
+    rows.scan(_run(2, _at(3), scanner="grype"))
+    assert rows.last("t")["present"] is True
+    assert rows.last("g")["present"] is False
+
+
+# --- a scan that comes again ----------------------------------------------------------------
+
+
+def test_the_same_scan_again_changes_nothing() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"), _finding("b"), _finding("c"))
+    second = [_finding("a", cvss=9.9), _finding("d")]
+    rows.scan(_run(2, _at(2)), *second)
+    assert rows.scan(_run(2, _at(2)), *second) == NOTHING
+
+
+@pytest.mark.parametrize("written", [0, 1, 2, 3])
+def test_a_write_that_stopped_gets_its_missing_part(written: int) -> None:
+    # the writer adds the new rows first and ends the old rows after them: it can stop after any
+    # of the new rows, and before the end times
+    second = [_finding("a", cvss=9.9), _finding("d", cve="CVE-2026-0002")]  # "b" is gone
+    whole, stopped = Rows(), Rows()
+    for rows in (whole, stopped):
+        rows.scan(_run(1, _at(1)), _finding("a"), _finding("b"))
+    whole.scan(_run(2, _at(2)), *second)
+
+    change = compare_scan(_run(2, _at(2)), second, stopped.open())
+    assert len(change.new) == 3
+    stopped.add_new(PeriodChange(new=change.new[:written], ended={}, clocks={}))
+    stopped.scan(_run(2, _at(2)), *second)
+
+    assert stopped.by_id == whole.by_id
+
+
+# --- the clock of the SLA -------------------------------------------------------------------
+
+
+def test_a_new_package_of_a_known_cve_takes_the_clock_of_the_cve() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"))
+    rows.scan(_run(2, _at(5)), _finding("b"))  # the package changed: a new finding, the same CVE
+    assert rows.last("b")["first_seen_at"] == _at(5)
+    assert rows.last("b")["sla_clock_at"] == _at(1)  # from a finding that is gone
+
+
+def test_the_clock_is_shared_between_the_scanners() -> None:
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("t"))
+    rows.scan(_run(1, _at(2), scanner="grype"), _finding("g"))
+    assert rows.last("g")["sla_clock_at"] == _at(1)
+
+
+def test_an_earlier_scan_of_the_other_scanner_moves_the_clock_back() -> None:
+    rows = Rows()
+    other = _finding("other", cve="CVE-2026-0002")
+    rows.scan(_run(1, _at(5), scanner="grype"), _finding("g"), other)
+    rows.scan(_run(2, _at(6), scanner="grype"), _finding("g", cvss=9.9), other)
+    # the scan of Trivy started before the two, and it arrives after them
+    change = rows.scan(_run(1, _at(3)), _finding("t"))
+    assert change.clocks == {"CVE-2026-0001": _at(3)}
+    clocks = {(r["finding_key"], r["valid_from"]): r["sla_clock_at"] for r in rows.by_id.values()}
+    assert clocks == {
+        ("g", _at(5)): _at(3),  # the row that ended too
+        ("g", _at(6)): _at(3),
+        ("other", _at(5)): _at(5),
+        ("t", _at(3)): _at(3),
+    }
+
+
+# --- all rows of one image ------------------------------------------------------------------
+
+
+def test_only_the_scans_that_a_time_can_show_count() -> None:
+    runs = [
+        _run(1, _at(1)),
+        _run(2, _at(9)),  # its clock was ahead: scan 3 is newer at each time that has scan 2
+        _run(3, _at(4)),
+        _run(4, _at(4)),  # the same time as scan 3: the newer one counts
+        _run(5, _at(6)),
+        _run(2, _at(5), scanner="grype"),  # each scanner has its own order
+    ]
+    kept = [(r["scanner"], r["scan_order"]) for r in visible_runs(reversed(runs))]
+    assert kept == [("trivy", 1), ("trivy", 4), ("grype", 2), ("trivy", 5)]
+
+
+def test_two_scans_in_one_millisecond_have_the_same_time() -> None:
+    # OpenSearch keeps a time in milliseconds, so a read finds the two scans at the same times
+    early, late = "2026-11-01T00:00:00.123100+00:00", "2026-11-01T00:00:00.123900+00:00"
+    kept = visible_runs([_run(1, early), _run(2, late)])
+    assert [r["scan_order"] for r in kept] == [2]
+
+
+def test_a_build_gives_the_rows_of_the_scans_one_after_the_other() -> None:
+    scans = [
+        (_run(1, _at(1)), [_finding("a"), _finding("b")]),
+        (_run(1, _at(2), scanner="grype"), [_finding("g")]),
+        (_run(2, _at(3)), [_finding("a", cvss=9.9)]),
+        (_run(3, _at(4)), [_finding("a", cvss=9.9), _finding("b")]),
+    ]
+    rows = Rows()
+    for run, findings in scans:
+        rows.scan(run, *findings)
+    # a retry across a rollover stores the scan record and the history rows two times
+    runs = [run for run, _ in scans] + [scans[0][0]]
+    history = {run["commit_key"]: findings * 2 for run, findings in scans}
+    built = build_periods(reversed(runs), history)
+    assert {period_id(r): r for r in built} == rows.by_id
+    assert len(built) == len(rows.by_id) == 6
+
+
+def test_an_image_with_no_scan_has_no_rows() -> None:
+    assert build_periods([], {}) == []
+
+
+def test_the_mapping_holds_each_field_of_a_row() -> None:
+    template = INDEX_TEMPLATES[PERIODS_SERIES]
+    assert template["index_patterns"] == [f"{PERIODS_SERIES}-*"]
+    mapped = template["template"]["mappings"]["properties"]
+    rows = Rows()
+    rows.scan(_run(1, _at(1)), _finding("a"))
+    of_a_state_row = {"applied_orders", "scans_in_work", "in_work_from"}
+    assert set(mapped) == set(rows.last("a")) | of_a_state_row
+
+
+# --- against the reader of today ------------------------------------------------------------
+
+_SAME = (
+    "scanner",
+    "image_digest",
+    "image_repo",
+    "tag",
+    "namespaces",
+    "cve_id",
+    "package_name",
+    "installed_version",
+    "severity",
+    "severity_canonical",
+    "severity_rank",
+    "cvss",
+    "fixable",
+    "fixed_version",
+    "ptype",
+    "locations_total",
+)
+
+
+def _ms(value: str | datetime) -> datetime:
+    at = datetime.fromisoformat(value) if isinstance(value, str) else value
+    return at.replace(microsecond=at.microsecond // 1000 * 1000)
+
+
+async def _history(client: Any, prefix: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    async def docs(series: str) -> list[dict[str, Any]]:
+        resp = await client.search(
+            index=f"{prefix}{series}-{CLUSTER}-*", body={"size": 10_000, "query": {"match_all": {}}}
+        )
+        assert resp["hits"]["total"]["value"] == len(resp["hits"]["hits"])
+        return [h["_source"] for h in resp["hits"]["hits"]]
+
+    by_commit: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in await docs("javv-finding-occurrences"):
+        by_commit[row["commit_key"]].append(row)
+    return await docs("javv-scan-events"), by_commit
+
+
+@requires_opensearch
+@pytest.mark.parametrize("seed", list(SEEDS))
+async def test_the_rows_at_each_time_are_the_rows_of_the_rebuild(real_os: Any, seed: str) -> None:
+    client, prefix = real_os
+    await SEEDS[seed](client, prefix)
+    await _refresh(client, prefix)
+    runs, history = await _history(client, prefix)
+    images = {r["image_digest"] for r in runs}
+    built = [
+        row
+        for digest in images
+        for row in build_periods((r for r in runs if r["image_digest"] == digest), history)
+    ]
+    assert len({period_id(r) for r in built}) == len(built)
+
+    reader, seen = RebuildReader(), {True: 0, False: 0}
+    events, _ = await _event_times(client, prefix)
+    for t in _grid(events):
+        at = [r for r in built if _ms(r["valid_from"]) <= _ms(t) < _ms(r["valid_to"])]
+        mine = {(r["present"], r["finding_key"]): r for r in at}
+        assert len(mine) == len(at)
+        theirs = {
+            (present, r["finding_key"]): r
+            for present in (True, False)
+            for r in await reader.findings_snapshot(
+                client,
+                cluster_id=CLUSTER,
+                t=t,
+                filters=SearchFilters(present=present),
+                sort="severity_rank",
+                order="desc",
+                prefix=prefix,
+            )
+        }
+        assert mine.keys() == theirs.keys(), t
+        verdicts = compute_overdue(
+            at,
+            policy=SlaPolicy(),
+            now=t,
+            kev={r["finding_key"]: r["kev"] for r in at},
+            clock={(r["cve_id"], r["image_digest"]): r["sla_clock_at"] for r in at},
+        )
+        for key, row in mine.items():
+            want = theirs[key]
+            seen[row["present"]] += 1
+            assert {f: row[f] for f in _SAME} == {f: want[f] for f in _SAME}, t
+            assert _ms(row["first_seen_at"]) == _ms(want["first_seen_at"]), t
+            if not row["present"]:
+                assert _ms(row["valid_from"]) == _ms(want["resolved_at"]), t
+            if want["state"] not in HANDLED_STATES:  # triage is not in the rows
+                verdict = verdicts[row["finding_key"]]
+                assert verdict.overdue == want["overdue"], t
+                assert _ms(verdict.due_at or t) == _ms(want["due_at"] or t), t
+    # in these two seeds, no scan that is still in the history drops a finding
+    assert seen[True] > 0 and (seen[False] > 0) == (seed not in ("before_kev", "retention_drop"))

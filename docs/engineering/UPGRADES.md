@@ -69,7 +69,7 @@ A **breaking** change (a copy of an index with `_reindex`) is a different case: 
 One backend runs at a time (issue 691, `Recreate`), so two backend releases never serve together.
 An older release still meets a newer store after a rollback, and the frontend and the scanners are
 upgraded on their own. That is safe only because every mapping change is **additive**. `core/bootstrap.py` says so in its instructions for evolving a mapping,
-and the history v2 → v22 contains only added fields and indices.
+and the history v2 → v24 contains only added fields and indices.
 
 `backend/tests/test_mapping_additive.py` holds this rule (issue 261). It compares the definitions in
 `core/bootstrap.py` with the newest release tag: each index, template, field and setting of that
