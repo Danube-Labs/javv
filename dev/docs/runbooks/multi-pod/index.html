@@ -1455,7 +1455,7 @@ part recovers when it fails.</p>
 <p>The backend runs the background jobs of JAVV on schedules:</p>
 <ul>
 <li>The jobs are staleness, lifecycle, findings cleanup, cluster retirement, report drain, report
-  sweep and session sweep.</li>
+  sweep, session sweep and the build of the period rows.</li>
 <li>The schedules are the <code>JAVV_JOB_*_CRON</code> settings in <a href="../../CONFIGURATION/">Configuration</a>.</li>
 <li>No CronJob and no second container runs these jobs. Thus the backend is one process.</li>
 </ul>

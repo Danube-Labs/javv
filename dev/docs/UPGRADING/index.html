@@ -2255,9 +2255,9 @@ applied it automatically on the first start.</p>
 <tbody>
 <tr>
 <td>Unreleased</td>
-<td>24</td>
+<td>25</td>
 <td>3, 4 and 5</td>
-<td>Nothing. The backend adds a template for a new index on the first start. The first scan of each cluster then makes the index <code>javv-finding-periods-&lt;cluster_id&gt;</code>, and each scan writes to it. No screen reads it yet. It adds one shard for each cluster.</td>
+<td>Nothing. The backend adds a template for a new index on the first start. JAVV then makes one index <code>javv-finding-periods-&lt;cluster_id&gt;</code> for each cluster, which adds one shard for each cluster. A new job, each 10 minutes, fills it from the scan history. The first builds use more CPU in the backend and in OpenSearch, and can take some hours on a large installation. No screen reads the index yet. <code>JAVV_JOB_PERIODS_SYNC_CRON</code> sets the schedule of the job.</td>
 </tr>
 <tr>
 <td>0.10.0</td>

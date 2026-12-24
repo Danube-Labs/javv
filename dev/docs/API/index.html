@@ -2967,7 +2967,7 @@ in a scan cycle.</p>
 <td>GET</td>
 <td><code>/api/v1/admin/jobs</code></td>
 <td><code>can_inspect_store</code></td>
-<td>The status of each of the eight background jobs, and of the scheduler (<a href="#the-jobs-list">The jobs list</a>)</td>
+<td>The status of each of the nine background jobs, and of the scheduler (<a href="#the-jobs-list">The jobs list</a>)</td>
 </tr>
 <tr>
 <td>POST</td>
@@ -3041,7 +3041,7 @@ cron expressions.</p>
 </tbody>
 </table>
 <ul>
-<li>The other five kinds, and a kind that does not exist, get 404.</li>
+<li>The other six kinds, and a kind that does not exist, get 404.</li>
 <li>If a run of the job is in progress, the request gets 409. The scheduler applies the same rule.
   Thus one run of a kind at a time occurs.</li>
 <li><code>?dry_run=true</code> applies to <code>lifecycle_sweep</code> only. It answers 200
@@ -4385,7 +4385,7 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td><code>javv_period_write_failures_total</code></td>
 <td>counter</td>
 <td>none</td>
-<td>Steps of a push that could not write the period rows of the scan, or that took longer than their time limit (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). JAVV accepts the push, because the history is complete without these rows. Each one also logs <code>period rows not written</code>.</td>
+<td>Steps of a push that could not write the period rows of the scan, or that took longer than their time limit (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). JAVV accepts the push, because the history is complete without these rows. Each one also logs <code>period rows not written</code>. The job <code>periods_sync</code> writes the rows later.</td>
 </tr>
 <tr>
 <td><code>javv_ingest_findings_written_total</code></td>
