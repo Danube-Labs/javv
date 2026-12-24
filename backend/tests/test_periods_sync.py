@@ -385,8 +385,7 @@ async def test_one_scan_two_times_at_one_time(image: Image) -> None:
     for n in range(2, 7):
         env = _scan(n, 6 * n, _f("1-a", cvss=float(n)))
         await asyncio.gather(image.push(env), image.push(env))
-        if await image.check() == "build":  # the slower one wrote after the faster one ended
-            await image.build()
+        assert await image.check() == "equal", n
 
 
 async def test_a_slow_repeat_does_not_open_a_row_again(image: Image) -> None:
