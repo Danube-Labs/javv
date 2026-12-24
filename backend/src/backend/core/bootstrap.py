@@ -71,7 +71,9 @@ from opensearchpy import AsyncOpenSearch, RequestError
 #             scanner tokens so that neither token check can read the other kind)
 #          v23 + locations, locations_total on findings and javv-finding-occurrences (issue 1077 —
 #             the files where the scanner found a finding; kept, not searched)
-MAPPING_VERSION = 23
+#          v24 + javv-finding-periods template (issue 1429 — one row for each time in which a
+#             finding stays the same, for the reads at a past time; built from the history)
+MAPPING_VERSION = 24
 
 _KW = {"type": "keyword"}
 _DATE = {"type": "date"}
@@ -568,6 +570,43 @@ _INGEST_FAILURES_PROPERTIES: dict[str, Any] = {
     "schema_version": {"type": "short"},
 }
 
+# javv-finding-periods-<cluster_id> (issue 1429): one row for each time in which a finding stays
+# the same (`snapshots/periods.py`), and one state row for each image. Not an append series: the
+# rows change, and the index has no rollover. So a new field here reaches a cluster only when its
+# index is built again.
+_PERIODS_PROPERTIES: dict[str, Any] = {
+    "kind": _KW,  # period | state
+    "cluster_id": _KW,
+    "scanner": _KW,
+    "image_digest": _KW,
+    "finding_key": _KW,
+    "cve_id": _KW,
+    "package_name": _KW,
+    "installed_version": _KW,
+    # the values that start a new row when they change
+    "image_repo": _KW,
+    "tag": _KW,
+    "namespaces": _KW,
+    "severity": _STORED_ONLY,  # the word of the scanner (D16): shown, never searched
+    "severity_canonical": _KW,
+    "severity_rank": {"type": "byte"},
+    "cvss": {"type": "float"},
+    "fixable": _BOOL,
+    "fixed_version": _KW,
+    "ptype": _KW,
+    "kev": _BOOL,  # false when the scan did not record it
+    "locations_total": _INT,
+    "present": _BOOL,
+    "first_seen_at": _DATE,
+    "sla_clock_at": _DATE,  # the D21 group clock: the same in all rows of a CVE in an image
+    "valid_from": _DATE,  # the row counts at T when valid_from <= T < valid_to
+    "valid_to": _DATE,
+    # the state row: which scans the rows of the image hold, and which are not complete yet
+    "applied_orders": {"type": "object", "enabled": False},
+    "scans_in_work": {"type": "object", "enabled": False},
+    "in_work_from": _DATE,  # the earliest time of a scan in work: the rows can be wrong from it
+}
+
 INDEX_TEMPLATES: dict[str, dict[str, Any]] = {
     "system-audit-log": {
         "index_patterns": ["system-audit-log-*"],
@@ -616,6 +655,14 @@ INDEX_TEMPLATES: dict[str, dict[str, Any]] = {
         "template": {
             "settings": {"index": _BASE_SETTINGS},
             "mappings": _mappings(_INGEST_FAILURES_PROPERTIES),
+        },
+    },
+    "javv-finding-periods": {  # issue 1429 — the reads at a past time
+        "index_patterns": ["javv-finding-periods-*"],
+        "priority": 10,
+        "template": {
+            "settings": {"index": _BASE_SETTINGS},
+            "mappings": _mappings(_PERIODS_PROPERTIES),
         },
     },
 }

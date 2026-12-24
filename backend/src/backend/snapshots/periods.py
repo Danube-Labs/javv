@@ -1,0 +1,168 @@
+"""The period rows (issue 1429): one row for each time in which a finding stays the same.
+
+The history (`snapshots/occurrences.py`) holds one row for each finding in each scan. Most scans
+find the same as the scan before them. So a period row holds the values of a finding from
+`valid_from` until `valid_to`, and the state of a cluster at T is the rows with
+`valid_from <= T < valid_to`. A finding that a scan does not report gets a row with
+`present: false`, which keeps the values of its last scan. The history stays the source: these
+rows can be built again from it.
+
+`compare_scan` compares one scan with the open rows of its image, and `build_periods` builds all
+rows of one image, one scan after the other, with that comparison. Pure functions, no I/O.
+"""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from functools import lru_cache
+from typing import Any
+
+from backend.models.envelope import SEVERITY_RANK, canonical_severity
+
+PERIODS_SERIES = "javv-finding-periods"
+# the end of an open row. A date far away, not an empty field: one range clause then finds the
+# rows at T
+OPEN_END = "9999-12-31T00:00:00+00:00"
+
+
+@dataclass(frozen=True)
+class PeriodChange:
+    """What one scan changes in the rows of its image. Write `new` first: a write that stops
+    after it leaves two open rows for a finding, and the next comparison ends the older one."""
+
+    new: list[dict[str, Any]]
+    ended: dict[str, str]  # the id of a row -> its `valid_to`
+    clocks: dict[str, str]  # cve_id -> the `sla_clock_at` of all its rows, ended ones too
+
+
+def period_id(row: Mapping[str, Any]) -> str:
+    return f"{row['finding_key']}:{row['valid_from']}"
+
+
+@lru_cache(maxsize=4096)
+def _time(value: str) -> datetime:
+    """A time as OpenSearch compares it: a `date` field has no microseconds."""
+    at = datetime.fromisoformat(value)
+    return at.replace(microsecond=at.microsecond // 1000 * 1000)
+
+
+def _values(run: Mapping[str, Any], finding: Mapping[str, Any]) -> dict[str, Any]:
+    """The values that start a new row when one of them changes."""
+    # derived, as the past-time reader does: the rows from before mapping v15 do not hold it
+    severity = canonical_severity(finding["severity"] or "")
+    return {
+        "image_repo": run.get("image_repo"),
+        "tag": run.get("tag"),
+        "namespaces": finding.get("namespaces") or [],
+        "severity": finding["severity"],
+        "severity_canonical": severity,
+        "severity_rank": SEVERITY_RANK[severity],
+        "cvss": finding.get("cvss"),
+        "fixable": finding.get("fixable"),
+        "fixed_version": finding.get("fixed_version"),
+        "ptype": finding.get("ptype"),
+        # the rows from before mapping v20 have no value. It counts as false, or the first scan
+        # after that upgrade would start a new row for each finding
+        "kev": bool(finding.get("kev")),
+        "locations_total": finding.get("locations_total"),
+    }
+
+
+def compare_scan(
+    run: Mapping[str, Any],
+    findings: Iterable[Mapping[str, Any]],
+    open_rows: Iterable[dict[str, Any]],
+) -> PeriodChange:
+    """What the scan `run` (its scan record) changes. `findings` are its history rows, and
+    `open_rows` the open rows of its image, of both scanners: the SLA clock counts the two.
+
+    The scan must be newer than each scan of the same scanner in the rows, and those scans must
+    be there in full. For another scan, build the image again. The same scan again gives only
+    what a write that stopped left out."""
+    at = run["@timestamp"]
+    ended: dict[str, str] = {}
+    current: dict[str, dict[str, Any]] = {}
+    for row in sorted(open_rows, key=lambda r: _time(r["valid_from"])):
+        older = current.get(row["finding_key"])
+        if older is not None:
+            ended[period_id(older)] = row["valid_from"]
+        current[row["finding_key"]] = row
+
+    new: dict[str, dict[str, Any]] = {}
+    seen: set[str] = set()
+    for finding in findings:
+        key = finding["finding_key"]
+        seen.add(key)
+        values = _values(run, finding)
+        row = current.get(key)
+        if row is not None and row["present"] and all(row[f] == v for f, v in values.items()):
+            continue
+        new[key] = {
+            "kind": "period",
+            "cluster_id": run["cluster_id"],
+            "scanner": run["scanner"],
+            "image_digest": run["image_digest"],
+            "finding_key": key,
+            "cve_id": finding["vuln_id"],
+            "package_name": finding["package_name"],
+            "installed_version": finding["package_version"],
+            **values,
+            "present": True,
+            "first_seen_at": at if row is None else row["first_seen_at"],
+            "valid_from": at,
+            "valid_to": OPEN_END,
+        }
+    for key, row in current.items():
+        if row["scanner"] == run["scanner"] and row["present"] and key not in seen:
+            new[key] = row | {"present": False, "valid_from": at}
+    for key in new.keys() & current.keys():
+        ended[period_id(current[key])] = at
+
+    # the clock of a CVE is its earliest first seen time in the image, gone findings too (D21).
+    # It does not change with T: a finding at T has a first seen time at or before T
+    clocks: dict[str, str] = {}
+    for row in (*current.values(), *new.values()):
+        clock = clocks.get(row["cve_id"])
+        if clock is None or _time(row["first_seen_at"]) < _time(clock):
+            clocks[row["cve_id"]] = row["first_seen_at"]
+    return PeriodChange(
+        new=[row | {"sla_clock_at": clocks[row["cve_id"]]} for row in new.values()],
+        ended=ended,
+        clocks={
+            row["cve_id"]: clocks[row["cve_id"]]
+            for row in current.values()
+            if _time(row["sla_clock_at"]) != _time(clocks[row["cve_id"]])
+        },
+    )
+
+
+def visible_runs(runs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The scans of one image that some T can show as the latest one, in the order of their time.
+    The latest scan at T has the highest `scan_order`, so a scan whose clock was ahead of a newer
+    scan is never the latest."""
+    earliest: dict[str, datetime] = {}
+    kept: list[Mapping[str, Any]] = []
+    for run in sorted(runs, key=lambda r: r["scan_order"], reverse=True):
+        at = _time(run["@timestamp"])
+        if run["scanner"] in earliest and at >= earliest[run["scanner"]]:
+            continue  # also the copy of a scan record in a second backing index
+        earliest[run["scanner"]] = at
+        kept.append(run)
+    return sorted(kept, key=lambda r: _time(r["@timestamp"]))
+
+
+def build_periods(
+    runs: Iterable[Mapping[str, Any]], findings: Mapping[str, Iterable[Mapping[str, Any]]]
+) -> list[dict[str, Any]]:
+    """All period rows of one image. `runs` are its scan records, and `findings` holds the
+    history rows of each scan by its `commit_key`."""
+    rows: dict[str, dict[str, Any]] = {}
+    current: dict[str, dict[str, Any]] = {}
+    for run in visible_runs(runs):
+        change = compare_scan(run, findings.get(run["commit_key"], ()), current.values())
+        for row_id, end in change.ended.items():
+            rows[row_id]["valid_to"] = end
+        for row in change.new:
+            rows[period_id(row)] = current[row["finding_key"]] = row
+        # the scans come in the order of their time, so no scan moves a clock back here
+    return list(rows.values())

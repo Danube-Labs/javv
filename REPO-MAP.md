@@ -70,7 +70,7 @@ remediation bolt, a design brief) move to the matching path under `.deprecated/`
 `repositories/` (bulk helper with backoff) · `services/` (watermarks, scan-orders) · `models/` ·
 `core/` (settings - validated at boot, logging shim, metrics) · `auth/` + `tenancy/` (sessions,
 capabilities, the always-applied `cluster_id` filter) · `triage/` · `decisions/` · `sla/` ·
-`export/` · `reports/` (M7) · `snapshots/` (occurrences + inventory runs, M8a) · `audit/` ·
+`export/` · `reports/` (M7) · `snapshots/` (occurrences + inventory runs, M8a, and the period rows of issue 1429) · `audit/` ·
 `admin/` · `jobs/` · `mcp/` (the MCP endpoint for AI agents at `/api/v1/mcp`: the token gate, and
 the read and write tools made from the route functions, issue 1096) · `tools/` (`export_openapi`). Tests in
 `backend/tests/`
