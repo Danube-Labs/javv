@@ -24,6 +24,7 @@ from opensearchpy import AsyncOpenSearch, NotFoundError, TransportError
 
 from backend.core.bootstrap import bootstrap
 from backend.core.metrics import PERIOD_WRITE_FAILURES
+from backend.core.settings import get_settings
 from backend.models.envelope import IngestEnvelope
 from backend.services.ingest import build_docs, ingest_envelope
 from backend.snapshots.period_sync import (
@@ -388,6 +389,36 @@ async def test_one_scan_two_times_at_one_time(image: Image) -> None:
             await image.build()
 
 
+async def test_a_slow_repeat_does_not_open_a_row_again(image: Image) -> None:
+    await image.push(_scan(1, 1, _f("1-a")))
+    slow, real = _scan(2, 7, _f("1-a", cvss=9.9)), image.client.transport.perform_request
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        if url == "/_bulk" and '"create"' in str(kwargs["body"]):
+            # the same scan and a newer one end before this write goes out
+            image.client.transport.perform_request = real
+            await image.push(slow)
+            await image.push(_scan(3, 13))
+            rows.extend(await image.rows())
+        return await real(method, url, *args, **kwargs)
+
+    rows: list[dict[str, Any]] = []
+    image.client.transport.perform_request = request
+    await image.push(slow)
+    assert len(rows) == 3
+    assert await image.rows() == rows
+
+
+async def test_with_no_kept_copies_a_scan_finds_the_scan_before_it(
+    image: Image, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # with the copies, the ingest refreshes the scan records after each commit
+    monkeypatch.setattr(get_settings(), "past_time_keep_copies", 0)
+    for n in range(1, 4):
+        await image.push(_scan(n, 6 * n, _f("1-a", cvss=float(n))))
+    assert await image.check() == "equal"
+
+
 async def test_two_scans_of_one_scanner_at_one_time(image: Image) -> None:
     await image.push(_scan(1, 1, _f("1-a"), _f("2-a")))
     for n in range(2, 12, 2):
@@ -441,6 +472,20 @@ async def test_the_same_scan_completes_a_write_that_stopped(
         if n <= 2:
             assert len(sent) == requests, sent  # so each request has its case
     assert set(results) == {"in work", "equal"}
+
+
+@pytest.mark.parametrize("first", ["trivy", "grype"])
+async def test_the_rows_can_be_wrong_from_the_earliest_scan_in_work(
+    image: Image, first: str
+) -> None:
+    await image.new().push(_scan(1, 1))  # makes the index
+    scans = [_scan(1, 1, _f("1-a")), _scan(1, 1.5, _f("1-a"), scanner="grype")]
+    for env in scans if first == "trivy" else reversed(scans):
+        with _stop(image.client, 3, after=True), pytest.raises(Killed):
+            await image.push(env)
+    state = await image.state()
+    assert len(state["scans_in_work"]) == 2
+    assert state["in_work_from"] == "2026-11-01T01:00:00+00:00"
 
 
 @pytest.mark.usefixtures("no_cache")

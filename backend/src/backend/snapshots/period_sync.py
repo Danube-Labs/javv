@@ -64,12 +64,8 @@ def _wants_build(state: Mapping[str, Any]) -> bool:
 
 
 def _is_applied(state: Mapping[str, Any], run: Mapping[str, Any]) -> bool:
-    """The rows hold this scan, and it is the newest one of its scanner in them."""
-    return (
-        state["applied_orders"].get(run["scanner"]) == run["scan_order"]
-        and run["commit_key"] not in state["scans_in_work"]
-        and not _wants_build(state)
-    )
+    """The rows hold this scan already: it came again."""
+    return state["applied_orders"].get(run["scanner"]) == run["scan_order"]
 
 
 def build_reason(
@@ -171,7 +167,7 @@ async def mark_scan(client: AsyncOpenSearch, run: Mapping[str, Any], *, prefix: 
         for _ in range(_CAS_RETRIES):
             state, cas = await _read_state(client, run, prefix)
             if _is_applied(state, run):
-                return True  # the same scan again, after its rows were complete
+                return True
             state["scans_in_work"][run["commit_key"]] = {
                 "scanner": run["scanner"],
                 "scan_order": run["scan_order"],
@@ -269,10 +265,10 @@ def _of_image(run: Mapping[str, Any]) -> list[dict[str, Any]]:
 async def _newest_other_scan(
     client: AsyncOpenSearch, run: Mapping[str, Any], prefix: str
 ) -> dict[str, Any] | None:
-    index = f"{prefix}javv-scan-events-{run['cluster_id']}"
-    await client.indices.refresh(index=index)
+    # no refresh here: the ingest refreshes the scan records at its start. A scan that commits after
+    # that has its mark in the state row, or it changed `applied_orders`
     resp = await client.search(
-        index=index,
+        index=f"{prefix}javv-scan-events-{run['cluster_id']}",
         body={
             "size": 1,
             "sort": [{"scan_order": "desc"}],  # never `@timestamp` (D40)
