@@ -158,6 +158,10 @@ Small items that no issue tracks.
 - PR 1423 made the step "Push the charts" of the release job try again. The two steps after it,
   which sign and pull the charts, do not try again. It is not known if the registry can fail them
   in the same way.
+- In the compose file, an empty `JAVV_JOB_<KIND>_CRON` gives the default schedule, not "no schedule".
+  `docs/CONFIGURATION.md` tells that an empty value stops the job. This applies to the chart and
+  to the backend, but not to `${NAME:-default}` in compose. All jobs have this gap (review of PR
+  1434).
 - The sweep in `backend/tests/conftest.py` leaves some records of the test clusters in the index
   `system-config`. Their keys start with `cluster-retirement:`, `cluster-delete:`, `retirement:` and
   `staleness:`. On 2026-12-22 the test store held 718 of them. The case `list_clusters` of

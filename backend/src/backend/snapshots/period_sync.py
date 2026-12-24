@@ -55,6 +55,9 @@ ROWS_LIMIT_S = 10.0
 KEPT_SCANS = 30
 _CAS_RETRIES = 32  # as `services/watermarks.py`: the real contention is the two scanners
 _PAGE = 10_000
+# with a shard that does not answer, OpenSearch gives the documents of the others and no error. A
+# part of the history looks like the full one, so each search of the period code refuses it
+ALL_SHARDS = {"allow_partial_search_results": "false"}
 # one request must stay below the 100 MB that OpenSearch takes: a push can hold 100,000 findings
 ROWS_PER_BULK = 20_000
 
@@ -308,6 +311,7 @@ async def _newest_other_scan(
             },
             "_source": ["scan_order", "commit_key", "@timestamp"],
         },
+        params=ALL_SHARDS,
     )
     hits = resp["hits"]["hits"]
     return hits[0]["_source"] if hits else None

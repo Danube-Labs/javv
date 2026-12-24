@@ -6,8 +6,9 @@ and compare the rows at each time of the seed with the rows that the rebuild of 
 present and gone.
 """
 
+import random
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -386,15 +387,19 @@ def test_an_image_with_no_scan_has_no_rows() -> None:
     assert build_periods([], {}) == []
 
 
-def _build(known: list[dict[str, Any]], *scans: tuple[dict[str, Any], list[Any]]) -> list[Any]:
-    build = ImageBuild(known, start=scans[0][0]["@timestamp"])
-    for run, findings in scans:
-        build.add(run, findings)
+type _Scans = list[tuple[dict[str, Any], list[Any]]]
+
+
+def _build(known: list[dict[str, Any]], scans: _Scans) -> list[Any]:
+    build = ImageBuild(known, [run for run, _ in scans])
+    found = {run["commit_key"]: findings for run, findings in scans}
+    for run in visible_runs([run for run, _ in scans]):
+        build.add(run, found[run["commit_key"]])
     return sorted(build.rows(), key=period_id)
 
 
-def _short_history() -> tuple[list[Any], list[Any]]:
-    """The scans of six days, and what is left of them after the retention dropped two."""
+def _short_history() -> tuple[_Scans, _Scans]:
+    """The scans of six days, and the ones that stay after the retention dropped two."""
     old, gone, back = _finding("old"), _finding("gone"), _finding("back", cve="CVE-2026-0002")
     scans = [
         (_run(1, _at(1)), [old, gone, back]),
@@ -407,56 +412,180 @@ def _short_history() -> tuple[list[Any], list[Any]]:
     return scans, scans[2:]
 
 
-def test_a_build_from_a_shorter_history_keeps_the_first_times() -> None:
+def test_a_build_from_a_shorter_history_changes_no_row() -> None:
     scans, left = _short_history()
-    full = _build([], *scans)
-    again = _build(full, *left)
-    # the same rows, without those that ended before the oldest scan
-    assert again == [r for r in full if r["valid_to"] > _at(3)]
-    first = {r["finding_key"]: r["first_seen_at"] for r in again}
-    assert first == {"old": _at(1), "gone": _at(1), "back": _at(1), "new": _at(5)}
-    assert {r["sla_clock_at"] for r in again if r["cve_id"] == "CVE-2026-0001"} == {_at(1)}
-    # from the history alone, they are later: the case that the known rows prevent
-    alone = {r["finding_key"]: r["first_seen_at"] for r in _build([], *left)}
+    full = _build([], scans)
+    assert _build(full, left) == full
+    # from the history alone, the first times are later: the known rows prevent that
+    alone = {r["finding_key"]: r["first_seen_at"] for r in _build([], left)}
     assert alone == {"old": _at(3), "gone": _at(6), "back": _at(4), "new": _at(5)}
 
 
-def test_a_second_build_from_a_shorter_history_gives_the_same_rows() -> None:
-    # the first one removed the rows from before the oldest scan
+def test_a_build_after_the_delete_of_the_old_rows_keeps_the_first_times() -> None:
+    # R3 deleted the rows that ended before the oldest scan, so only newer rows know the times
     scans, left = _short_history()
-    once = _build(_build([], *scans), *left)
-    assert _build(once, *left) == once
+    known = [r for r in _build([], scans) if r["valid_to"] > _at(3)]
+    for _ in range(2):
+        again = _build(known, left)
+        assert again == known
+        known = again
+
+
+def test_a_gone_finding_that_no_scan_of_the_history_has_stays() -> None:
+    # the oldest scan ended it, and R3 deleted its row from before that scan
+    scans = [
+        (_run(1, _at(1)), [_finding("a"), _finding("b")]),
+        (_run(2, _at(2)), [_finding("a")]),
+        (_run(3, _at(3)), [_finding("a")]),
+    ]
+    known = [r for r in _build([], scans) if r["valid_to"] > _at(2)]
+    assert _build(known, scans[1:]) == known
+    back = [*scans[1:], (_run(4, _at(4)), [_finding("a"), _finding("b")])]
+    assert {r["first_seen_at"] for r in _build(known, back)} == {_at(1)}
 
 
 def test_with_the_full_history_the_known_rows_do_not_count() -> None:
     scans, _ = _short_history()
-    full = _build([], *scans)
+    full = _build([], scans)
     wrong = [r | {"first_seen_at": _at(1), "cvss": 0.1, "valid_from": _at(2)} for r in full]
-    assert _build(wrong, *scans) == full
+    assert _build(wrong, scans) == full
 
 
 def test_a_known_row_that_two_scans_opened_counts_one_time() -> None:
     # a push that stopped between the new row and the end of the old one
     scans, left = _short_history()
-    full = _build([], *scans)
-    known = [r | {"valid_to": OPEN_END} for r in full]
-    assert _build(known, *left) == [r for r in full if r["valid_to"] > _at(3)]
+    full = _build([], scans)
+    assert _build([r | {"valid_to": OPEN_END} for r in full], left) == full
 
 
 def test_a_known_row_goes_on_when_the_scans_do_not_end_it() -> None:
     # a scan that nobody counted before gives the old value again
     known = _build(
-        [], (_run(1, _at(1)), [_finding("a")]), (_run(3, _at(3)), [_finding("a", cvss=9.0)])
+        [], [(_run(1, _at(1)), [_finding("a")]), (_run(3, _at(3)), [_finding("a", cvss=9.0)])]
     )
-    (row,) = _build(known, (_run(2, _at(2)), [_finding("a")]), (_run(4, _at(4)), [_finding("a")]))
+    left = [(_run(2, _at(2)), [_finding("a")]), (_run(3, _at(3)), [_finding("a")])]
+    (row,) = _build(known, left)
     assert (row["valid_from"], row["valid_to"], row["cvss"]) == (_at(1), OPEN_END, 7.5)
 
 
 def test_a_known_clock_follows_the_findings_of_the_image() -> None:
-    known = _build([], (_run(1, _at(1)), [_finding("a")]), (_run(2, _at(2)), [_finding("a")]))
-    earlier = [r | {"sla_clock_at": "2026-10-01T00:00:00+00:00"} for r in known]
-    rows = _build(earlier, (_run(3, _at(3)), [_finding("a"), _finding("b")]))
+    scans = [(_run(n, _at(n)), [_finding("a")]) for n in (1, 2)]
+    earlier = [r | {"sla_clock_at": "2026-10-01T00:00:00+00:00"} for r in _build([], scans)]
+    rows = _build(earlier, [(_run(3, _at(3)), [_finding("a"), _finding("b")])])
     assert {r["sla_clock_at"] for r in rows} == {_at(1)}
+
+
+def test_the_scans_of_two_scanners_that_cross_at_the_retention() -> None:
+    # the scan of Grype is later than the one of Trivy, but it arrived first and went first
+    trivy, grype = _finding("t"), _finding("g", cve="CVE-2026-0002")
+    scans = [
+        (_run(1, _at(2, 13), scanner="grype"), [grype]),
+        (_run(1, _at(2, 12)), [trivy]),
+        (_run(2, _at(3)), [trivy]),
+        (_run(2, _at(3, 1), scanner="grype"), [grype]),
+    ]
+    full = _build([], scans)
+    assert _build(full, scans[1:]) == full
+
+
+def test_a_late_scan_that_is_older_than_a_lost_one() -> None:
+    a, b = _finding("a"), _finding("b")
+    scans = [
+        (_run(1, _at(1)), [a]),
+        (_run(3, _at(3)), [a, b]),  # the first scan with `b`
+        (_run(2, _at(2)), [a]),  # late: it arrived in the next index
+        (_run(4, _at(4)), [a, b]),
+    ]
+    full = _build([], scans)
+    assert _build(full, scans[2:]) == full
+
+
+def test_a_late_scan_changes_the_rows_from_a_lost_scan() -> None:
+    a, b = _finding("a"), _finding("b")
+    # the lost scan 3 was the first one with `b`. The late scan 2 has it too, and is older
+    known = _build([], [(_run(1, _at(1)), [a]), (_run(3, _at(3)), [a, b])])
+    left = [(_run(2, _at(2)), [a, b]), (_run(4, _at(4)), [a, b])]
+    first = {r["finding_key"]: r["first_seen_at"] for r in _build(known, left)}
+    assert first == {"a": _at(1), "b": _at(2)}
+    # the scan 3 ended `b`, and the late scan 2 did not have it before that
+    known = _build([], [(_run(1, _at(1)), [a, b]), (_run(3, _at(3)), [a])])
+    left = [(_run(2, _at(2)), [a]), (_run(3, _at(3)), [a])]
+    for scans in (left, [left[0], (_run(4, _at(4)), [a])]):  # and the scan 3 is lost too
+        gone = [r["valid_from"] for r in _build(known, scans) if not r["present"]]
+        assert gone == [_at(2)]
+
+
+def test_two_scanners_with_one_time_at_the_retention() -> None:
+    scans = [
+        (_run(n, _at(n), scanner=scanner), [_finding(f"{scanner}-a")] * (n != 2 or key))
+        for n in (1, 2, 3)
+        for key, scanner in enumerate(("trivy", "grype"))
+    ]
+    full = _build([], scans)
+    known = [r for r in full if r["valid_to"] > _at(2)]
+    assert _build(known, scans[2:]) == known
+
+
+def _random_scans(rng: random.Random, *, cross: bool) -> _Scans:
+    scans: _Scans = []
+    for n in range(8):
+        for scanner, minute in (("trivy", 0), ("grype", 30)):
+            move = rng.randrange(-29, 30) if cross else 0
+            at = datetime.fromisoformat(_at(1 + n)) + timedelta(minutes=minute + move + 60)
+            found = [
+                _finding(f"{scanner}-{i}", cve=f"CVE-2026-000{i % 2}", cvss=rng.randrange(1, 3))
+                for i in range(4)
+                if rng.random() < 0.7
+            ]
+            scans.append((_run(n, at.isoformat(), scanner=scanner), found))
+    return scans
+
+
+@pytest.mark.parametrize("cross", [False, True], ids=["in order", "crossed"])
+def test_random_scans_and_a_retention(cross: bool) -> None:
+    """The scans arrive in one order and have times in another one. The retention drops the ones
+    that arrived first. The rows that the image has must stay, also over a second build."""
+    changed = 0
+    for seed in range(400):
+        rng = random.Random(seed)
+        scans = _random_scans(rng, cross=cross)
+        full = _build([], scans)
+        left = scans[rng.randrange(1, 13) :]
+        assert _build(full, left) == full, seed
+        # R3 deletes by the oldest scan that stays
+        oldest = min((run["@timestamp"] for run, _ in left), key=datetime.fromisoformat)
+        known = [r for r in full if r["valid_to"] > oldest]
+        changed += known != full
+        again = _build(known, left)
+        assert again == known, seed
+    assert changed > 300
+
+
+def test_random_scans_and_a_late_one_after_a_retention() -> None:
+    """The late scan arrives when the history has lost older scans. The build must give the first
+    times, the clocks and the present rows of a build that knows each scan. For a gone finding, the
+    values can be those of an older scan: a lost scan that changed nothing left no row."""
+
+    def told(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        still = [r for r in rows if r["valid_to"] == OPEN_END]
+        assert len({r["finding_key"] for r in still}) == len(still)
+        return {
+            r["finding_key"]: (r["present"] and r["cvss"], r["first_seen_at"], r["sla_clock_at"])
+            for r in still
+        }
+
+    for seed in range(600):
+        rng = random.Random(seed)
+        scans = _random_scans(rng, cross=True)
+        late = scans.pop(rng.randrange(0, 12))
+        left = scans[rng.randrange(1, 11) :]
+        known = _build([], scans)
+        if rng.random() < 0.5:  # the job deleted the old rows before the late scan arrived
+            oldest = min((run["@timestamp"] for run, _ in left), key=datetime.fromisoformat)
+            known = [r for r in known if r["valid_to"] > oldest]
+        rows = _build(known, [*left, late])
+        assert told(rows) == told(_build([], [*scans, late])), seed
+        assert _build(rows, [*left, late]) == rows, seed
 
 
 def test_two_runs_with_one_order_give_one_answer() -> None:

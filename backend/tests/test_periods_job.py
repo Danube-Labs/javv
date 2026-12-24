@@ -18,16 +18,18 @@ from typing import Any
 
 import pytest
 import structlog
-from opensearchpy import AsyncOpenSearch, NotFoundError
+from opensearchpy import AsyncOpenSearch, NotFoundError, TransportError
 
 from backend.jobs import periods_sync, registry
+from backend.jobs.lease import run_under_lease
 from backend.jobs.periods_sync import CHECK_ID, run_periods_sync
 from backend.models.envelope import IngestEnvelope
+from backend.repositories.bulk import BulkError
 from backend.services.ingest import build_docs
 from backend.snapshots import period_build, period_sync
 from backend.snapshots.period_build import build_image
 from backend.snapshots.period_sync import state_id
-from backend.snapshots.periods import ALL_TIMES, PERIODS_SERIES, period_id
+from backend.snapshots.periods import ALL_TIMES, OPEN_END, PERIODS_SERIES, period_id
 from os_env import requires_opensearch
 from test_periods_sync import (  # noqa: F401 - the fixtures
     _AWAY,
@@ -182,7 +184,9 @@ async def test_a_record_that_became_visible_late_is_in_the_next_check(
 ) -> None:
     await image.push(_scan(1, 1, _f("1-a")))
     env = image.env(_scan(2, 7, _f("2-a")))
-    docs = build_docs(env)  # its `ingested_at` is from before the check
+    docs = build_docs(env)
+    # the commit of a push can come long after its `ingested_at`
+    docs["scan_event"]["ingested_at"] = (datetime.now(UTC) - timedelta(minutes=50)).isoformat()
     await sync()
     monkeypatch.setattr("backend.services.ingest.build_docs", lambda _: docs)
     await _push_with_no_sign(image, env, monkeypatch)
@@ -328,8 +332,11 @@ async def test_a_push_at_each_request_of_a_build_with_no_scan_left(image: Image)
         state = await one.state()
         assert state["applied_orders"]["trivy"]["scan_order"] == 2, n
         assert state["in_work_from"] is None, n
-        present = [r["package_name"] for r in await one.rows() if r["present"]]
-        assert present == ["pkg-2-a"], n
+        now = {
+            r["package_name"]: r["present"] for r in await one.rows() if r["valid_to"] == OPEN_END
+        }
+        # the old finding went away, or the build deleted its rows before the new scan arrived
+        assert now["pkg-2-a"] and not now.get("pkg-1-a"), n
 
 
 async def test_a_build_that_pushes_disturb_each_time_leaves_the_image(
@@ -434,7 +441,7 @@ async def test_the_job_waits_until_no_old_push_can_write(
 
 def test_the_wait_is_longer_than_the_limit_of_a_push() -> None:
     # with the time that a request needs that is on its way when the limit comes
-    assert periods_sync.WRITERS_GONE_S >= period_sync.ROWS_LIMIT_S + 5
+    assert periods_sync.WRITERS_GONE_S >= period_sync.ROWS_LIMIT_S + 20
     limits = period_sync.MARK_LIMIT_S + period_sync.ROWS_LIMIT_S
     assert periods_sync.MARK_OLD.total_seconds() > 10 * limits
 
@@ -503,24 +510,28 @@ async def test_a_build_after_the_retention_keeps_the_first_times(
         assert _plain(await image.rows()) == _plain(want)
 
 
-async def test_a_stop_in_a_build_after_the_retention_loses_no_first_time(
-    image: Image,  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # the first times are in the old rows only: the build writes the new ones before it deletes
+async def test_a_stop_in_a_build_after_the_retention_loses_no_first_time(image: Image) -> None:  # noqa: F811
+    # the retention dropped the first scan and its row, so only the row of the scan 3 knows the
+    # first time. The late scan 2 moves that row: the build writes the new one before the delete
+    first, late, last = (
+        _scan(1, 6, _f("1-a")),
+        _scan(2, 12, _f("1-a", cvss=9.9)),
+        _scan(3, 18, _f("1-a", cvss=9.9)),
+    )
     for n in count(1):
         one = image.new()
-        for env in _FIVE[:2]:
-            await one.push(env)
-        await _push_with_no_sign(one, _FIVE[2], monkeypatch)
-        await one.client.indices.refresh(index=f"{one.prefix}javv-*-{one.cluster}")
-        await _ask(one)
-        await _drop_history(one, 3)
+        await one.push(first)
+        await one.push(last)
+        await _drop_history(one, 2)
+        (old,) = [r for r in await one.rows() if r["valid_to"] != OPEN_END]
+        await one.client.delete(index=one.index, id=old["_id"])  # as R3 does
+        await one.push(late)
         with _stop(one.client, n, after=True) as sent:
             work = build_image(one.client, one.cluster, one.digest, prefix=one.prefix)
             await asyncio.gather(work, return_exceptions=True)
         assert await build_image(one.client, one.cluster, one.digest, prefix=one.prefix)
-        assert {r["first_seen_at"][11:13] for r in await one.rows()} == {"06"}, n
+        (row,) = await one.rows()
+        assert (row["valid_from"][11:13], row["first_seen_at"][11:13]) == ("12", "06"), n
         if len(sent) < n:
             assert n > 5
             break
@@ -556,9 +567,7 @@ async def test_a_scan_record_with_no_history_rows_is_not_a_clean_scan(
     await _drop_history(image, 3, records=False)
     await _ask(image)
     assert (await sync())["built"] == 1
-    end = START + timedelta(hours=18)
-    want = [r for r in before if datetime.fromisoformat(r["valid_to"]) > end]
-    assert _plain(await image.rows()) == _plain(want)
+    assert _plain(await image.rows()) == _plain(before)
     await image.push(_scan(6, 36, _f("1-a")))  # it follows the scan 5
     assert (await image.state())["in_work_from"] is None
 
@@ -603,10 +612,112 @@ async def test_a_scanner_with_no_scan_left_loses_its_rows(image: Image, sync: Sy
 async def test_an_image_whose_rows_of_each_scan_are_gone(image: Image, sync: Sync) -> None:  # noqa: F811
     for env in _FIVE[:2]:
         await image.push(env)
+    before = await image.rows()
     await _drop_history(image, 3, records=False)
     assert (await sync())["built"] == 1
-    assert await image.rows() == []
+    assert await image.rows() == before  # the history cannot give better rows
     assert (await sync())["images"] == 0  # it does not come back in each run
+
+
+async def test_the_history_rows_of_pushes_with_no_scan_record_do_not_count(
+    image: Image,  # noqa: F811
+    sync: Sync,
+) -> None:
+    await image.push(_scan(1, 1, _f("1-a")))
+    for order in range(2, 7):  # each one stops between its history rows and its record
+        with _stop(image.client, 1), pytest.raises(Killed):
+            await image.push(_scan(order, 6 * order, _f("1-a"), _f("2-a"), _f("3-a")))
+    # as after an upgrade: a known row must not hide that the build leaves the scan out
+    await image.client.indices.delete(index=f"{image.index}-000001")
+    assert (await sync())["built"] == 1
+    assert await image.check() == "equal"
+    assert len(await image.rows()) == 1
+
+
+async def test_a_scan_with_a_part_of_its_rows_is_not_a_smaller_scan(
+    image: Image,  # noqa: F811
+    sync: Sync,
+) -> None:
+    for env in _FIVE:
+        await image.push(env)
+    before = await image.rows()
+    await image.client.delete_by_query(
+        index=f"{image.prefix}javv-finding-occurrences-{image.cluster}",
+        body={
+            "query": {
+                "bool": {
+                    "filter": [{"term": {"scan_order": 2}}, {"term": {"vuln_id": "CVE-2026-0001"}}]
+                }
+            }
+        },
+        params={"refresh": "true"},
+    )
+    assert (await sync())["built"] == 1
+    assert _plain(await image.rows()) == _plain(before)
+
+
+def test_an_old_scan_record_counts_the_entries_of_its_report() -> None:
+    # before `report_entries`, the number can be larger than the number of rows
+    old = {"commit_key": "k", "total": 9}
+    assert period_build._is_held(old, {"k": 7}) and not period_build._is_held(old, {})
+    new = old | {"report_entries": 12}
+    assert period_build._is_held(new, {"k": 9}) and not period_build._is_held(new, {"k": 7})
+    assert period_build._is_held(old | {"total": 0}, {})
+
+
+async def test_two_scanners_that_lose_their_history_at_other_times(
+    image: Image,  # noqa: F811
+    sync: Sync,
+) -> None:
+    await image.push(_scan(1, 13, _f("2-a"), scanner="grype"))
+    await image.push(_scan(1, 12, _f("1-a")))
+    await image.push(_scan(2, 18, _f("1-a")))
+    await image.push(_scan(2, 19, _f("2-a"), scanner="grype"))
+    await sync()
+    before = await image.rows()
+    await _drop_history(image, 2, scanner="grype")
+    await _ask(image)
+    assert (await sync())["built"] == 1
+    assert _plain(await image.rows()) == _plain(before)
+
+
+@pytest.mark.parametrize("what", ["push", "drop"])
+async def test_the_history_changes_during_a_build_after_the_retention(
+    image: Image,  # noqa: F811
+    what: str,
+) -> None:
+    # at each request, a push arrives, or the retention drops more history rows. The first seen
+    # times are in the known rows only, so a build with a bad view must not delete them
+    for n in count(1):
+        one = image.new()
+        for env in _FIVE:
+            await one.push(env)
+        await _drop_history(one, 3)
+        await one.client.delete_by_query(  # as R3 does
+            index=one.index,
+            body={"query": {"range": {"valid_to": {"lte": _FIVE[2].last_seen_at.isoformat()}}}},
+            params={"refresh": "true"},
+        )
+        want = _plain(await one.rows())
+        await _ask(one)
+        sent, done = count(1), False
+
+        async def change(method: str, url: str, body: Any) -> None:
+            nonlocal done
+            if not done and next(sent) == n:  # noqa: B023 - it runs in this round only
+                done = True
+                if what == "push":
+                    await one.push(_scan(6, 36, _f("1-b"), _f("2-a")))  # noqa: B023
+                else:
+                    await _drop_history(one, 5, records=False)  # noqa: B023
+
+        undo = _on_request(one.client, change)
+        assert await build_image(one.client, one.cluster, one.digest, prefix=one.prefix)
+        undo()
+        assert _plain(await one.rows()) == want, n
+        if not done:
+            assert n > 10
+            break
 
 
 # --- a run that does not end well -----------------------------------------------------------
@@ -645,7 +756,7 @@ async def test_a_run_with_a_failure_is_recorded_as_failed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def run(_: AsyncOpenSearch) -> dict[str, int]:
-        return {"images": 3, "built": 2, "left": 1, "deleted": 0, "failed": failed}
+        return {"images": 3, "built": 2, "left": 1, "deleted": 0, "scans": 9, "failed": failed}
 
     monkeypatch.setattr(registry, "run_periods_sync", run)
     failed = 1
@@ -656,6 +767,63 @@ async def test_a_run_with_a_failure_is_recorded_as_failed(
     failed = 0
     result = await registry.run_job(image.client, "periods_sync", prefix=image.prefix)
     assert result == {"images": 3, "built": 2, "left": 1, "deleted": 0}
+
+
+async def test_each_search_of_a_run_refuses_a_part_of_the_answer(
+    image: Image,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    sync: Sync,
+) -> None:
+    # with a shard that does not answer, OpenSearch gives 200 and the other shards. Then an old
+    # index looks like one that the retention dropped, and the run deletes its rows
+    for env in _FIVE:
+        await image.push(env)
+    await _push_with_no_sign(image.new(), _FIVE[0], monkeypatch)
+    real, seen = image.client.transport.perform_request, Counter[str]()
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        if url.endswith("/_search"):
+            params = kwargs.get("params") or {}
+            seen[url.split("-c-sync")[0].removeprefix(f"/{image.prefix}")] += 1
+            assert params.get("allow_partial_search_results") in ("false", b"false"), url
+        return await real(method, url, *args, **kwargs)
+
+    image.client.transport.perform_request = request
+    counts = await sync()
+    await _drop_history(image, 3)
+    again = await sync()
+    image.client.transport.perform_request = real
+    assert (counts["built"], counts["failed"], again["failed"]) == (2, 0, 0)
+    assert set(seen) == {"javv-scan-events", "javv-finding-occurrences", PERIODS_SERIES}
+
+
+async def test_a_shard_that_does_not_answer_deletes_nothing(image: Image, sync: Sync) -> None:  # noqa: F811
+    for env in _FIVE:
+        await image.push(env)
+    await sync()
+    before = await image.rows(), await image.state()
+    real = image.client.transport.perform_request
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        if url.endswith("/_search") and "javv-scan-events" in url:
+            raise TransportError(503, "search_phase_execution_exception", "missing shards")
+        return await real(method, url, *args, **kwargs)
+
+    image.client.transport.perform_request = request
+    counts = await sync()
+    image.client.transport.perform_request = real
+    assert _nonzero(counts) == {"failed": 1}
+    assert (await image.rows(), await image.state()) == before
+
+
+async def test_a_cluster_with_clean_scans_only(
+    image: Image,  # noqa: F811
+    sync: Sync,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _push_with_no_sign(image, _scan(1, 1), monkeypatch)  # it makes no history index
+    assert (await sync())["built"] == 1
+    assert await image.check() == "equal"
 
 
 async def test_a_cluster_that_fails_does_not_stop_the_run(
@@ -704,6 +872,48 @@ async def test_a_cluster_delete_during_a_run_is_not_an_error(
     counts = await sync()
     assert (counts["built"], counts["failed"]) == (0, 0)
     assert not await image.client.indices.exists(index=image.index)
+
+
+async def test_a_cluster_delete_before_the_check_makes_no_index(image: Image, sync: Sync) -> None:  # noqa: F811
+    await image.push(_scan(1, 1, _f("1-a")))
+    done = False
+
+    async def delete(method: str, url: str, body: Any) -> None:
+        nonlocal done
+        # the first request finds the clusters. The delete comes right after it
+        if not done and not (method == "GET" and "_alias" in url):
+            done = True
+            for name in ("javv-scan-events", "javv-finding-occurrences", PERIODS_SERIES):
+                index = f"{image.prefix}{name}-{image.cluster}-000001"
+                await image.client.indices.delete(index=index)
+
+    undo = _on_request(image.client, delete)
+    counts = await sync()
+    undo()
+    assert done and _nonzero(counts) == {}
+    assert not await image.client.indices.exists(index=f"{image.index}-000001")
+
+
+async def test_a_write_after_a_cluster_delete_makes_no_index(image: Image) -> None:  # noqa: F811
+    await image.push(_scan(1, 1, _f("1-a")))
+    (row,) = await image.rows()
+    del row["_id"]
+    await image.client.indices.delete(index=f"{image.index}-000001")
+    for old, new in (([], [row]), ([row], [])):  # a write, and a delete
+        with pytest.raises(BulkError):
+            await period_build._replace(image.client, image.index, old, new)
+        assert not await image.client.indices.exists(index=image.index)
+
+
+async def test_a_state_row_with_no_list_of_scans_gets_a_build(image: Image, sync: Sync) -> None:  # noqa: F811
+    await image.push(_scan(1, 1, _f("1-a")))
+    await sync()
+    state = await image.state()
+    del state["_id"], state["applied_orders"]["trivy"]["scans"]
+    await image.client.index(index=image.index, id=state_id(image.digest), body=state)
+    counts = await sync()
+    assert (counts["built"], counts["failed"]) == (1, 0)
+    assert await image.check() == "equal"
 
 
 async def test_a_stop_at_each_request_of_a_run(
@@ -785,14 +995,40 @@ async def test_a_rebuild_builds_each_image_of_one_cluster(image: Image, sync: Sy
     assert _nonzero(await sync(rebuild="c-nobody")) == {}
 
 
+_DONE = {"images": 2, "built": 2, "left": 0, "deleted": 0, "failed": 0}
+
+
+async def test_a_rebuild_with_a_failure_is_recorded_as_failed(
+    image: Image,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def run(*_: Any, **__: Any) -> dict[str, int]:
+        return _DONE | {"failed": 1}
+
+    async def clusters(*_: Any) -> list[str]:
+        return ["c-1"]
+
+    async def under_lease(client: AsyncOpenSearch, kind: str, runner: Any, *, journal: bool) -> Any:
+        return await run_under_lease(
+            image.client, kind, runner, journal=journal, prefix=image.prefix
+        )
+
+    monkeypatch.setattr("backend.jobs.lease.run_under_lease", under_lease)
+    monkeypatch.setattr(periods_sync, "run_periods_sync", run)
+    monkeypatch.setattr(periods_sync, "_clusters", clusters)
+    with pytest.raises(RuntimeError, match="1 images or clusters failed"):
+        await periods_sync._main(["--rebuild", "c-1"])
+    record = await image.client.get(index=f"{image.prefix}system-jobs", id="periods_sync")
+    assert record["_source"]["status"] == "failed"
+
+
 @pytest.mark.parametrize(
     ("argv", "result", "code"),
     [
-        ([], {"failed": 0}, 0),
-        (["--rebuild", "c-1"], {"failed": 0}, 0),
-        (["--rebuild", "c-1"], {"failed": 2}, 1),
+        ([], _DONE, 0),
+        (["--rebuild", "c-1"], _DONE, 0),
         (["--rebuild", "c-1"], None, 1),  # another run holds the lease
-        (["--rebuild", "c-nobody"], {"failed": 0}, 1),
+        (["--rebuild", "c-nobody"], _DONE, 1),
     ],
 )
 async def test_the_command(

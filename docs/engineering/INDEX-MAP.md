@@ -341,12 +341,14 @@ stays the source: `snapshots/periods.py` builds these rows from it.
   no sign.
 - **The job (`jobs/periods_sync.py`, each 10 minutes)** is the only code that builds an image from its history. It
   builds the images that wait, those with a mark older than 5 minutes, and those with a hidden scan. It asks for the
-  build in the state row first. Then it waits 15 s, so that no push from before can write. The last step writes the
+  build in the state row first. Then it waits 30 s, so that no push from before can write. The last step writes the
   state row, only when nobody changed it during the build (`snapshots/period_build.py`).
 - **The check row (`_id` = `check`)** tells how far the job looked. With no check row, the job builds each image of
   the cluster. After a return to an older release and a new upgrade, the job finds the scans of the time between.
 - **A scan record can stay longer than its history rows**, because the two series roll at different times. Such a scan
-  looks clean. A build starts after the last scan of this kind.
+  looks clean, so a build does not read it.
+- **Each search refuses a part of the answer** (`allow_partial_search_results=false`). With a shard that does not
+  answer, OpenSearch gives 200 and the other shards. An old index then looks like one that the retention dropped.
 - **A new row starts** when a scan changes a value of the block "values" below. A finding that a scan does not
   report gets a row with `present: false`. That row keeps the values of the last scan with the finding, and its
   `valid_from` is the `resolved_at` of the finding.
@@ -358,8 +360,9 @@ stays the source: `snapshots/periods.py` builds these rows from it.
 - **One index for each cluster, with one shard** (ruling R4). The name is an alias of `-000001`. A full build can go
   into a new index, which then takes the alias. It is not in the `SERIES` of the lifecycle sweep.
 - **A build keeps the first seen times** (ruling R1). The retention drops old history, so a build from the history
-  alone gives a later `first_seen_at` to an old finding. A build thus starts from the rows from just before the oldest
-  scan in the history.
+  alone gives a later `first_seen_at` to an old finding. A row whose scan is not in the history is the only record of
+  that scan. A build puts such a row in at its time, so it changes no row from before the oldest scan. A lost scan
+  that changed nothing left no row. So after a late scan, the values of a gone finding can be those of an older scan.
 - **The retention** (ruling R3): when the oldest scan of the cluster changes, the job deletes the rows that ended before
   it. An image or a scanner with no scan record left loses its rows. The row of a gone finding stays while its image
   has scans. The reader of today does not show a finding that left before the oldest scan.

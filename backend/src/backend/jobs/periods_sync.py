@@ -47,6 +47,7 @@ from backend.query.paging import search_to_exhaustion
 from backend.services.aliases import ensure_write_alias
 from backend.snapshots.period_build import build_image
 from backend.snapshots.period_sync import (
+    ALL_SHARDS,
     ROWS_LIMIT_S,
     periods_index,
     read_state,
@@ -62,7 +63,8 @@ KIND = "periods_sync"
 CHECK_ID = "check"
 EVENTS_SERIES = "javv-scan-events"
 RUN_LIMIT_S = 240.0
-WRITERS_GONE_S = ROWS_LIMIT_S + 5
+# the store can still end a request some seconds after its push stopped at the limit
+WRITERS_GONE_S = ROWS_LIMIT_S + 20
 # a mark that is older than this is from a push that stopped. The two steps of a push end after
 # 15 s, and the commit record between them takes at most some tries of one request
 MARK_OLD = timedelta(minutes=5)
@@ -141,6 +143,18 @@ async def run_periods_sync(
     return counts
 
 
+def job_result(counts: dict[str, int]) -> dict[str, Any]:
+    """What the record of the job holds. A run with a failure raises, so that the record, the card
+    of the app and the exit code show it. The run built the other images."""
+    if counts["failed"]:
+        raise RuntimeError(
+            f"period rows: {counts['failed']} images or clusters failed "
+            f"(built {counts['built']}); see the backend log"
+        )
+    # the card shows them in one line. The log line has all of them
+    return {k: counts[k] for k in ("images", "built", "left", "deleted")}
+
+
 async def _clusters(client: AsyncOpenSearch, prefix: str) -> list[str]:
     """The clusters with scan records: the write aliases of the series."""
     base = f"{prefix}{EVENTS_SERIES}-"
@@ -169,12 +183,13 @@ async def _check(
     """Steps 1 to 3 for one cluster: its images that wait for a build, and the deleted rows."""
     index = periods_index({"cluster_id": cluster_id}, prefix)
     events = f"{prefix}{EVENTS_SERIES}-{cluster_id}"
+    now = datetime.now(UTC)
+    # first: it fails for a cluster that somebody deleted. The next line makes its index again
+    await client.indices.refresh(index=events)
     await ensure_write_alias(client, index)
     check: dict[str, Any] = {}
     with suppress(NotFoundError):
         check = (await client.get(index=index, id=CHECK_ID))["_source"]
-    now = datetime.now(UTC)
-    await client.indices.refresh(index=events)
 
     images: set[str] = set()
     since = None if all_images or not check else time_of(check["checked_to"]) - OVERLAP
@@ -183,7 +198,7 @@ async def _check(
 
     await client.indices.refresh(index=index)
     images |= await _in_work(client, index, cluster_id, now)
-    oldest, deleted = await _oldest_scan(client, events), 0
+    oldest, deleted = await _oldest_scan(client, events, cluster_id), 0
     if oldest is None or not check or time_of(oldest) > time_of(check["oldest_scan"]):
         if oldest is not None:
             deleted = await _delete_old_rows(client, index, cluster_id, oldest)
@@ -216,7 +231,8 @@ async def _scans(
         "_source": ["image_digest", "commit_key"],
     }
     while True:
-        hits = (await client.search(index=events, body=body))["hits"]["hits"]
+        resp = await client.search(index=events, body=body, params=ALL_SHARDS)
+        hits = resp["hits"]["hits"]
         yield [(h["_source"]["image_digest"], h["_source"]["commit_key"]) for h in hits]
         if len(hits) < _PAGE:
             return
@@ -233,7 +249,7 @@ async def _not_held(client: AsyncOpenSearch, index: str, scans: list[tuple[str, 
     for doc in got["docs"]:
         if doc.get("found"):
             state = doc["_source"]
-            held = (key for a in state["applied_orders"].values() for key in a["scans"])
+            held = (key for a in state["applied_orders"].values() for key in a.get("scans", ()))
             signs[state["image_digest"]] = {*held, *state["scans_in_work"]}
     return {image for image, key in scans if key not in signs.get(image, ())}
 
@@ -256,6 +272,7 @@ async def _in_work(client: AsyncOpenSearch, index: str, cluster_id: str, now: da
                 }
             },
         },
+        params=ALL_SHARDS,
     )
     return {s["image_digest"] for s in states if wants_build(s) or _old_marks(s, now)}
 
@@ -282,9 +299,15 @@ async def _ask_for_build(
     raise RuntimeError("period state: retries exhausted")
 
 
-async def _oldest_scan(client: AsyncOpenSearch, events: str) -> str | None:
+async def _oldest_scan(client: AsyncOpenSearch, events: str, cluster_id: str) -> str | None:
     resp = await client.search(
-        index=events, body={"size": 0, "aggs": {"oldest": {"min": {"field": "@timestamp"}}}}
+        index=events,
+        body={
+            "size": 0,
+            "query": {"term": {"cluster_id": cluster_id}},
+            "aggs": {"oldest": {"min": {"field": "@timestamp"}}},
+        },
+        params=ALL_SHARDS,
     )
     value = resp["aggregations"]["oldest"]["value"]
     return None if value is None else datetime.fromtimestamp(value / 1000, tz=UTC).isoformat()
@@ -325,7 +348,13 @@ async def _without_scans(
     }
     while True:
         resp = await client.search(
-            index=events, body={"size": 0, "aggs": {"pairs": {"composite": composite}}}
+            index=events,
+            body={
+                "size": 0,
+                "query": {"term": {"cluster_id": cluster_id}},
+                "aggs": {"pairs": {"composite": composite}},
+            },
+            params=ALL_SHARDS,
         )
         pairs = resp["aggregations"]["pairs"]
         left |= {(b["key"]["image"], b["key"]["scanner"]) for b in pairs["buckets"]}
@@ -345,6 +374,7 @@ async def _without_scans(
             },
             "_source": ["image_digest", "applied_orders"],
         },
+        params=ALL_SHARDS,
     )
     return {
         s["image_digest"]
@@ -373,10 +403,10 @@ async def _main(argv: Sequence[str] = ()) -> int:
             return 1
 
         async def rebuild(c: AsyncOpenSearch) -> dict[str, Any]:
-            return dict(await run_periods_sync(c, rebuild=cluster_id, limit_s=float("inf")))
+            return job_result(await run_periods_sync(c, rebuild=cluster_id, limit_s=float("inf")))
 
-        result = await run_under_lease(client, KIND, rebuild, journal=False)
-        return 0 if result is not None and not result["failed"] else 1
+        # None: another run holds the lease
+        return 0 if await run_under_lease(client, KIND, rebuild, journal=False) else 1
     finally:
         await client.close()
 

@@ -27,7 +27,7 @@ from opensearchpy import AsyncOpenSearch
 from backend.jobs.cluster_retirement import run_retirement_sweep
 from backend.jobs.findings_cleanup import run_findings_cleanup
 from backend.jobs.lifecycle import run_lifecycle_sweep
-from backend.jobs.periods_sync import run_periods_sync
+from backend.jobs.periods_sync import job_result, run_periods_sync
 from backend.jobs.rebuild_state import run_rebuild_state
 from backend.jobs.report_drain import drain
 from backend.jobs.report_sweep import sweep
@@ -84,14 +84,7 @@ async def _report_drain(client: AsyncOpenSearch) -> dict[str, Any]:
 
 
 async def _periods_sync(client: AsyncOpenSearch) -> dict[str, Any]:
-    result = await run_periods_sync(client)
-    if result["failed"]:  # as the lifecycle sweep: the record must show it
-        raise RuntimeError(
-            f"period rows: {result['failed']} images or clusters failed "
-            f"(built {result['built']}); see the backend log"
-        )
-    # the card of the app shows them in one line. The log line has all of them
-    return {k: result[k] for k in ("images", "built", "left", "deleted")}
+    return job_result(await run_periods_sync(client))
 
 
 # Lifecycle DROPS whole indices → can_drop_index; rebuild has its own destructive-tier
