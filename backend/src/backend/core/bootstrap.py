@@ -73,7 +73,9 @@ from opensearchpy import AsyncOpenSearch, RequestError
 #             the files where the scanner found a finding; kept, not searched)
 #          v24 + javv-finding-periods template (issue 1429 — one row for each time in which a
 #             finding stays the same, for the reads at a past time; built from the history)
-MAPPING_VERSION = 24
+#          v25 + checked_to, oldest_scan on javv-finding-periods (issue 1429 — the check row of a
+#             cluster: how far the job that builds the rows looked)
+MAPPING_VERSION = 25
 
 _KW = {"type": "keyword"}
 _DATE = {"type": "date"}
@@ -571,11 +573,11 @@ _INGEST_FAILURES_PROPERTIES: dict[str, Any] = {
 }
 
 # javv-finding-periods-<cluster_id> (issue 1429): one row for each time in which a finding stays
-# the same (`snapshots/periods.py`), and one state row for each image. Not an append series: the
-# rows change, and the index has no rollover. So a new field here reaches a cluster only when its
-# index is built again.
+# the same (`snapshots/periods.py`), one state row for each image and one check row. Not an append
+# series: the rows change, and the index has no rollover. So a new field here reaches a cluster only
+# when its index is built again.
 _PERIODS_PROPERTIES: dict[str, Any] = {
-    "kind": _KW,  # period | state
+    "kind": _KW,  # period | state | check
     "cluster_id": _KW,
     "scanner": _KW,
     "image_digest": _KW,
@@ -605,6 +607,9 @@ _PERIODS_PROPERTIES: dict[str, Any] = {
     "applied_orders": {"type": "object", "enabled": False},
     "scans_in_work": {"type": "object", "enabled": False},
     "in_work_from": _DATE,  # the earliest time of a scan in work: the rows can be wrong from it
+    # the check row (`jobs/periods_sync.py`)
+    "checked_to": _DATE,  # the job compared each scan record that arrived before this time
+    "oldest_scan": _DATE,  # of the history, at the last check
 }
 
 INDEX_TEMPLATES: dict[str, dict[str, Any]] = {

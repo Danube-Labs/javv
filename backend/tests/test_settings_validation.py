@@ -133,6 +133,7 @@ SCHEDULED_KINDS = (
     "findings_cleanup",
     "cluster_retirement",
     "session_sweep",
+    "periods_sync",
 )
 
 
@@ -156,6 +157,7 @@ def test_the_default_schedules_are_the_ruled_ones(monkeypatch) -> None:
         "findings_cleanup": "0 4 * * *",
         "cluster_retirement": "15 4 * * *",
         "session_sweep": "30 4 * * *",
+        "periods_sync": "*/10 * * * *",
     }
 
 

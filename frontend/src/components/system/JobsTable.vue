@@ -48,6 +48,11 @@ const COPY: Record<string, { icon: IconName; label: string; desc: string }> = {
     label: 'Expired sessions',
     desc: 'Deletes the sign-in sessions that expired.',
   },
+  periods_sync: {
+    icon: 'clock',
+    label: 'Findings at a past time',
+    desc: 'Builds the findings of a past time from the scan history. No screen uses them yet.',
+  },
 }
 </script>
 

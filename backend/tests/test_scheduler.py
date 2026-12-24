@@ -33,6 +33,7 @@ SCHEDULED = (
     "findings_cleanup",
     "cluster_retirement",
     "session_sweep",
+    "periods_sync",
 )
 
 
@@ -110,18 +111,24 @@ async def test_each_job_runs_when_its_own_time_comes(real_os, clock, runs) -> No
     clock.to(2026, 6, 10, 1, 5)
     assert await drain(sch) == ["report_drain"]
     clock.to(2026, 6, 10, 1, 15)
-    assert await drain(sch) == ["report_drain", "report_sweep"]
+    assert await drain(sch) == ["report_drain", "report_sweep", "periods_sync"]
     clock.to(2026, 6, 10, 2, 0)
-    assert await drain(sch) == ["report_drain", "staleness_sweep"]
+    assert await drain(sch) == ["report_drain", "staleness_sweep", "periods_sync"]
+    # the period rows go last: a run can take minutes, and each other job is short
     # from here the hourly report sweep's own time (:15) has passed again at each step
     clock.to(2026, 6, 10, 3, 0)
-    assert await drain(sch) == ["report_drain", "lifecycle_sweep", "report_sweep"]
+    assert await drain(sch) == ["report_drain", "lifecycle_sweep", "report_sweep", "periods_sync"]
     clock.to(2026, 6, 10, 4, 0)
-    assert await drain(sch) == ["report_drain", "findings_cleanup", "report_sweep"]
+    assert await drain(sch) == ["report_drain", "findings_cleanup", "report_sweep", "periods_sync"]
     clock.to(2026, 6, 10, 4, 15)
-    assert await drain(sch) == ["report_drain", "cluster_retirement", "report_sweep"]
+    assert await drain(sch) == [
+        "report_drain",
+        "cluster_retirement",
+        "report_sweep",
+        "periods_sync",
+    ]
     clock.to(2026, 6, 10, 4, 30)
-    assert await drain(sch) == ["report_drain", "session_sweep"]
+    assert await drain(sch) == ["report_drain", "session_sweep", "periods_sync"]
     assert "rebuild_state" not in runs  # it has no schedule
 
 
@@ -149,6 +156,7 @@ async def test_one_at_a_time_and_the_export_drain_first(real_os, clock, runs) ->
         "cluster_retirement",
         "session_sweep",
         "report_sweep",
+        "periods_sync",
     ]
 
 

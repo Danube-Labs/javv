@@ -16,7 +16,7 @@ almost all of the data in OpenSearch.
 | Index | Contents | Measured |
 |---|---|---|
 | `javv-finding-occurrences-<cluster>-*` | The history: one document for each finding in each scan | 1.54 M documents, 436 MB, about **280 bytes each** |
-| `javv-finding-periods-<cluster>` | One row for each time in which a finding stays the same | From 9 % to 29 % of the size of the history, on four clusters |
+| `javv-finding-periods-<cluster>` | One row for each time in which a finding stays the same | From 9 % to 29 % of the size of the history, on four clusters. The size increases when many findings change. On a test cluster whose severity filter changed many times each day, it was 81 % |
 | `findings` | The current state of each finding, with its triage | 123 k documents, 60 MB, about 490 bytes each |
 | `javv-scan-events-*`, `javv-images-*`, `javv-inventory-runs-*`, `javv-ingest-failures-*` | One document for each scan, or for each image in each cycle | Less than 6 MB in total |
 | `system-*` | Users, sessions, decisions, the audit log, settings and reports | Less than 4 MB in total |

@@ -90,8 +90,8 @@ Same dance in the UI. Cookies land in `backend/cookies.txt` for curl work.
 store whose data you care about: the lifecycle sweep drops history past retention and the staleness
 sweep marks old findings stale). They can also be run by hand from `backend/`:
 `staleness` · `lifecycle` · `findings_cleanup` · `cluster_retirement` · `report_drain` · `report_sweep` ·
-`session_sweep` · `rebuild_state` (`uv run python -m backend.jobs.<name>`). Every one of them takes the
-`system-jobs` lease for its kind (`jobs/registry.py` lists the eight), which also records the run;
+`session_sweep` · `periods_sync` · `rebuild_state` (`uv run python -m backend.jobs.<name>`). Every one of them takes the
+`system-jobs` lease for its kind (`jobs/registry.py` lists the nine), which also records the run;
 `staleness`, `lifecycle` and `rebuild_state` share that lease with their Data inspector buttons,
 and `report_drain` additionally claims each report under the reports lease.
 

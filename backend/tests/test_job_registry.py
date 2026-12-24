@@ -12,6 +12,7 @@ from backend.jobs import (
     cluster_retirement,
     findings_cleanup,
     lifecycle,
+    periods_sync,
     registry,
     report_drain,
     report_sweep,
@@ -28,11 +29,12 @@ SCHEDULED_ONLY = {
     "session_sweep",
     "report_sweep",
     "report_drain",
+    "periods_sync",
 }
 STARTABLE = {"rebuild_state", "staleness_sweep", "lifecycle_sweep"}
 
 
-def test_the_registry_lists_the_eight_kinds_once() -> None:
+def test_the_registry_lists_the_nine_kinds_once() -> None:
     assert set(JOBS) == SCHEDULED_ONLY | STARTABLE
     assert all(job.kind == kind for kind, job in JOBS.items())
 
@@ -47,7 +49,7 @@ def test_only_the_three_repair_actions_can_be_started_from_the_ui() -> None:
 
 def test_only_the_repair_actions_write_a_job_trigger_audit_row() -> None:
     # findings_cleanup and session_sweep journal their own row with counts, cluster_retirement one
-    # per cluster it retires or brings back; the report jobs run
+    # per cluster it retires or brings back; the report jobs and periods_sync run
     # many times a day and would bury the audit log
     assert {k for k, job in JOBS.items() if job.journal} == STARTABLE
 
@@ -147,6 +149,7 @@ async def test_a_kind_already_running_is_skipped_not_run_twice(real_os, monkeypa
         (findings_cleanup, "findings_cleanup"),
         (cluster_retirement, "cluster_retirement"),
         (report_drain, "report_drain"),
+        (periods_sync, "periods_sync"),
     ],
 )
 async def test_each_command_line_entry_point_runs_its_kind_through_the_registry(

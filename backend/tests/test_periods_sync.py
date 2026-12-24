@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import count
 from typing import Any
 from uuid import uuid4
@@ -26,17 +26,18 @@ from opensearchpy import AsyncOpenSearch, NotFoundError, TransportError
 from backend.core.bootstrap import bootstrap
 from backend.core.metrics import PERIOD_WRITE_FAILURES
 from backend.core.settings import get_settings
+from backend.jobs import periods_sync
 from backend.models.envelope import IngestEnvelope
 from backend.services.ingest import build_docs, ingest_envelope
 from backend.snapshots import period_sync
+from backend.snapshots.period_build import build_image
 from backend.snapshots.period_sync import (
-    ALL_TIMES,
     build_reason,
     mark_scan,
     state_id,
     write_scan,
 )
-from backend.snapshots.periods import OPEN_END, PERIODS_SERIES, build_periods, period_id
+from backend.snapshots.periods import ALL_TIMES, OPEN_END, PERIODS_SERIES, build_periods, period_id
 from os_env import OS_URL, drop_prefix, requires_opensearch
 from test_as_of_t_parity import GOLDEN, _counts, _grype
 
@@ -143,7 +144,11 @@ class Image:
         series = f"{self.prefix}javv-finding-occurrences-{self.cluster}"
         found = await _docs(self.client, series, self.digest)
         newest = {
-            r["scanner"]: {"scan_order": r["scan_order"], "commit_key": r["commit_key"]}
+            r["scanner"]: {
+                "scan_order": r["scan_order"],
+                "commit_key": r["commit_key"],
+                "scans": {o["commit_key"] for o in runs if o["scanner"] == r["scanner"]},
+            }
             for r in sorted(runs, key=lambda r: r["scan_order"])
         }
         history = {
@@ -162,27 +167,19 @@ class Image:
             assert state["in_work_from"] == start
             assert _until(await self.rows(), start) == _until(built, start)
             return "in work"
-        assert state.get("applied_orders", {}) == newest
+        applied = state.get("applied_orders", {})
+        assert {k: a | {"scans": set(a["scans"])} for k, a in applied.items()} == newest
         assert _plain(await self.rows()) == _plain(built)
         assert state.get("in_work_from") is None
         return "equal"
 
     async def build(self) -> None:
-        """What the job of a later slice does, with nobody else at work on the image."""
-        built, newest = await self.built()
-        for row in await self.rows():
-            await self.client.delete(index=self.index, id=row["_id"])
-        for row in built:
-            await self.client.index(index=self.index, id=period_id(row), body=row)
-        state = {
-            "kind": "state",
-            "cluster_id": self.cluster,
-            "image_digest": self.digest,
-            "applied_orders": newest,
-            "scans_in_work": {},
-            "in_work_from": None,
-        }
-        await self.client.index(index=self.index, id=state_id(self.digest), body=state)
+        """What the job does for one image, with nobody else at work on it."""
+        later = datetime.now(UTC) + 2 * periods_sync.MARK_OLD  # each push has stopped
+        await periods_sync._ask_for_build(
+            self.client, self.cluster, self.digest, later, self.prefix
+        )
+        assert await build_image(self.client, self.cluster, self.digest, prefix=self.prefix)
         assert await self.check() == "equal"
 
 
@@ -489,6 +486,20 @@ async def test_two_runs_with_one_scan_order_ask_for_a_build(image: Image) -> Non
     await image.push(_scan(1, 1, _f("1-a")))
     await image.push(_scan(1, 7, _f("2-a"), scan_run_id="another-run"))
     assert await image.check() == "build"
+
+
+async def test_the_state_row_names_the_last_scans(
+    image: Image, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(period_sync, "KEPT_SCANS", 3)
+    await image.push(_scan(1, 1, _f("1-a"), scanner="grype"))
+    for n in range(1, 6):
+        await image.push(_scan(n, 6 * n, _f("1-a")))
+    applied = (await image.state())["applied_orders"]
+    runs = {n: build_docs(image.env(_scan(n, 6 * n)))["commit_key"] for n in range(1, 6)}
+    assert applied["trivy"]["scans"] == [runs[3], runs[4], runs[5]]
+    assert applied["trivy"]["commit_key"] == runs[5]
+    assert len(applied["grype"]["scans"]) == 1
 
 
 async def test_a_search_after_a_push_sees_its_rows(image: Image) -> None:

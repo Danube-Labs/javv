@@ -239,6 +239,7 @@ SCHEDULED_ONLY = {
     "session_sweep",
     "report_sweep",
     "report_drain",
+    "periods_sync",
 }
 RO = ZoneInfo("Europe/Bucharest")
 NOON = datetime(2026, 6, 10, 12, 0, tzinfo=RO)

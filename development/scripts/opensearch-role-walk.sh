@@ -183,7 +183,7 @@ api GET "/api/v1/reports/$report" | jq -e '.status == "done"' >/dev/null || fail
 step "the jobs the Data inspector runs, and the scheduled-only ones"
 job rebuild_state
 job staleness_sweep
-for kind in report_sweep findings_cleanup session_sweep; do
+for kind in report_sweep findings_cleanup session_sweep periods_sync; do
   run_module "backend.jobs.$kind" >/dev/null
 done
 
