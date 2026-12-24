@@ -333,9 +333,11 @@ stays the source: `snapshots/periods.py` builds these rows from it.
   reads and compares again.
 - **After a failed write**, the ingest accepts the push. The mark stays, the log has `period rows not written`, and
   `javv_period_write_failures_total` goes up. The same scan again completes the rows. A newer scan of the scanner asks
-  for a build.
-- **One gap:** when a scan writes neither its mark nor its request for a build, the state row has no sign of it. The
-  scan record is there, so a newest `scan_order` that is not in `applied_orders` shows it.
+  for a build. The two steps have a time limit of 5 s and 10 s, so a store that does not answer does not hold the push.
+- **The gaps:** the state row has no sign of a scan that wrote neither its mark nor its request for a build. An older
+  release writes no signs either. The next scan of the scanner finds such a scan, but only when it was the newest one.
+  A late scan of this kind stays hidden, because `applied_orders` holds a newer scan. A job must thus compare all scan
+  records of an image with the rows, not only the newest one.
 - **A new row starts** when a scan changes a value of the block "values" below. A finding that a scan does not
   report gets a row with `present: false`. That row keeps the values of the last scan with the finding, and its
   `valid_from` is the `resolved_at` of the finding.
@@ -381,7 +383,7 @@ sla_clock_at      date           the D21 group clock: min first_seen_at of the (
 valid_from        date           time of the scan that started the row
 valid_to          date           time of the scan that ended it; 9999-12-31 = open
 -- the state row: one for each image, kind = state --
-applied_orders    object (enabled:false)  scanner -> the newest `scan_order` in the rows
+applied_orders    object (enabled:false)  scanner -> {scan_order, commit_key} of the newest scan in the rows. The key names the scan: a sender can give one order to two runs
 scans_in_work     object (enabled:false)  one mark for each scan whose rows are not complete yet: commit_key -> {scanner, scan_order, at (its @timestamp), marked_at (server time), moves_clocks}
 in_work_from      date           from this time on, the rows can be wrong: the earliest `at` of the marks, 1970-01-01 when the image waits for a build, null when the rows are right
 ```

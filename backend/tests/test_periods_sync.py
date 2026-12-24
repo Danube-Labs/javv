@@ -13,6 +13,7 @@ import random
 from collections import Counter
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from itertools import count
 from typing import Any
@@ -43,7 +44,20 @@ pytestmark = requires_opensearch
 
 START = datetime.fromisoformat("2026-11-01T00:00:00+00:00")
 _TIMES = ("valid_from", "valid_to", "first_seen_at", "sla_clock_at")
+
+
 _names = count(1)
+
+
+def _until(rows: list[dict[str, Any]], end: str) -> list[dict[str, Any]]:
+    """What a reader sees at the times before `end`: the rows that start before it, and an end
+    time only when it is before it too."""
+    at = datetime.fromisoformat(end)
+    seen = [r for r in _plain(rows).values() if r["valid_from"] < at]
+    return sorted(
+        (r | {"valid_to": min(r["valid_to"], at)} for r in seen),
+        key=lambda r: (r["finding_key"], r["valid_from"]),
+    )
 
 
 def _f(name: str, **over: Any) -> dict[str, Any]:
@@ -123,14 +137,15 @@ class Image:
         docs = await _docs(self.client, self.index, self.digest)
         return next((d for d in docs if d["kind"] == "state"), {})
 
-    async def built(self) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    async def built(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         series = f"{self.prefix}javv-scan-events-{self.cluster}"
         runs = await _docs(self.client, series, self.digest)
         series = f"{self.prefix}javv-finding-occurrences-{self.cluster}"
         found = await _docs(self.client, series, self.digest)
-        newest: dict[str, int] = {}
-        for run in runs:
-            newest[run["scanner"]] = max(run["scan_order"], newest.get(run["scanner"], 0))
+        newest = {
+            r["scanner"]: {"scan_order": r["scan_order"], "commit_key": r["commit_key"]}
+            for r in sorted(runs, key=lambda r: r["scan_order"])
+        }
         history = {
             r["commit_key"]: [f for f in found if f["commit_key"] == r["commit_key"]] for r in runs
         }
@@ -141,10 +156,12 @@ class Image:
         state = await self.state()
         if state.get("in_work_from") == ALL_TIMES:
             return "build"
-        if state.get("scans_in_work"):
-            assert state["in_work_from"] == min(m["at"] for m in state["scans_in_work"].values())
-            return "in work"
         built, newest = await self.built()
+        if state.get("scans_in_work"):
+            start = min(m["at"] for m in state["scans_in_work"].values())
+            assert state["in_work_from"] == start
+            assert _until(await self.rows(), start) == _until(built, start)
+            return "in work"
         assert state.get("applied_orders", {}) == newest
         assert _plain(await self.rows()) == _plain(built)
         assert state.get("in_work_from") is None
@@ -249,7 +266,8 @@ async def test_each_plain_scan_leaves_the_rows_of_a_full_build(image: Image) -> 
     for env in scans:
         await image.push(env)
         assert await image.check() == "equal", env.scan_run_id
-    assert (await image.state())["applied_orders"] == {"trivy": 4, "grype": 3}
+    applied = (await image.state())["applied_orders"]
+    assert {k: v["scan_order"] for k, v in applied.items()} == {"trivy": 4, "grype": 3}
     assert sum(r["valid_to"] == OPEN_END for r in await image.rows()) == 6
 
 
@@ -299,14 +317,20 @@ async def test_an_earlier_scan_of_the_other_scanner_moves_the_clocks(image: Imag
 def _state(**over: Any) -> dict[str, Any]:
     mark = {"scanner": "trivy", "scan_order": 5, "at": "2026-11-01T05:00:00+00:00"}
     return {
-        "applied_orders": {"trivy": 4},
+        "applied_orders": {"trivy": {"scan_order": 4, "commit_key": "run-4"}},
         "scans_in_work": {"mine": mark},
         "in_work_from": mark["at"],
     } | over
 
 
 def _before(order: int, hour: int) -> dict[str, Any]:
-    return {"scan_order": order, "@timestamp": f"2026-11-01T{hour:02d}:00:00+00:00"}
+    at = f"2026-11-01T{hour:02d}:00:00+00:00"
+    return {"scan_order": order, "commit_key": f"run-{order}", "@timestamp": at}
+
+
+def _applied(**orders: int) -> dict[str, Any]:
+    of = {k: {"scan_order": n, "commit_key": f"run-{n}"} for k, n in orders.items()}
+    return _state(applied_orders=of)
 
 
 @pytest.mark.parametrize(
@@ -314,14 +338,15 @@ def _before(order: int, hour: int) -> dict[str, Any]:
     [
         (_state(), _before(4, 4), None),
         (_state(applied_orders={}), None, None),  # the first scan of an image
-        (_state(applied_orders={"grype": 9}), None, None),  # the other scanner has its own order
+        (_applied(grype=9), None, None),  # the other scanner has its own order
         (_state(in_work_from=ALL_TIMES), _before(4, 4), "build_wanted"),
         (_state(scans_in_work={}), _before(4, 4), "no_mark"),
         (_state(applied_orders={}), _before(4, 4), "scan_missing"),  # a history and no rows
-        (_state(applied_orders={"trivy": 3}), _before(4, 4), "scan_missing"),
+        (_applied(trivy=3), _before(4, 4), "scan_missing"),
         (_state(), None, "scan_missing"),  # the retention dropped the scan of the rows
         (_state(), _before(6, 6), "late_scan"),
-        (_state(applied_orders={"trivy": 5}), _before(4, 4), "scan_missing"),
+        (_state(), _before(5, 4), "late_scan"),  # two runs with one order: none is the newer one
+        (_applied(trivy=5), _before(4, 4), "scan_missing"),
         (_state(), _before(4, 5), "clock"),  # the same time as the scan before it
         (_state(), _before(4, 6), "clock"),
     ],
@@ -422,6 +447,60 @@ async def test_a_slow_repeat_does_not_open_a_row_again(image: Image) -> None:
     assert _failures() == before  # a row that is there already is not an error
 
 
+async def test_a_slow_repeat_never_compares_with_the_rows_of_a_newer_scan(image: Image) -> None:
+    # the repeat reads the state row, and waits. The same scan ends, and a newer one is in the
+    # middle of its rows. Then the repeat goes on, before the newer scan ends
+    first = [_f("1-a"), _f("2-a")]
+    await image.push(_scan(1, 1, *first))
+    who, real = ContextVar("who", default=""), image.client.transport.perform_request
+    stalled, go_on, rows_written, end = (asyncio.Event() for _ in range(4))
+    states = count(1)
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        if PERIODS_SERIES in url:
+            if who.get() == "slow" and "_refresh" in url and not stalled.is_set():
+                stalled.set()
+                await go_on.wait()
+            if who.get() == "newer" and method == "PUT" and next(states) == 2:
+                rows_written.set()  # the first write was its mark, and this one ends it
+                await end.wait()
+        return await real(method, url, *args, **kwargs)
+
+    async def push(name: str, env: IngestEnvelope) -> None:
+        who.set(name)
+        await image.push(env)
+
+    image.client.transport.perform_request = request
+    async with asyncio.timeout(30), asyncio.TaskGroup() as group:
+        slow = group.create_task(push("slow", _scan(2, 7, *first)))
+        await stalled.wait()
+        await image.push(_scan(2, 7, *first))
+        group.create_task(push("newer", _scan(3, 13, _f("1-a", cvss=9.9))))
+        await rows_written.wait()
+        go_on.set()
+        await slow
+        end.set()
+    image.client.transport.perform_request = real
+    assert await image.check() == "equal"
+
+
+async def test_two_runs_with_one_scan_order_ask_for_a_build(image: Image) -> None:
+    # the ingest contract forbids it, but a sender of its own can do it
+    await image.push(_scan(1, 1, _f("1-a")))
+    await image.push(_scan(1, 7, _f("2-a"), scan_run_id="another-run"))
+    assert await image.check() == "build"
+
+
+async def test_a_search_after_a_push_sees_its_rows(image: Image) -> None:
+    await image.push(_scan(1, 1, _f("1-a")))
+    resp = await image.client.search(  # `Image.rows` refreshes the index first
+        index=image.index, body={"query": {"term": {"image_digest": image.digest}}}
+    )
+    docs = [h["_source"] for h in resp["hits"]["hits"]]
+    assert sorted(d["kind"] for d in docs) == ["period", "state"]
+    assert [d["in_work_from"] for d in docs if d["kind"] == "state"] == [None]
+
+
 async def test_with_no_kept_copies_a_scan_finds_the_scan_before_it(
     image: Image, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -467,7 +546,7 @@ def no_cache(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("no_cache")
-@pytest.mark.parametrize(("env", "requests"), [(_MOVES, 15), (_PLAIN, 9)], ids=["clock", "plain"])
+@pytest.mark.parametrize(("env", "requests"), [(_MOVES, 17), (_PLAIN, 10)], ids=["clock", "plain"])
 async def test_the_same_scan_completes_a_write_that_stopped(
     image: Image, env: IngestEnvelope, requests: int
 ) -> None:
@@ -505,7 +584,7 @@ async def test_the_rows_can_be_wrong_from_the_earliest_scan_in_work(
 async def test_a_newer_scan_after_a_write_that_stopped(image: Image) -> None:
     # the scan that stopped does not come again
     results: list[str] = []
-    for n in range(1, 10):
+    for n in range(1, 11):
         image = image.new()
         for push in _FIRST:
             await image.push(push)
@@ -514,7 +593,7 @@ async def test_a_newer_scan_after_a_write_that_stopped(image: Image) -> None:
         await image.push(_scan(4, 18, _f("2-a"), scanner="grype"))
         results.append(await image.check())
     # no mark after the first two requests, and nothing left to do after the last one
-    assert results == ["equal"] * 2 + ["build"] * 6 + ["equal"]
+    assert results == ["equal"] * 2 + ["build"] * 7 + ["equal"]
 
 
 # --- an error of the store ------------------------------------------------------------------
@@ -525,7 +604,7 @@ _AWAY = ConnectionError("store away")
 
 async def test_an_error_never_stops_the_push(image: Image, logs: list[Any]) -> None:
     await image.push(_scan(1, 1, _f("1-a")))
-    for n in range(1, 10):
+    for n in range(1, 11):
         order, before = n + 1, _failures()
         env = _scan(order, 6 * order, _f("1-a", cvss=float(n)))
         logs.clear()
@@ -547,7 +626,7 @@ async def test_an_error_never_stops_the_push(image: Image, logs: list[Any]) -> N
         await image.build()
 
 
-@pytest.mark.parametrize("at", [2, 4])
+@pytest.mark.parametrize("at", [2, 4, 7])
 async def test_an_index_that_starts_does_not_stop_a_scan(image: Image, at: int) -> None:
     # the other scanner made the index of a new cluster some milliseconds before
     await image.push(_scan(1, 1, _f("1-a")))
@@ -558,6 +637,30 @@ async def test_an_index_that_starts_does_not_stop_a_scan(image: Image, at: int) 
     assert "/_doc/state" in sent[at - 1]
     assert _failures() == before
     assert await image.check() == "equal"
+
+
+async def test_a_store_that_does_not_answer_does_not_hold_the_push(
+    image: Image, logs: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the scanner waits 30 s for its answer, as long as one request to the store can take
+    assert period_sync.MARK_LIMIT_S + period_sync.ROWS_LIMIT_S <= 15
+    await image.push(_scan(1, 1, _f("1-a")))
+    monkeypatch.setattr(period_sync, "MARK_LIMIT_S", 0.05)
+    monkeypatch.setattr(period_sync, "ROWS_LIMIT_S", 0.05)
+    real = image.client.transport.perform_request
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        if PERIODS_SERIES in url:
+            await asyncio.sleep(30)
+        return await real(method, url, *args, **kwargs)
+
+    image.client.transport.perform_request = request
+    before = _failures()
+    async with asyncio.timeout(10):
+        assert await image.push(_scan(2, 7, _f("1-a"))) == 1  # the findings cache is written
+    warned = [(e["step"], e["error"]) for e in logs if e["log_level"] == "warning"]
+    assert warned == [("mark", "TimeoutError: "), ("rows", "TimeoutError: ")]
+    assert _failures() == before + 2
 
 
 async def test_a_scan_with_no_mark_writes_no_rows(image: Image) -> None:

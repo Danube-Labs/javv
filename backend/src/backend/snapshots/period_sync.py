@@ -16,6 +16,7 @@ new rows without their mark:
 
 A stop leaves the mark. The same scan again completes its rows, and a newer scan of the scanner
 asks for a build. An error here never stops the push: the history is complete without these rows.
+A store that does not answer does not hold the push either: each step has a time limit.
 """
 
 import asyncio
@@ -45,6 +46,10 @@ log = structlog.get_logger()
 
 # `in_work_from` of an image that waits for a build: its rows can be wrong at each time
 ALL_TIMES = "1970-01-01T00:00:00+00:00"
+# the scanner waits 30 s for the answer to its push (`scanner/run.py`), and one request to the store
+# can take as long. The two steps leave it half of that time
+MARK_LIMIT_S = 5.0
+ROWS_LIMIT_S = 10.0
 _CAS_RETRIES = 32  # as `services/watermarks.py`: the real contention is the two scanners
 _PAGE = 10_000
 # one request must stay below the 100 MB that OpenSearch takes: a push can hold 100,000 findings
@@ -65,7 +70,13 @@ def _wants_build(state: Mapping[str, Any]) -> bool:
 
 def _is_applied(state: Mapping[str, Any], run: Mapping[str, Any]) -> bool:
     """The rows hold this scan already: it came again."""
-    return state["applied_orders"].get(run["scanner"]) == run["scan_order"]
+    return _applied_key(state, run) == run["commit_key"]
+
+
+def _applied_key(state: Mapping[str, Any], run: Mapping[str, Any]) -> str | None:
+    """The newest scan of the scanner of `run` in the rows. Its commit key names it: a sender can
+    give one `scan_order` to two runs."""
+    return state["applied_orders"].get(run["scanner"], {}).get("commit_key")
 
 
 def build_reason(
@@ -82,9 +93,9 @@ def build_reason(
         for key, mark in state["scans_in_work"].items()
     ):
         return "scan_in_work"
-    if other is not None and other["scan_order"] > run["scan_order"]:
+    if other is not None and other["scan_order"] >= run["scan_order"]:
         return "late_scan"
-    if state["applied_orders"].get(run["scanner"]) != (other and other["scan_order"]):
+    if _applied_key(state, run) != (other and other["commit_key"]):
         return "scan_missing"
     if other is not None and time_of(other["@timestamp"]) >= time_of(run["@timestamp"]):
         return "clock"
@@ -163,19 +174,20 @@ async def mark_scan(client: AsyncOpenSearch, run: Mapping[str, Any], *, prefix: 
     """Call it before the commit record of `run` (its scan record). False when the mark could not
     be written. Never raises."""
     try:
-        await ensure_write_alias(client, _index(run, prefix))
-        for _ in range(_CAS_RETRIES):
-            state, cas = await _read_state(client, run, prefix)
-            if _is_applied(state, run):
-                return True
-            state["scans_in_work"][run["commit_key"]] = {
-                "scanner": run["scanner"],
-                "scan_order": run["scan_order"],
-                "at": run["@timestamp"],
-                "marked_at": datetime.now(UTC).isoformat(),
-            }
-            if await _write_state(client, run, state, cas, prefix):
-                return True
+        async with asyncio.timeout(MARK_LIMIT_S):
+            await ensure_write_alias(client, _index(run, prefix))
+            for _ in range(_CAS_RETRIES):
+                state, cas = await _read_state(client, run, prefix)
+                if _is_applied(state, run):
+                    return True
+                state["scans_in_work"][run["commit_key"]] = {
+                    "scanner": run["scanner"],
+                    "scan_order": run["scan_order"],
+                    "at": run["@timestamp"],
+                    "marked_at": datetime.now(UTC).isoformat(),
+                }
+                if await _write_state(client, run, state, cas, prefix):
+                    return True
         raise RuntimeError("period state: retries exhausted")
     except Exception as exc:  # noqa: BLE001 - see the module docstring: log, never raise
         _not_written(run, "mark", exc)
@@ -193,11 +205,12 @@ async def write_scan(
     """Call it after the commit record of `run`. `findings` are the history rows of the scan, and
     `marked` is the answer of `mark_scan`. Never raises."""
     try:
-        if not marked:  # the index can be missing: the request for a build needs one
-            await ensure_write_alias(client, _index(run, prefix))
-        for _ in range(_CAS_RETRIES):
-            if await _try_write(client, run, findings, prefix):
-                return
+        async with asyncio.timeout(ROWS_LIMIT_S):
+            if not marked:  # the index can be missing: the request for a build needs one
+                await ensure_write_alias(client, _index(run, prefix))
+            for _ in range(_CAS_RETRIES):
+                if await _try_write(client, run, findings, prefix):
+                    return
         raise RuntimeError("period state: retries exhausted")
     except Exception as exc:  # noqa: BLE001 - see the module docstring: log, never raise
         _not_written(run, "rows", exc)
@@ -233,6 +246,10 @@ async def _try_write(
         return True
 
     open_rows = await _open_rows(client, index, run)
+    if (await _read_state(client, run, prefix))[1] != cas:
+        # another writer changed the image between the two reads, so the rows can be newer than the
+        # state: a slow repeat of this scan would end the rows of the next one
+        return False
     change = compare_scan(run, findings, open_rows)
     if change.clocks and not state["scans_in_work"][key].get("moves_clocks"):
         # this scan changes rows of the other scanner too, so a reader cannot take the rows as
@@ -242,7 +259,10 @@ async def _try_write(
         return False
     await _write_rows(client, index, run, change, open_rows)
     del state["scans_in_work"][key]
-    state["applied_orders"][run["scanner"]] = run["scan_order"]
+    state["applied_orders"][run["scanner"]] = {
+        "scan_order": run["scan_order"],
+        "commit_key": key,
+    }
     if not await _write_state(client, run, state, cas, prefix, refresh=True):
         return False
     log.debug(
@@ -279,7 +299,7 @@ async def _newest_other_scan(
                     "must_not": [{"term": {"commit_key": run["commit_key"]}}],
                 }
             },
-            "_source": ["scan_order", "@timestamp"],
+            "_source": ["scan_order", "commit_key", "@timestamp"],
         },
     )
     hits = resp["hits"]["hits"]
