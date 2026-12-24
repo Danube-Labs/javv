@@ -17,7 +17,7 @@
 | `javv-images-<cluster_id>-*` | append (inventory snapshots, per `inventory_run_id`) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-inventory-runs-<cluster_id>-*` | append (**inventory commit manifest**, 1/run) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-ingest-failures-<cluster_id>-*` | append (pushes rejected past the token check, issue 357) | cluster (scanner = field) | **yes** | per-cluster drop-whole-index (the same `retention_days`); a cluster delete drops the cluster's series (issue 765) |
-| `javv-finding-periods-<cluster_id>` | mutable (**period rows**, issue 1429) *(planned: no code writes it yet)* | cluster | **no**: one index behind an alias | The lifecycle sweep never rolls or drops it. A cluster delete drops it. |
+| `javv-finding-periods-<cluster_id>` | mutable (**period rows**, issue 1429) | cluster | **no**: one index behind an alias | The lifecycle sweep never rolls or drops it. A cluster delete drops it. |
 | `system-audit-log-*` | append (human-state timeline + trail) | time | **yes** (fleet settings; rollover-ONLY in the sweep - task F m-6, #143) | **keep long** - the sweep NEVER retention-drops it (no expiry in MVP) |
 | `javv-metrics-*` *(v1.1)* | append (downsample rollup) | cluster | **yes** | keep long (tiny) |
 | `findings` | mutable current-state ("now" cache) | none (field `cluster_id`) | **no** | `stale`/`present` are **flags**; `delete_by_query` only after a **long** window (D37/M12), or for a deleted cluster (issue 765) |
@@ -316,17 +316,38 @@ A **period row** holds the values of a finding from `valid_from` until `valid_to
 the rows with `valid_from <= T < valid_to`, so a read at a past time needs no rebuild of the history. The history
 stays the source: `snapshots/periods.py` builds these rows from it.
 
-**Status:** the template and the functions exist. No code writes or reads the index yet.
+**The ingest writes it (`snapshots/period_sync.py`), and no code reads it yet.** Each scan goes through these steps:
 
+1. Before the commit record: the scan puts its mark into the state row of the image.
+2. After the commit record: the ingest compares the scan with the open rows. It writes the new rows, the end times and
+   the clocks. Then the scan counts as applied, and its mark goes.
+
+- **The ingest never builds an image from its history.** It writes the rows only when the scan before this one is the
+  newest applied scan of the scanner. The scan must also be later in time, and no other scan of the scanner can be in
+  work. In all other cases it writes no rows, and `in_work_from` becomes `1970-01-01`: the image waits for a build by
+  a job. These cases are a late scan, a gap, an image with a history and no rows, and a scan whose mark failed.
+- **How to read the state row:** at a T before `in_work_from`, the rows are right. The empty value means that they are
+  right at each T. A mark tells the scanner and the time of its scan. With `moves_clocks`, the scan also changes the
+  `sla_clock_at` of rows of the other scanner.
+- **Two writers of one image:** each write of the state row is a compare-and-swap on its `_seq_no`. The slower writer
+  reads and compares again.
+- **After a failed write**, the ingest accepts the push. The mark stays, the log has `period rows not written`, and
+  `javv_period_write_failures_total` goes up. The same scan again completes the rows. A newer scan of the scanner asks
+  for a build.
+- **One gap:** when a scan writes neither its mark nor its request for a build, the state row has no sign of it. The
+  scan record is there, so a newest `scan_order` that is not in `applied_orders` shows it.
 - **A new row starts** when a scan changes a value of the block "values" below. A finding that a scan does not
   report gets a row with `present: false`. That row keeps the values of the last scan with the finding, and its
   `valid_from` is the `resolved_at` of the finding.
 - **`_id`** = `finding_key` + `:` + `valid_from`, so the same scan writes the same row again.
 - **A scan counts only when some T can show it as the latest scan.** A scan can have a later `@timestamp` than a scan
-  with a higher `scan_order` (a clock that was ahead). The rows leave it out. In the rebuild of the history, a finding
-  that only this scan reports is gone. The period rows do not have this finding.
+  with a higher `scan_order` (a clock that was ahead). The rows leave it out. The rebuild of the history uses it for
+  some values, so these values can be different there. A finding that only this scan reports counts as gone. The
+  first seen time of a finding, and the resolved time of a gone finding, can be the time of this scan.
 - **One index for each cluster, with one shard** (ruling R4). The name is an alias of `-000001`. A full build can go
   into a new index, which then takes the alias. It is not in the `SERIES` of the lifecycle sweep.
+- **A build must keep the first seen times** (ruling R1). The retention drops old history, so a build from the history
+  alone gives a later `first_seen_at` to an old finding. A job that builds an image takes the known times from the rows.
 - **A new field needs a new build.** An upgrade changes the template only, and this index has no rollover. So an index
   that exists does not get the field before a job builds it again.
 - The file paths (`locations`) and the last scan of a row are not here. They stay in the history and in the scan
@@ -361,8 +382,8 @@ valid_from        date           time of the scan that started the row
 valid_to          date           time of the scan that ended it; 9999-12-31 = open
 -- the state row: one for each image, kind = state --
 applied_orders    object (enabled:false)  scanner -> the newest `scan_order` in the rows
-scans_in_work     object (enabled:false)  one entry for each scan whose rows are not complete yet
-in_work_from      date           the earliest time of a scan in work: from it on, the rows can be wrong
+scans_in_work     object (enabled:false)  one mark for each scan whose rows are not complete yet: commit_key -> {scanner, scan_order, at (its @timestamp), marked_at (server time), moves_clocks}
+in_work_from      date           from this time on, the rows can be wrong: the earliest `at` of the marks, 1970-01-01 when the image waits for a build, null when the rows are right
 ```
 
 ### `javv-scan-orders` - the authoritative `scan_order` allocation counter (D45)

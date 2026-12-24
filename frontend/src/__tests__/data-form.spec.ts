@@ -108,6 +108,7 @@ describe('the row-23 family registry', () => {
     expect(patterns).toContain('javv-scan-orders')
     expect(patterns).toContain('system-audit-log-*')
     expect(patterns).toContain('findings')
+    expect(patterns).toContain('javv-finding-periods-*')
   })
 })
 
