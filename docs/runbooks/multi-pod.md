@@ -23,7 +23,7 @@ JAVV runs as **one backend, one frontend and one OpenSearch node**:
 The backend runs the background jobs of JAVV on schedules:
 
 - The jobs are staleness, lifecycle, findings cleanup, cluster retirement, report drain, report
-  sweep and session sweep.
+  sweep, session sweep and the build of the period rows.
 - The schedules are the `JAVV_JOB_*_CRON` settings in [Configuration](../CONFIGURATION.md).
 - No CronJob and no second container runs these jobs. Thus the backend is one process.
 

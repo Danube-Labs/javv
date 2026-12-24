@@ -57,6 +57,7 @@ const JOBS = [
     health: 'failed',
   },
   { ...idle, kind: 'session_sweep', capability: null, runnable: false, schedule: null, health: 'off' },
+  { ...idle, kind: 'periods_sync', capability: null, runnable: false, schedule: '*/10 * * * *', health: 'never_ran' },
 ]
 
 const card = async (scheduler: { enabled: boolean; timezone: string }, jobs = JOBS) => {
@@ -80,7 +81,11 @@ describe('the Scheduled jobs card', () => {
       'Export queue',
       'Old findings cleanup',
       'Expired sessions',
+      'Findings at a past time',
     ])
+    expect(rows[3]!.find('.job-id p').text()).toBe(
+      'Builds the findings of a past time from the scan history. No screen uses them yet.',
+    )
     const cells = rows[0]!.findAll('td').map((c) => c.text())
     expect(cells[1]).toBe('*/5 * * * *')
     expect(cells[2]).toContain('jobs 2')

@@ -1,0 +1,385 @@
+"""The job that builds the period rows of the images (issue 1429). The backend runs it each 10
+minutes (`JAVV_JOB_PERIODS_SYNC_CRON`).
+
+The ingest writes the rows of a scan only when the scan follows the newest one in the rows
+(`snapshots/period_sync.py`). All other images wait for this job. After an upgrade, that is each
+image. Later, it is an image with a late scan, a gap or a write that stopped.
+
+For each cluster, a run does these steps:
+
+1. **Find the images.** It compares the scan records that arrived after the last check with the
+   state rows of their images. A record can become visible some time after its `ingested_at`, so
+   the check has an overlap (`OVERLAP`). The job reads the records first, then the state rows,
+   because a push writes its mark before its record. Thus a record with no sign in the state row
+   is a hidden scan. With no check row, each image of the cluster gets a build.
+2. **Ask for the build** in the state row, so that no reader uses the rows and no push writes them.
+3. **Write the check row**: how far the job looked.
+4. **Wait** until each push that started before step 2 is at its time limit (`WRITERS_GONE_S`).
+   Such a push read the old state row, so it can write its rows after the end of a build.
+5. **Build each image** (`snapshots/period_build.py`).
+
+After the retention dropped history, the run also deletes the rows that ended before the oldest
+scan. This is a sanctioned `delete_by_query` (R3 of issue 1429, named in the backend rules): the
+index is not a time series, so there is no old index to drop. The query is always the cluster and
+the end time. An image or a scanner with no scan record left gets a build, which deletes its rows.
+
+A run starts no new image after `RUN_LIMIT_S`: the scheduler runs one job at a time, and somebody
+can wait for an export. The next run goes on. One image that fails does not stop the others, but
+the run counts as failed.
+
+`uv run python -m backend.jobs.periods_sync` does one run. With `--rebuild <cluster_id>`, it builds
+each image of that cluster again, with no time limit.
+"""
+
+import argparse
+import asyncio
+import sys
+import time
+from collections.abc import AsyncIterator, Sequence
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import structlog
+from opensearchpy import AsyncOpenSearch, NotFoundError
+
+from backend.query.paging import search_to_exhaustion
+from backend.services.aliases import ensure_write_alias
+from backend.snapshots.period_build import build_image
+from backend.snapshots.period_sync import (
+    ROWS_LIMIT_S,
+    periods_index,
+    read_state,
+    state_id,
+    wants_build,
+    write_state,
+)
+from backend.snapshots.periods import time_of
+
+log = structlog.get_logger()
+
+KIND = "periods_sync"
+CHECK_ID = "check"
+EVENTS_SERIES = "javv-scan-events"
+RUN_LIMIT_S = 240.0
+WRITERS_GONE_S = ROWS_LIMIT_S + 5
+# a mark that is older than this is from a push that stopped. The two steps of a push end after
+# 15 s, and the commit record between them takes at most some tries of one request
+MARK_OLD = timedelta(minutes=5)
+OVERLAP = timedelta(hours=1)
+_PAGE = 10_000
+_CAS_RETRIES = 32
+
+
+async def run_periods_sync(
+    client: AsyncOpenSearch,
+    *,
+    rebuild: str | None = None,
+    limit_s: float = RUN_LIMIT_S,
+    prefix: str = "",
+) -> dict[str, int]:
+    """One run. `rebuild` is a cluster whose images are all built again, and no other cluster."""
+    began = time.monotonic()
+    counts: dict[str, int] = dict.fromkeys(
+        ("clusters", "images", "built", "busy", "left", "failed", "scans", "written", "deleted"), 0
+    )
+    clusters = await _clusters(client, prefix)
+    if rebuild is not None:
+        clusters = [c for c in clusters if c == rebuild]
+
+    waiting: list[tuple[str, str]] = []
+    for cluster_id in clusters:
+        try:
+            images, deleted = await _check(client, cluster_id, prefix, all_images=bool(rebuild))
+        except Exception:  # noqa: BLE001 - one cluster must not stop the others
+            if await _is_there(client, cluster_id, prefix):
+                counts["failed"] += 1
+                log.exception("period rows: check of a cluster failed", cluster_id=cluster_id)
+            continue
+        counts["clusters"] += 1
+        counts["deleted"] += deleted
+        waiting += [(cluster_id, image) for image in images]
+    counts["images"] = len(waiting)
+    checked = time.monotonic()
+
+    if waiting:
+        await asyncio.sleep(WRITERS_GONE_S)
+    waited = time.monotonic()
+
+    for n, (cluster_id, image) in enumerate(waiting):
+        if time.monotonic() - began > limit_s:
+            counts["left"] = len(waiting) - n
+            break
+        try:
+            built = await build_image(client, cluster_id, image, prefix=prefix)
+        except Exception as exc:  # noqa: BLE001 - as above: the image still waits for its build
+            if await _is_there(client, cluster_id, prefix):
+                counts["failed"] += 1
+                log.warning(
+                    "period rows not built",
+                    cluster_id=cluster_id,
+                    image_digest=image,
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+            continue
+        if built is None:
+            counts["busy"] += 1
+            continue
+        counts["built"] += 1
+        counts["scans"] += built.scans
+        counts["written"] += built.written
+        counts["deleted"] += built.deleted
+    done = time.monotonic()
+    log.info(
+        "period rows: run ended",
+        **counts,
+        check_ms=round((checked - began) * 1000),
+        wait_ms=round((waited - checked) * 1000),
+        build_ms=round((done - waited) * 1000),
+        total_ms=round((done - began) * 1000),
+    )
+    return counts
+
+
+async def _clusters(client: AsyncOpenSearch, prefix: str) -> list[str]:
+    """The clusters with scan records: the write aliases of the series."""
+    base = f"{prefix}{EVENTS_SERIES}-"
+    try:
+        got = await client.indices.get_alias(index=f"{base}*")
+    except NotFoundError:
+        return []
+    return sorted(
+        {
+            alias.removeprefix(base)
+            for index, meta in got.items()
+            for alias in meta.get("aliases", {})
+            if alias.startswith(base) and index.startswith(f"{alias}-")
+        }
+    )
+
+
+async def _is_there(client: AsyncOpenSearch, cluster_id: str, prefix: str) -> bool:
+    """False when somebody deleted the cluster during the run: then there is nothing to do."""
+    return cluster_id in await _clusters(client, prefix)
+
+
+async def _check(
+    client: AsyncOpenSearch, cluster_id: str, prefix: str, *, all_images: bool
+) -> tuple[list[str], int]:
+    """Steps 1 to 3 for one cluster: its images that wait for a build, and the deleted rows."""
+    index = periods_index({"cluster_id": cluster_id}, prefix)
+    events = f"{prefix}{EVENTS_SERIES}-{cluster_id}"
+    await ensure_write_alias(client, index)
+    check: dict[str, Any] = {}
+    with suppress(NotFoundError):
+        check = (await client.get(index=index, id=CHECK_ID))["_source"]
+    now = datetime.now(UTC)
+    await client.indices.refresh(index=events)
+
+    images: set[str] = set()
+    since = None if all_images or not check else time_of(check["checked_to"]) - OVERLAP
+    async for scans in _scans(client, events, cluster_id, since):
+        images |= await _not_held(client, index, scans) if since else {d for d, _ in scans}
+
+    await client.indices.refresh(index=index)
+    images |= await _in_work(client, index, cluster_id, now)
+    oldest, deleted = await _oldest_scan(client, events), 0
+    if oldest is None or not check or time_of(oldest) > time_of(check["oldest_scan"]):
+        if oldest is not None:
+            deleted = await _delete_old_rows(client, index, cluster_id, oldest)
+        images |= await _without_scans(client, index, events, cluster_id)
+
+    for image in images:
+        await _ask_for_build(client, cluster_id, image, now, prefix)
+    row = {
+        "kind": "check",
+        "cluster_id": cluster_id,
+        "checked_to": now.isoformat(),
+        "oldest_scan": oldest or now.isoformat(),
+    }
+    await client.index(index=index, id=CHECK_ID, body=row, params={"require_alias": "true"})
+    return sorted(images), deleted
+
+
+async def _scans(
+    client: AsyncOpenSearch, events: str, cluster_id: str, since: datetime | None
+) -> AsyncIterator[list[tuple[str, str]]]:
+    """The image and the commit key of each scan record that arrived after `since`. It gives them
+    in pages, because the first check reads the records of the whole retention."""
+    filters: list[dict[str, Any]] = [{"term": {"cluster_id": cluster_id}}]
+    if since is not None:
+        filters.append({"range": {"ingested_at": {"gte": since.isoformat()}}})
+    body: dict[str, Any] = {
+        "size": _PAGE,
+        "sort": [{"commit_key": "asc"}],
+        "query": {"bool": {"filter": filters}},
+        "_source": ["image_digest", "commit_key"],
+    }
+    while True:
+        hits = (await client.search(index=events, body=body))["hits"]["hits"]
+        yield [(h["_source"]["image_digest"], h["_source"]["commit_key"]) for h in hits]
+        if len(hits) < _PAGE:
+            return
+        body["search_after"] = hits[-1]["sort"]
+
+
+async def _not_held(client: AsyncOpenSearch, index: str, scans: list[tuple[str, str]]) -> set[str]:
+    """The images with a scan of which the state row has no sign."""
+    images = sorted({image for image, _ in scans})
+    if not images:
+        return set()
+    got = await client.mget(index=index, body={"ids": [state_id(i) for i in images]})
+    signs: dict[str, set[str]] = {}
+    for doc in got["docs"]:
+        if doc.get("found"):
+            state = doc["_source"]
+            held = (key for a in state["applied_orders"].values() for key in a["scans"])
+            signs[state["image_digest"]] = {*held, *state["scans_in_work"]}
+    return {image for image, key in scans if key not in signs.get(image, ())}
+
+
+async def _in_work(client: AsyncOpenSearch, index: str, cluster_id: str, now: datetime) -> set[str]:
+    """The images that wait for a build, and those with a mark of a push that stopped."""
+    states = await search_to_exhaustion(
+        client,
+        index=index,
+        body={
+            "size": _PAGE,
+            "sort": [{"image_digest": "asc"}],
+            "query": {
+                "bool": {
+                    "filter": [
+                        {"term": {"cluster_id": cluster_id}},
+                        {"term": {"kind": "state"}},
+                        {"exists": {"field": "in_work_from"}},
+                    ]
+                }
+            },
+        },
+    )
+    return {s["image_digest"] for s in states if wants_build(s) or _old_marks(s, now)}
+
+
+def _old_marks(state: dict[str, Any], now: datetime) -> list[str]:
+    marks = state["scans_in_work"].items()
+    return [key for key, mark in marks if now - time_of(mark["marked_at"]) > MARK_OLD]
+
+
+async def _ask_for_build(
+    client: AsyncOpenSearch, cluster_id: str, image_digest: str, now: datetime, prefix: str
+) -> None:
+    """A new mark stays: its scan can have no record yet, and then a build does not see it."""
+    image = {"cluster_id": cluster_id, "image_digest": image_digest}
+    for _ in range(_CAS_RETRIES):
+        state, cas = await read_state(client, image, prefix)
+        old = _old_marks(state, now)
+        if wants_build(state) and not old:
+            return
+        for key in old:
+            del state["scans_in_work"][key]
+        if await write_state(client, image, state, cas, prefix, build=True):
+            return
+    raise RuntimeError("period state: retries exhausted")
+
+
+async def _oldest_scan(client: AsyncOpenSearch, events: str) -> str | None:
+    resp = await client.search(
+        index=events, body={"size": 0, "aggs": {"oldest": {"min": {"field": "@timestamp"}}}}
+    )
+    value = resp["aggregations"]["oldest"]["value"]
+    return None if value is None else datetime.fromtimestamp(value / 1000, tz=UTC).isoformat()
+
+
+async def _delete_old_rows(
+    client: AsyncOpenSearch, index: str, cluster_id: str, oldest: str
+) -> int:
+    resp = await client.delete_by_query(
+        index=index,
+        body={
+            "query": {
+                "bool": {
+                    "filter": [
+                        {"term": {"cluster_id": cluster_id}},
+                        {"term": {"kind": "period"}},
+                        {"range": {"valid_to": {"lte": oldest}}},
+                    ]
+                }
+            }
+        },
+        params={"conflicts": "proceed", "refresh": "true"},
+    )
+    return int(resp["deleted"])
+
+
+async def _without_scans(
+    client: AsyncOpenSearch, index: str, events: str, cluster_id: str
+) -> set[str]:
+    """The images with a scanner in the rows whose last scan record the retention dropped."""
+    left: set[tuple[str, str]] = set()
+    composite: dict[str, Any] = {
+        "size": _PAGE,
+        "sources": [
+            {"image": {"terms": {"field": "image_digest"}}},
+            {"scanner": {"terms": {"field": "scanner"}}},
+        ],
+    }
+    while True:
+        resp = await client.search(
+            index=events, body={"size": 0, "aggs": {"pairs": {"composite": composite}}}
+        )
+        pairs = resp["aggregations"]["pairs"]
+        left |= {(b["key"]["image"], b["key"]["scanner"]) for b in pairs["buckets"]}
+        if len(pairs["buckets"]) < _PAGE:
+            break
+        composite["after"] = pairs["after_key"]
+    states = await search_to_exhaustion(
+        client,
+        index=index,
+        body={
+            "size": _PAGE,
+            "sort": [{"image_digest": "asc"}],
+            "query": {
+                "bool": {
+                    "filter": [{"term": {"cluster_id": cluster_id}}, {"term": {"kind": "state"}}]
+                }
+            },
+            "_source": ["image_digest", "applied_orders"],
+        },
+    )
+    return {
+        s["image_digest"]
+        for s in states
+        if any((s["image_digest"], scanner) not in left for scanner in s["applied_orders"])
+    }
+
+
+async def _main(argv: Sequence[str] = ()) -> int:
+    from backend.core.opensearch_client import build_client
+    from backend.core.settings import get_settings
+    from backend.jobs.lease import run_under_lease
+    from backend.jobs.registry import run_job
+
+    parser = argparse.ArgumentParser(description="Build the period rows of the images that wait")
+    parser.add_argument("--rebuild", metavar="CLUSTER_ID", help="build each image of one cluster")
+    cluster_id = parser.parse_args(list(argv)).rebuild
+    client = build_client(get_settings())
+    try:
+        if cluster_id is None:
+            await run_job(client, KIND)
+            return 0
+        # before the lease: a wrong id must not leave a failed run in the record of the job
+        if cluster_id not in await _clusters(client, ""):
+            log.error("period rows: no scans of this cluster", cluster_id=cluster_id)
+            return 1
+
+        async def rebuild(c: AsyncOpenSearch) -> dict[str, Any]:
+            return dict(await run_periods_sync(c, rebuild=cluster_id, limit_s=float("inf")))
+
+        result = await run_under_lease(client, KIND, rebuild, journal=False)
+        return 0 if result is not None and not result["failed"] else 1
+    finally:
+        await client.close()
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(_main(sys.argv[1:])))

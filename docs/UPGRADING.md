@@ -370,7 +370,7 @@ applied it automatically on the first start.
 
 | Release | Database schema | Report formats accepted | What to do |
 |---|---|---|---|
-| Unreleased | 24 | 3, 4 and 5 | Nothing. The backend adds a template for a new index on the first start. The first scan of each cluster then makes the index `javv-finding-periods-<cluster_id>`, and each scan writes to it. No screen reads it yet. It adds one shard for each cluster. |
+| Unreleased | 25 | 3, 4 and 5 | Nothing. The backend adds a template for a new index on the first start. JAVV then makes one index `javv-finding-periods-<cluster_id>` for each cluster, which adds one shard for each cluster. A new job, each 10 minutes, fills it from the scan history. The first builds use more CPU in the backend and in OpenSearch, and can take some hours on a large installation. No screen reads the index yet. To stop the job, set `JAVV_JOB_PERIODS_SYNC_CRON` to an empty value. |
 | 0.10.0 | 23 | 3, 4 and 5 | The note **OpenSearch 3.10.1** below |
 | 0.9.14 | 23 | 3, 4 and 5 | The note **Image names with a tag and a digest** below |
 | 0.9.12 | 23 | 3, 4 and 5 | The note **A stricter check of TLS certificates** below |

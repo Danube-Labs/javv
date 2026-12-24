@@ -303,6 +303,7 @@ The backend runs its background jobs on its own schedules:
 - 04:30: session sweep.
 - Each 5 minutes: the report drain, which makes the exports and the bulk actions in the queue.
 - Each hour, at 15 minutes past the hour: the report sweep, which deletes the expired exports.
+- Each 10 minutes: the build of the period rows for the reads at a past time.
 
 [Background jobs](CONFIGURATION.md#background-jobs) gives each schedule and its setting.
 

@@ -248,6 +248,8 @@ services:
       JAVV_JOB_CLUSTER_RETIREMENT_CRON: ${JAVV_JOB_CLUSTER_RETIREMENT_CRON:-15 4 * * *}
       # deletes expired sign-in sessions
       JAVV_JOB_SESSION_SWEEP_CRON: ${JAVV_JOB_SESSION_SWEEP_CRON:-30 4 * * *}
+      # builds the rows for the reads at a past time. No screen uses them yet
+      JAVV_JOB_PERIODS_SYNC_CRON: ${JAVV_JOB_PERIODS_SYNC_CRON:-*/10 * * * *}
     # The backend is reached through the frontend's port. Publish it only for something that
     # must reach it directly (a Prometheus scrape of /metrics, which needs no sign-in).
     # ports:

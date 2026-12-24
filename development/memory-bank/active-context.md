@@ -85,8 +85,9 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 - Issue 1344 has its ruling (2026-12-23). The history indices from before mapping v20 do not index
   `kev`, and JAVV does not index their rows again. `docs/engineering/INDEX-MAP.md` tells how to
   read `kev`.
-- The release PR 1424 (0.10.3) is open. It holds only PR 1423, which makes the release job push a
-  Helm chart again when the registry shows it late. It merges only on the word of the operator.
+- The release PR 1424 (0.10.3) is open. It holds PR 1423, which makes the release job push a Helm
+  chart again when the registry shows it late. It also holds the slices of issue 1429 that merged.
+  It merges only on the word of the operator.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
@@ -98,9 +99,11 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
     screen took 0.65 to 0.97 s with 50,000 touched findings. The operator accepted three changes
     to the plan, C1 to C3 (comment 8031960390).
   - Slice 1 (PR 1432) added the mapping and the functions that compare a scan with the rows.
-  - Slice 2 writes the rows of each scan in the ingest. A review changed its design (comment
-    8037839839): the ingest only compares, and the job of slice 3 does each build. No screen reads
-    the index yet.
+  - Slice 2 (PR 1433) writes the rows of each scan in the ingest. A review changed its design
+    (comment 8037839839): the ingest only compares, and the job of slice 3 does each build.
+  - Slice 3 adds this job, `periods_sync` (comment 8043188267). No screen reads the index yet.
+  - After the last slice, a test compares the result with release 0.10.2. Then the operator decides
+    if the index stays.
 
 Apart from this, the operator chooses the next step from the tables below.
 

@@ -17,7 +17,7 @@
 | `javv-images-<cluster_id>-*` | append (inventory snapshots, per `inventory_run_id`) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-inventory-runs-<cluster_id>-*` | append (**inventory commit manifest**, 1/run) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-ingest-failures-<cluster_id>-*` | append (pushes rejected past the token check, issue 357) | cluster (scanner = field) | **yes** | per-cluster drop-whole-index (the same `retention_days`); a cluster delete drops the cluster's series (issue 765) |
-| `javv-finding-periods-<cluster_id>` | mutable (**period rows**, issue 1429) | cluster | **no**: one index behind an alias | The lifecycle sweep never rolls or drops it. A cluster delete drops it. |
+| `javv-finding-periods-<cluster_id>` | mutable (**period rows**, issue 1429) | cluster | **no**: one index behind an alias | The lifecycle sweep never rolls or drops it. The job `periods_sync` deletes the rows that ended before the oldest scan. A cluster delete drops it. |
 | `system-audit-log-*` | append (human-state timeline + trail) | time | **yes** (fleet settings; rollover-ONLY in the sweep - task F m-6, #143) | **keep long** - the sweep NEVER retention-drops it (no expiry in MVP) |
 | `javv-metrics-*` *(v1.1)* | append (downsample rollup) | cluster | **yes** | keep long (tiny) |
 | `findings` | mutable current-state ("now" cache) | none (field `cluster_id`) | **no** | `stale`/`present` are **flags**; `delete_by_query` only after a **long** window (D37/M12), or for a deleted cluster (issue 765) |
@@ -36,7 +36,7 @@
 | `system-notifications` | mutable | none | **no** | No job deletes them by age or by read state. The user deletes one (`DELETE /api/v1/notifications/{id}`). The retirement sweep deletes a `cluster_retiring` notice when the cluster scans again or returns. A cluster delete deletes the notices of that cluster (issue 765). |
 | `system-reports` | mutable | none | **no** | TTL sweep (`JAVV_EXPORT_TTL_HOURS`, default 24h); a deleted cluster's go with it, chunks included (issue 765) |
 | `system-report-chunks` | mutable | none | **no** | TTL sweep with its parent report |
-| `system-jobs` | mutable (one lease/status doc per background job kind: the three repair actions, issue 406, and since issue 691 the scheduled-only jobs too: four, and `cluster_retirement` since issue 765) | none | **no** | none — bounded at one doc per job kind |
+| `system-jobs` | mutable (one lease/status doc per background job kind). The kinds are the three repair actions (issue 406) and six scheduled-only jobs (issues 691, 765 and 1429) | none | **no** | none — bounded at one doc per job kind |
 | `restored-*` | copies a restore writes (**Settings › Data & OpenSearch**, `restored-<index>`), never read by JAVV | none | **no** | none: promoting or deleting a copy is a manual step; a cluster delete leaves the copies of that cluster's data in place |
 
 **OpenSearch's `javv` role (issue 729) is drawn from this table:** `findings`, `javv-*` and `system-*` for everything JAVV reads and writes, and `restored-*`, the one pattern outside them, which it may only create and write (a restore). A new index outside these patterns needs the role changed with it (`docs/DEPLOYING.md` § An OpenSearch of your own, the compose file's `configs`).
@@ -316,7 +316,8 @@ A **period row** holds the values of a finding from `valid_from` until `valid_to
 the rows with `valid_from <= T < valid_to`, so a read at a past time needs no rebuild of the history. The history
 stays the source: `snapshots/periods.py` builds these rows from it.
 
-**The ingest writes it (`snapshots/period_sync.py`), and no code reads it yet.** Each scan goes through these steps:
+**The ingest and the job `periods_sync` write it, and no screen reads it yet.** In the ingest
+(`snapshots/period_sync.py`), each scan goes through these steps:
 
 1. Before the commit record: the scan puts its mark into the state row of the image.
 2. After the commit record: the ingest compares the scan with the open rows. It writes the new rows, the end times and
@@ -334,10 +335,18 @@ stays the source: `snapshots/periods.py` builds these rows from it.
 - **After a failed write**, the ingest accepts the push. The mark stays, the log has `period rows not written`, and
   `javv_period_write_failures_total` goes up. The same scan again completes the rows. A newer scan of the scanner asks
   for a build. The two steps have a time limit of 5 s and 10 s, so a store that does not answer does not hold the push.
-- **The gaps:** the state row has no sign of a scan that wrote neither its mark nor its request for a build. An older
-  release writes no signs either. The next scan of the scanner finds such a scan, but only when it was the newest one.
-  A late scan of this kind stays hidden, because `applied_orders` holds a newer scan. A job must thus compare all scan
-  records of an image with the rows, not only the newest one.
+- **A hidden scan:** a scan can leave no sign, when it wrote neither its mark nor its request for a build. An older
+  release writes no signs either. For this case, `applied_orders` names the last 30 scans that the rows hold. The job
+  compares them with the scan records that arrived after its last check. Until that check, the rows can be wrong with
+  no sign.
+- **The job (`jobs/periods_sync.py`, each 10 minutes)** is the only code that builds an image from its history. It
+  builds the images that wait, those with a mark older than 5 minutes, and those with a hidden scan. It asks for the
+  build in the state row first. Then it waits 15 s, so that no push from before can write. The last step writes the
+  state row, only when nobody changed it during the build (`snapshots/period_build.py`).
+- **The check row (`_id` = `check`)** tells how far the job looked. With no check row, the job builds each image of
+  the cluster. After a return to an older release and a new upgrade, the job finds the scans of the time between.
+- **A scan record can stay longer than its history rows**, because the two series roll at different times. Such a scan
+  looks clean. A build starts after the last scan of this kind.
 - **A new row starts** when a scan changes a value of the block "values" below. A finding that a scan does not
   report gets a row with `present: false`. That row keeps the values of the last scan with the finding, and its
   `valid_from` is the `resolved_at` of the finding.
@@ -348,14 +357,18 @@ stays the source: `snapshots/periods.py` builds these rows from it.
   first seen time of a finding, and the resolved time of a gone finding, can be the time of this scan.
 - **One index for each cluster, with one shard** (ruling R4). The name is an alias of `-000001`. A full build can go
   into a new index, which then takes the alias. It is not in the `SERIES` of the lifecycle sweep.
-- **A build must keep the first seen times** (ruling R1). The retention drops old history, so a build from the history
-  alone gives a later `first_seen_at` to an old finding. A job that builds an image takes the known times from the rows.
-- **A new field needs a new build.** An upgrade changes the template only, and this index has no rollover. So an index
-  that exists does not get the field before a job builds it again.
+- **A build keeps the first seen times** (ruling R1). The retention drops old history, so a build from the history
+  alone gives a later `first_seen_at` to an old finding. A build thus starts from the rows from just before the oldest
+  scan in the history.
+- **The retention** (ruling R3): when the oldest scan of the cluster changes, the job deletes the rows that ended before
+  it. An image or a scanner with no scan record left loses its rows. The row of a gone finding stays while its image
+  has scans. The reader of today does not show a finding that left before the oldest scan.
+- **A new field needs work on each index that exists.** An upgrade changes the template only, and this index has no
+  rollover. `periods_sync --rebuild <cluster_id>` writes the rows again, but it does not change the mapping.
 - The file paths (`locations`) and the last scan of a row are not here. They stay in the history and in the scan
   record.
 ```
-kind              keyword        period | state
+kind              keyword        period | state | check
 cluster_id        keyword        tenant filter
 scanner           keyword
 image_digest      keyword
@@ -383,9 +396,12 @@ sla_clock_at      date           the D21 group clock: min first_seen_at of the (
 valid_from        date           time of the scan that started the row
 valid_to          date           time of the scan that ended it; 9999-12-31 = open
 -- the state row: one for each image, kind = state --
-applied_orders    object (enabled:false)  scanner -> {scan_order, commit_key} of the newest scan in the rows. The key names the scan: a sender can give one order to two runs
+applied_orders    object (enabled:false)  scanner -> {scan_order, commit_key} of the newest scan in the rows, and `scans`, the keys of the last 30. The key names the scan: a sender can give one order to two runs
 scans_in_work     object (enabled:false)  one mark for each scan whose rows are not complete yet: commit_key -> {scanner, scan_order, at (its @timestamp), marked_at (server time), moves_clocks}
 in_work_from      date           from this time on, the rows can be wrong: the earliest `at` of the marks, 1970-01-01 when the image waits for a build, null when the rows are right
+-- the check row: one for each cluster, kind = check --
+checked_to        date           the job compared each scan record that arrived before this time. It reads 1 hour more at the next check
+oldest_scan       date           the oldest scan of the history at the last check. A later one tells that the retention deleted history
 ```
 
 ### `javv-scan-orders` - the authoritative `scan_order` allocation counter (D45)
@@ -538,7 +554,7 @@ revoked           boolean       revoke-on-role-change / logout-all
 #                          `data` is an {enabled:false} un-indexed _source field (never analysed). Written
 #                          under the drain's attempt_id; only the `done` attempt_id's chunks are canonical.
 # system-jobs           : { kind: rebuild_state|staleness_sweep|lifecycle_sweep|findings_cleanup|
-#                          cluster_retirement|session_sweep|report_sweep|report_drain
+#                          cluster_retirement|session_sweep|report_sweep|report_drain|periods_sync
 #                          (jobs/registry.py), status:
 #                          idle|running|done|failed, requested_by, attempt_id, started_at,
 #                          finished_at, heartbeat_at, result {enabled:false}, error }   the repair-

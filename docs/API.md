@@ -363,7 +363,7 @@ in a scan cycle.
 | POST | `/api/v1/admin/snapshots/{snapshot_name}/restore` | `can_restore_snapshot` | Restores a snapshot into copies with the prefix `restored-`. It never writes to the live indices. To use a copy, move it in by hand. |
 | GET | `/api/v1/admin/opensearch-runtime` | `can_manage_settings` | Facts about OpenSearch: version, health, nodes, roles, heap, `discovery.type`, `path.repo` and the security plugin. It gives only these fields. |
 | POST | `/api/v1/admin/opensearch/inspect` | `can_inspect_store` | The data inspector. [The data inspector](#the-data-inspector) gives its rules. |
-| GET | `/api/v1/admin/jobs` | `can_inspect_store` | The status of each of the eight background jobs, and of the scheduler ([The jobs list](#the-jobs-list)) |
+| GET | `/api/v1/admin/jobs` | `can_inspect_store` | The status of each of the nine background jobs, and of the scheduler ([The jobs list](#the-jobs-list)) |
 | POST | `/api/v1/admin/jobs/{kind}/run` | the permission of the job | Starts a job, and answers 202 `{attempt_id}` ([Start a background job](#start-a-background-job)) |
 
 #### The data inspector
@@ -417,7 +417,7 @@ cron expressions.
 | `staleness_sweep` | `can_manage_settings` |
 | `lifecycle_sweep` | `can_drop_index` |
 
-- The other five kinds, and a kind that does not exist, get 404.
+- The other six kinds, and a kind that does not exist, get 404.
 - If a run of the job is in progress, the request gets 409. The scheduler applies the same rule.
   Thus one run of a kind at a time occurs.
 - `?dry_run=true` applies to `lifecycle_sweep` only. It answers 200
@@ -1054,7 +1054,7 @@ A write route that is not in this table has no tool. `test_mcp_read_coverage.py`
 | `javv_ingest_accepted_total` | counter | `scanner` | Envelopes that the backend accepted and wrote |
 | `javv_ingest_rejected_total` | counter | `reason` | Envelopes that the backend refused. `reason` is `bad_token`, `rate_limited`, `too_large`, `bad_gzip`, `bad_json`, `invalid_envelope`, `unallocated_order`, `clock_skew`, `scope_mismatch` or `storage_error`. |
 | `javv_ingest_failures_unrecorded_total` | counter | `reason` | Refused pushes with no record ([Records of a refused push](#records-of-a-refused-push)). A value larger than 0 means that the **Failed ingests** table does not show all the refused pushes. |
-| `javv_period_write_failures_total` | counter | none | Steps of a push that could not write the period rows of the scan, or that took longer than their time limit ([the index](runbooks/indices-and-data.md#the-current-state-and-the-settings)). JAVV accepts the push, because the history is complete without these rows. Each one also logs `period rows not written`. |
+| `javv_period_write_failures_total` | counter | none | Steps of a push that could not write the period rows of the scan, or that took longer than their time limit ([the index](runbooks/indices-and-data.md#the-current-state-and-the-settings)). JAVV accepts the push, because the history is complete without these rows. Each one also logs `period rows not written`. The job `periods_sync` writes the rows later. |
 | `javv_ingest_findings_written_total` | counter | `scanner` | Findings that the backend wrote. Two entries of an envelope for one finding count one time. |
 | `javv_http_request_duration_seconds` | histogram | `method`, `route`, `status` | The time of each request. `route` is the route pattern, not the full path. A path with no route counts as `unmatched`. `/metrics` and the probes are not counted. |
 | `javv_opensearch_request_errors_total` | counter | `kind` | Failed requests to OpenSearch: `conn` and `timeout` on reads, `429` and `503` on writes, and `other` for a check of the store that failed. `429` also counts each request that got 429 "The search backend is busy". The backend logs `store busy` for these at most once in 10 seconds, with `held_back`. |

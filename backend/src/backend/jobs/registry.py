@@ -14,8 +14,8 @@ per-report lease (`reports/lease.py`) underneath.
 
 `journal` is off where the row would be noise: `findings_cleanup` and `session_sweep` already
 write their own audit row per run with their counts, `cluster_retirement` writes one per cluster
-it retires or brings back, and the report jobs run many times a day with their work visible on
-the reports themselves.
+it retires or brings back, the report jobs run many times a day with their work visible on the
+reports themselves, and `periods_sync` runs each 10 minutes and changes nothing that a person made.
 """
 
 from collections.abc import Awaitable, Callable
@@ -27,6 +27,7 @@ from opensearchpy import AsyncOpenSearch
 from backend.jobs.cluster_retirement import run_retirement_sweep
 from backend.jobs.findings_cleanup import run_findings_cleanup
 from backend.jobs.lifecycle import run_lifecycle_sweep
+from backend.jobs.periods_sync import run_periods_sync
 from backend.jobs.rebuild_state import run_rebuild_state
 from backend.jobs.report_drain import drain
 from backend.jobs.report_sweep import sweep
@@ -82,6 +83,17 @@ async def _report_drain(client: AsyncOpenSearch) -> dict[str, Any]:
     return {"jobs": await drain(client)}
 
 
+async def _periods_sync(client: AsyncOpenSearch) -> dict[str, Any]:
+    result = await run_periods_sync(client)
+    if result["failed"]:  # as the lifecycle sweep: the record must show it
+        raise RuntimeError(
+            f"period rows: {result['failed']} images or clusters failed "
+            f"(built {result['built']}); see the backend log"
+        )
+    # the card of the app shows them in one line. The log line has all of them
+    return {k: result[k] for k in ("images", "built", "left", "deleted")}
+
+
 # Lifecycle DROPS whole indices → can_drop_index; rebuild has its own destructive-tier
 # capability; the staleness pass is a settings-tier rerun.
 JOBS: dict[str, Job] = {
@@ -95,6 +107,8 @@ JOBS: dict[str, Job] = {
         Job("session_sweep", _session_sweep, None, journal=False),
         Job("report_sweep", _report_sweep, None, journal=False),
         Job("report_drain", _report_drain, None, journal=False),
+        # the last one: a run can take minutes, and each other job is short
+        Job("periods_sync", _periods_sync, None, journal=False),
     )
 }
 

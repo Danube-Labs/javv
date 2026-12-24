@@ -167,6 +167,7 @@ class Settings(BaseSettings):
     job_findings_cleanup_cron: str = "0 4 * * *"
     job_cluster_retirement_cron: str = "15 4 * * *"
     job_session_sweep_cron: str = "30 4 * * *"
+    job_periods_sync_cron: str = "*/10 * * * *"
 
     # before the pattern, so a capital letter gets the plain "lower case" message, not a regex
     @field_validator("bootstrap_admin_username", mode="before")

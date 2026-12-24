@@ -243,6 +243,7 @@ uv run python -m backend.jobs.cluster_retirement  # retires clusters silent past
 uv run python -m backend.jobs.report_drain      # scheduled-export worker (leases pending reports)
 uv run python -m backend.jobs.report_sweep      # report TTL + orphan-chunk cleanup
 uv run python -m backend.jobs.session_sweep     # expired login sessions, past the grace
+uv run python -m backend.jobs.periods_sync      # period rows (issue 1429); --rebuild <cluster_id> builds all images
 uv run python -m backend.jobs.rebuild_state     # crash self-heal: decisions/presence/SLA-clock arms
 ```
 

@@ -49,7 +49,7 @@ index and its mapping is in [`docs/engineering/INDEX-MAP.md`](../../docs/enginee
 - **Each human change writes a structured row in the audit log** (D32).
 - **Time travel** (D28). At `T=now` the app reads the current state. At an earlier `T` it builds the
   answer from the append logs, the audit log and the decisions active at `T`.
-- **Retention drops whole indices** for each cluster (D8). `delete_by_query` has four exceptions,
+- **Retention drops whole indices** for each cluster (D8). `delete_by_query` has five exceptions,
   each with its own ruling (see [`.claude/rules/backend-engineering.md`](../../.claude/rules/backend-engineering.md)).
 - **Scanner words stay as the scanner wrote them** (D16). The severity vocabulary has six full words
   (D46): critical, high, medium, low, negligible, unknown.

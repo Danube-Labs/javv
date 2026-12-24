@@ -34,6 +34,7 @@ from backend.query.paging import search_to_exhaustion
 from backend.repositories.bulk import bulk_write
 from backend.services.aliases import ensure_write_alias
 from backend.snapshots.periods import (
+    ALL_TIMES,
     OPEN_END,
     PERIODS_SERIES,
     PeriodChange,
@@ -44,27 +45,30 @@ from backend.snapshots.periods import (
 
 log = structlog.get_logger()
 
-# `in_work_from` of an image that waits for a build: its rows can be wrong at each time
-ALL_TIMES = "1970-01-01T00:00:00+00:00"
 # the scanner waits 30 s for the answer to its push (`scanner/run.py`), and one request to the store
 # can take as long. The two steps leave it half of that time
 MARK_LIMIT_S = 5.0
 ROWS_LIMIT_S = 10.0
+# the state row names the last scans that the rows hold, so that the job can find a scan that left
+# no sign (`jobs/periods_sync.py`). It looks at the scans that arrived after its last run. An image
+# with more scans than this in that time gets a new build
+KEPT_SCANS = 30
 _CAS_RETRIES = 32  # as `services/watermarks.py`: the real contention is the two scanners
 _PAGE = 10_000
 # one request must stay below the 100 MB that OpenSearch takes: a push can hold 100,000 findings
-_ROWS_PER_BULK = 20_000
+ROWS_PER_BULK = 20_000
 
 
 def state_id(image_digest: str) -> str:
     return f"state:{image_digest}"
 
 
-def _index(run: Mapping[str, Any], prefix: str) -> str:
+def periods_index(run: Mapping[str, Any], prefix: str) -> str:
+    """The index of the cluster of `run`. `run` can also be the state row of an image."""
     return f"{prefix}{PERIODS_SERIES}-{run['cluster_id']}"
 
 
-def _wants_build(state: Mapping[str, Any]) -> bool:
+def wants_build(state: Mapping[str, Any]) -> bool:
     return state["in_work_from"] == ALL_TIMES
 
 
@@ -84,7 +88,7 @@ def build_reason(
 ) -> str | None:
     """Why the comparison cannot give the rows of `run`, or None when it can. `other` is the scan
     record with the highest order among the other scans of this scanner and image."""
-    if _wants_build(state):
+    if wants_build(state):
         return "build_wanted"
     if run["commit_key"] not in state["scans_in_work"]:
         return "no_mark"  # a reader has no sign of this scan, so it must not see half of its rows
@@ -102,12 +106,12 @@ def build_reason(
     return None
 
 
-async def _read_state(
+async def read_state(
     client: AsyncOpenSearch, run: Mapping[str, Any], prefix: str
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The state row of the image, and the condition of its next write."""
     try:
-        got = await client.get(index=_index(run, prefix), id=state_id(run["image_digest"]))
+        got = await client.get(index=periods_index(run, prefix), id=state_id(run["image_digest"]))
     except TransportError as exc:
         # 503: the other scanner made the index some milliseconds ago, and its shard starts. A read
         # does not wait for that. The `create` that follows waits, and conflicts with an old row
@@ -126,7 +130,7 @@ async def _read_state(
     return got["_source"], cas
 
 
-async def _write_state(
+async def write_state(
     client: AsyncOpenSearch,
     run: Mapping[str, Any],
     state: dict[str, Any],
@@ -137,14 +141,14 @@ async def _write_state(
     refresh: bool = False,
 ) -> bool:
     """False when another writer changed the state row since the read."""
-    if build or _wants_build(state):
+    if build or wants_build(state):
         state["in_work_from"] = ALL_TIMES
     else:
         times = [mark["at"] for mark in state["scans_in_work"].values()]
         state["in_work_from"] = min(times, key=time_of, default=None)
     try:
         await client.index(
-            index=_index(run, prefix),
+            index=periods_index(run, prefix),
             id=state_id(run["image_digest"]),
             body=state,
             # after a cluster delete, a write must not make an index with the name of the alias
@@ -175,9 +179,9 @@ async def mark_scan(client: AsyncOpenSearch, run: Mapping[str, Any], *, prefix: 
     be written. Never raises."""
     try:
         async with asyncio.timeout(MARK_LIMIT_S):
-            await ensure_write_alias(client, _index(run, prefix))
+            await ensure_write_alias(client, periods_index(run, prefix))
             for _ in range(_CAS_RETRIES):
-                state, cas = await _read_state(client, run, prefix)
+                state, cas = await read_state(client, run, prefix)
                 if _is_applied(state, run):
                     return True
                 state["scans_in_work"][run["commit_key"]] = {
@@ -186,7 +190,7 @@ async def mark_scan(client: AsyncOpenSearch, run: Mapping[str, Any], *, prefix: 
                     "at": run["@timestamp"],
                     "marked_at": datetime.now(UTC).isoformat(),
                 }
-                if await _write_state(client, run, state, cas, prefix):
+                if await write_state(client, run, state, cas, prefix):
                     return True
         raise RuntimeError("period state: retries exhausted")
     except Exception as exc:  # noqa: BLE001 - see the module docstring: log, never raise
@@ -207,7 +211,7 @@ async def write_scan(
     try:
         async with asyncio.timeout(ROWS_LIMIT_S):
             if not marked:  # the index can be missing: the request for a build needs one
-                await ensure_write_alias(client, _index(run, prefix))
+                await ensure_write_alias(client, periods_index(run, prefix))
             for _ in range(_CAS_RETRIES):
                 if await _try_write(client, run, findings, prefix):
                     return
@@ -223,18 +227,18 @@ async def _try_write(
     prefix: str,
 ) -> bool:
     """False when another writer changed the state row in the meantime: then try again."""
-    index, key = _index(run, prefix), run["commit_key"]
-    state, cas = await _read_state(client, run, prefix)
+    index, key = periods_index(run, prefix), run["commit_key"]
+    state, cas = await read_state(client, run, prefix)
     if _is_applied(state, run):
         return True
-    waits = _wants_build(state)
+    waits = wants_build(state)
     other = None if waits else await _newest_other_scan(client, run, prefix)
     reason = build_reason(state, run, other)
     if reason is not None:
         state["scans_in_work"].pop(key, None)
         # also when the image waits already: a job that builds it now sees the change, and builds
         # it again with this scan
-        if not await _write_state(client, run, state, cas, prefix, build=True):
+        if not await write_state(client, run, state, cas, prefix, build=True):
             return False
         if not waits:
             log.info(
@@ -246,7 +250,7 @@ async def _try_write(
         return True
 
     open_rows = await _open_rows(client, index, run)
-    if (await _read_state(client, run, prefix))[1] != cas:
+    if (await read_state(client, run, prefix))[1] != cas:
         # another writer changed the image between the two reads, so the rows can be newer than the
         # state: a slow repeat of this scan would end the rows of the next one
         return False
@@ -255,15 +259,17 @@ async def _try_write(
         # this scan changes rows of the other scanner too, so a reader cannot take the rows as
         # they were before it: the mark says so first
         state["scans_in_work"][key]["moves_clocks"] = True
-        await _write_state(client, run, state, cas, prefix)
+        await write_state(client, run, state, cas, prefix)
         return False
     await _write_rows(client, index, run, change, open_rows)
     del state["scans_in_work"][key]
+    applied = state["applied_orders"].get(run["scanner"], {})
     state["applied_orders"][run["scanner"]] = {
         "scan_order": run["scan_order"],
         "commit_key": key,
+        "scans": [*applied.get("scans", []), key][-KEPT_SCANS:],
     }
-    if not await _write_state(client, run, state, cas, prefix, refresh=True):
+    if not await write_state(client, run, state, cas, prefix, refresh=True):
         return False
     log.debug(
         "ingest: period rows written",
@@ -275,7 +281,7 @@ async def _try_write(
     return True
 
 
-def _of_image(run: Mapping[str, Any]) -> list[dict[str, Any]]:
+def of_image(run: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [
         {"term": {"cluster_id": run["cluster_id"]}},
         {"term": {"image_digest": run["image_digest"]}},
@@ -291,10 +297,11 @@ async def _newest_other_scan(
         index=f"{prefix}javv-scan-events-{run['cluster_id']}",
         body={
             "size": 1,
-            "sort": [{"scan_order": "desc"}],  # never `@timestamp` (D40)
+            # as `scan_rank`: the time only decides between two runs with one order (D40)
+            "sort": [{"scan_order": "desc"}, {"@timestamp": "desc"}, {"commit_key": "desc"}],
             "query": {
                 "bool": {
-                    "filter": [*_of_image(run), {"term": {"scanner": run["scanner"]}}],
+                    "filter": [*of_image(run), {"term": {"scanner": run["scanner"]}}],
                     # a retry across a rollover stores the record of this scan two times
                     "must_not": [{"term": {"commit_key": run["commit_key"]}}],
                 }
@@ -316,7 +323,7 @@ async def _open_rows(
         body={
             "size": _PAGE,
             "sort": [{"finding_key": "asc"}, {"valid_from": "asc"}],
-            "query": {"bool": {"filter": [*_of_image(run), {"term": {"valid_to": OPEN_END}}]}},
+            "query": {"bool": {"filter": [*of_image(run), {"term": {"valid_to": OPEN_END}}]}},
         },
     )
 
@@ -332,7 +339,7 @@ async def _ended_rows(
             "sort": [{"finding_key": "asc"}, {"valid_from": "asc"}],
             "query": {
                 "bool": {
-                    "filter": [*_of_image(run), {"terms": {"cve_id": cves}}],
+                    "filter": [*of_image(run), {"terms": {"cve_id": cves}}],
                     "must_not": [{"term": {"valid_to": OPEN_END}}],
                 }
             },
@@ -351,7 +358,7 @@ async def _write_rows(
     """The order of the four writes is the order that `PeriodChange` asks for."""
 
     async def write(pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> None:
-        for some in batched(pairs, _ROWS_PER_BULK, strict=False):
+        for some in batched(pairs, ROWS_PER_BULK, strict=False):
             # a conflict of a `create`: the row is there, from a write of this scan that stopped
             await bulk_write(client, [line for p in some for line in p], collect_conflicts=True)
 

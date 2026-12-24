@@ -7,8 +7,8 @@ find the same as the scan before them. So a period row holds the values of a fin
 `present: false`, which keeps the values of its last scan. The history stays the source: these
 rows can be built again from it.
 
-`compare_scan` compares one scan with the open rows of its image, and `build_periods` builds all
-rows of one image, one scan after the other, with that comparison. Pure functions, no I/O.
+`compare_scan` compares one scan with the open rows of its image, and `ImageBuild` builds all rows
+of one image, one scan after the other, with that comparison. No I/O.
 """
 
 from collections.abc import Iterable, Mapping
@@ -23,6 +23,8 @@ PERIODS_SERIES = "javv-finding-periods"
 # the end of an open row. A date far away, not an empty field: one range clause then finds the
 # rows at T
 OPEN_END = "9999-12-31T00:00:00+00:00"
+# before each scan. As `in_work_from` of a state row: the rows can be wrong at each time
+ALL_TIMES = "1970-01-01T00:00:00+00:00"
 
 
 @dataclass(frozen=True)
@@ -141,13 +143,20 @@ def compare_scan(
     )
 
 
+def scan_rank(run: Mapping[str, Any]) -> tuple[int, datetime, str]:
+    """The scan with the highest rank is the newest one of its scanner. The order decides (D40). A
+    sender can give one order to two runs, so the time and the key make the answer the same each
+    time."""
+    return run["scan_order"], time_of(run["@timestamp"]), run["commit_key"]
+
+
 def visible_runs(runs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The scans of one image that some T can show as the latest one, in the order of their time.
     The latest scan at T has the highest `scan_order`, so a scan whose clock was ahead of a newer
     scan is never the latest."""
     earliest: dict[str, datetime] = {}
     kept: list[Mapping[str, Any]] = []
-    for run in sorted(runs, key=lambda r: r["scan_order"], reverse=True):
+    for run in sorted(runs, key=scan_rank, reverse=True):
         at = time_of(run["@timestamp"])
         if run["scanner"] in earliest and at >= earliest[run["scanner"]]:
             continue  # also the copy of a scan record in a second backing index
@@ -156,18 +165,53 @@ def visible_runs(runs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return sorted(kept, key=lambda r: time_of(r["@timestamp"]))
 
 
+class ImageBuild:
+    """Builds the period rows of one image: its scans come in one after the other, in the order of
+    `visible_runs`.
+
+    `known` are the rows that the image has already, and `start` is the time of the oldest scan
+    that the history holds. The retention drops old scans, so the build goes on from the findings
+    as they were just before `start`. Thus they keep the first seen times that the history lost
+    (R1 of issue 1429). With the full history, no finding is from before `start`."""
+
+    def __init__(self, known: Iterable[Mapping[str, Any]] = (), *, start: str = ALL_TIMES) -> None:
+        self._start = time_of(start)
+        self._current: dict[str, dict[str, Any]] = {}
+        for row in sorted(known, key=lambda r: time_of(r["valid_from"])):
+            at = time_of(row["valid_from"])
+            if at < self._start:  # the last one of a finding was valid just before `start`
+                before = {**row}
+            elif at == self._start and time_of(row["first_seen_at"]) < at:
+                # the scan at `start` made this row, and the row before it is not there any more.
+                # The opposite of the row makes that scan give the same row again
+                before = {**row, "present": not row["present"], "valid_from": row["first_seen_at"]}
+            else:
+                continue
+            # open: the scans that come in decide when it ends
+            self._current[row["finding_key"]] = {**before, "valid_to": OPEN_END}
+        self._rows = {period_id(row): row for row in self._current.values()}
+
+    def add(self, run: Mapping[str, Any], findings: Iterable[Mapping[str, Any]]) -> None:
+        change = compare_scan(run, findings, self._current.values())
+        for row_id, end in change.ended.items():
+            self._rows[row_id]["valid_to"] = end
+        for row in change.new:
+            self._rows[period_id(row)] = self._current[row["finding_key"]] = row
+        if change.clocks:  # only a known row can have an old clock: the scans come in time order
+            for row in self._rows.values():
+                row["sla_clock_at"] = change.clocks.get(row["cve_id"], row["sla_clock_at"])
+
+    def rows(self) -> list[dict[str, Any]]:
+        """All rows of the image, without those that ended before the oldest scan (R3)."""
+        return [r for r in self._rows.values() if time_of(r["valid_to"]) > self._start]
+
+
 def build_periods(
     runs: Iterable[Mapping[str, Any]], findings: Mapping[str, Iterable[Mapping[str, Any]]]
 ) -> list[dict[str, Any]]:
-    """All period rows of one image. `runs` are its scan records, and `findings` holds the
-    history rows of each scan by its `commit_key`."""
-    rows: dict[str, dict[str, Any]] = {}
-    current: dict[str, dict[str, Any]] = {}
+    """All period rows of one image with its full history. `runs` are its scan records, and
+    `findings` holds the history rows of each scan by its `commit_key`."""
+    build = ImageBuild()
     for run in visible_runs(runs):
-        change = compare_scan(run, findings.get(run["commit_key"], ()), current.values())
-        for row_id, end in change.ended.items():
-            rows[row_id]["valid_to"] = end
-        for row in change.new:
-            rows[period_id(row)] = current[row["finding_key"]] = row
-        # the scans come in the order of their time, so no scan moves a clock back here
-    return list(rows.values())
+        build.add(run, findings.get(run["commit_key"], ()))
+    return build.rows()

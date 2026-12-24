@@ -19,6 +19,7 @@ from backend.sla.policy import SlaPolicy
 from backend.snapshots.periods import (
     OPEN_END,
     PERIODS_SERIES,
+    ImageBuild,
     PeriodChange,
     build_periods,
     compare_scan,
@@ -385,6 +386,86 @@ def test_an_image_with_no_scan_has_no_rows() -> None:
     assert build_periods([], {}) == []
 
 
+def _build(known: list[dict[str, Any]], *scans: tuple[dict[str, Any], list[Any]]) -> list[Any]:
+    build = ImageBuild(known, start=scans[0][0]["@timestamp"])
+    for run, findings in scans:
+        build.add(run, findings)
+    return sorted(build.rows(), key=period_id)
+
+
+def _short_history() -> tuple[list[Any], list[Any]]:
+    """The scans of six days, and what is left of them after the retention dropped two."""
+    old, gone, back = _finding("old"), _finding("gone"), _finding("back", cve="CVE-2026-0002")
+    scans = [
+        (_run(1, _at(1)), [old, gone, back]),
+        (_run(2, _at(2)), [old, back]),
+        (_run(3, _at(3)), [old | {"cvss": 9.0}]),
+        (_run(4, _at(4)), [old | {"cvss": 9.0}, back]),
+        (_run(5, _at(5)), [old | {"cvss": 1.0}, _finding("new")]),
+        (_run(6, _at(6)), [_finding("new"), gone]),
+    ]
+    return scans, scans[2:]
+
+
+def test_a_build_from_a_shorter_history_keeps_the_first_times() -> None:
+    scans, left = _short_history()
+    full = _build([], *scans)
+    again = _build(full, *left)
+    # the same rows, without those that ended before the oldest scan
+    assert again == [r for r in full if r["valid_to"] > _at(3)]
+    first = {r["finding_key"]: r["first_seen_at"] for r in again}
+    assert first == {"old": _at(1), "gone": _at(1), "back": _at(1), "new": _at(5)}
+    assert {r["sla_clock_at"] for r in again if r["cve_id"] == "CVE-2026-0001"} == {_at(1)}
+    # from the history alone, they are later: the case that the known rows prevent
+    alone = {r["finding_key"]: r["first_seen_at"] for r in _build([], *left)}
+    assert alone == {"old": _at(3), "gone": _at(6), "back": _at(4), "new": _at(5)}
+
+
+def test_a_second_build_from_a_shorter_history_gives_the_same_rows() -> None:
+    # the first one removed the rows from before the oldest scan
+    scans, left = _short_history()
+    once = _build(_build([], *scans), *left)
+    assert _build(once, *left) == once
+
+
+def test_with_the_full_history_the_known_rows_do_not_count() -> None:
+    scans, _ = _short_history()
+    full = _build([], *scans)
+    wrong = [r | {"first_seen_at": _at(1), "cvss": 0.1, "valid_from": _at(2)} for r in full]
+    assert _build(wrong, *scans) == full
+
+
+def test_a_known_row_that_two_scans_opened_counts_one_time() -> None:
+    # a push that stopped between the new row and the end of the old one
+    scans, left = _short_history()
+    full = _build([], *scans)
+    known = [r | {"valid_to": OPEN_END} for r in full]
+    assert _build(known, *left) == [r for r in full if r["valid_to"] > _at(3)]
+
+
+def test_a_known_row_goes_on_when_the_scans_do_not_end_it() -> None:
+    # a scan that nobody counted before gives the old value again
+    known = _build(
+        [], (_run(1, _at(1)), [_finding("a")]), (_run(3, _at(3)), [_finding("a", cvss=9.0)])
+    )
+    (row,) = _build(known, (_run(2, _at(2)), [_finding("a")]), (_run(4, _at(4)), [_finding("a")]))
+    assert (row["valid_from"], row["valid_to"], row["cvss"]) == (_at(1), OPEN_END, 7.5)
+
+
+def test_a_known_clock_follows_the_findings_of_the_image() -> None:
+    known = _build([], (_run(1, _at(1)), [_finding("a")]), (_run(2, _at(2)), [_finding("a")]))
+    earlier = [r | {"sla_clock_at": "2026-10-01T00:00:00+00:00"} for r in known]
+    rows = _build(earlier, (_run(3, _at(3)), [_finding("a"), _finding("b")]))
+    assert {r["sla_clock_at"] for r in rows} == {_at(1)}
+
+
+def test_two_runs_with_one_order_give_one_answer() -> None:
+    runs = [_run(1, _at(1)), _run(1, _at(2), commit_key="other"), _run(2, _at(3))]
+    want = [_at(1), _at(2), _at(3)]
+    assert [r["@timestamp"] for r in visible_runs(runs)] == want
+    assert [r["@timestamp"] for r in visible_runs(runs[::-1])] == want
+
+
 def test_the_mapping_holds_each_field_of_a_row() -> None:
     template = INDEX_TEMPLATES[PERIODS_SERIES]
     assert template["index_patterns"] == [f"{PERIODS_SERIES}-*"]
@@ -392,7 +473,8 @@ def test_the_mapping_holds_each_field_of_a_row() -> None:
     rows = Rows()
     rows.scan(_run(1, _at(1)), _finding("a"))
     of_a_state_row = {"applied_orders", "scans_in_work", "in_work_from"}
-    assert set(mapped) == set(rows.last("a")) | of_a_state_row
+    of_a_check_row = {"checked_to", "oldest_scan"}
+    assert set(mapped) == set(rows.last("a")) | of_a_state_row | of_a_check_row
 
 
 # --- against the reader of today ------------------------------------------------------------
