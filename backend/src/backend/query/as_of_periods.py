@@ -37,6 +37,7 @@ from backend.query.aggs import (
     counting_filters,
     top_images_rows,
 )
+from backend.query.paging import search_to_exhaustion
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters, build_search_body, untagged_clause
 from backend.query.triage_at import BY_SCANNER, TooMuchTriage, TriageAt, read_triage
@@ -57,6 +58,8 @@ _MOST_SCANS_IN_WORK = 10
 _EACH_VALUE = 50_000
 _KEEP_ALIVE = "1m"
 _PAGE = 10_000
+# the scans of one scanner and image that can have one time. A sender makes that, not a scanner
+_LAST_SCANS = 5
 
 # an image and a scanner
 type Pair = tuple[str, str]
@@ -214,6 +217,12 @@ class Page:
 
 def _pair(row: dict[str, Any]) -> Pair:
     return row["image_digest"], row["scanner"]
+
+
+def _at(value: str) -> dict[str, str]:
+    """The range of one millisecond, which is the precision of the store."""
+    at = time_of(value).isoformat(timespec="milliseconds")
+    return {"gte": at, "lte": at}
 
 
 def _cursor_time(value: Any) -> datetime:
@@ -520,7 +529,13 @@ class PeriodsAt:
         applied: dict[Pair, int] = {}
         for some in batched(images, _PAGE, strict=False):
             states = await self._search(
-                {"size": len(some), "query": {"ids": {"values": [state_id(i) for i in some]}}}
+                {
+                    "size": len(some),
+                    # not the keys of the last 30 scans: the sort on the last scan reads the state
+                    # row of each image of the cluster
+                    "_source": ["image_digest", "applied_orders.*.scan_order"],
+                    "query": {"ids": {"values": [state_id(i) for i in some]}},
+                }
             )
             applied |= {
                 (h["_source"]["image_digest"], scanner): scan["scan_order"]
@@ -543,48 +558,90 @@ class PeriodsAt:
         return out
 
     async def _last_scans_of_gone(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """The scan record of the last scan that reported each gone finding: the latest one before
-        its row starts. It is empty when the retention dropped the record. The rows keep such a
-        finding, as the live trend does."""
+        """The scan record of the last scan that reported each gone finding. It is empty when the
+        retention dropped the record or its history rows. The rows keep such a finding, as the
+        live trend does.
+
+        A row starts at the first scan that did not report the finding, so its last scan is most
+        often the one before. But two scans can have one time, and a scan that no T shows as the
+        latest one can make the row itself (`ImageBuild.add_hidden`). So this takes the scans at
+        that time and some before it, and the history tells which of them has the finding."""
         if not rows:
             return []
-
-        def scan_of(row: dict[str, Any]) -> tuple[str, str, datetime, bool]:
-            start = time_of(row["valid_from"])
-            # a row that starts at the first seen time is from a scan that no T shows as the
-            # latest one (`ImageBuild.add_hidden`): this scan itself reported the finding
-            return *_pair(row), start, time_of(row["first_seen_at"]) == start
-
-        def clause(image: str, scanner: str, start: datetime, itself: bool) -> dict[str, Any]:
-            at = start.isoformat(timespec="milliseconds")
-            when = {"gte": at, "lte": at} if itself else {"lt": at}
-            pair = [{"term": {"image_digest": image}}, {"term": {"scanner": scanner}}]
-            return {"bool": {"filter": [*pair, {"range": {"@timestamp": when}}]}}
-
-        # the findings that went away in one scan share a clause
-        each = list(dict.fromkeys(scan_of(row) for row in rows))
-        images = sorted({row["image_digest"] for row in rows})
-        of_cluster = [
-            {"term": {"cluster_id": self.cluster_id}},
-            {"terms": {"image_digest": images}},
+        each = list(dict.fromkeys((*_pair(row), row["valid_from"]) for row in rows))
+        whens = [when for *_, start in each for when in (_at(start), {"lt": _at(start)["gte"]})]
+        pairs = [(image, scanner) for image, scanner, _ in each for _ in range(2)]
+        clauses = [
+            {
+                "bool": {
+                    "filter": [
+                        {"term": {"image_digest": image}},
+                        {"term": {"scanner": scanner}},
+                        {"range": {"@timestamp": when}},
+                    ]
+                }
+            }
+            for (image, scanner), when in zip(pairs, whens, strict=True)
         ]
-        latest = {"last": {"top_hits": {"size": 1, "sort": [{"scan_order": "desc"}]}}}
-        resp = await self.client.search(
-            index=f"{self.prefix}javv-scan-events-{self.cluster_id}-*",
-            body={
+        latest = [{"scan_order": "desc"}, {"@timestamp": "desc"}, {"commit_key": "desc"}]
+        body = tenant_query(
+            self.cluster_id,
+            {
                 "size": 0,
-                "query": {"bool": {"filter": of_cluster}},
+                "query": {"terms": {"image_digest": sorted({image for image, _ in pairs})}},
                 "aggs": {
-                    "scans": {"filters": {"filters": [clause(*e) for e in each]}, "aggs": latest}
+                    "scans": {
+                        "filters": {"filters": clauses},
+                        "aggs": {"last": {"top_hits": {"size": _LAST_SCANS, "sort": latest}}},
+                    }
                 },
             },
-            params=ALL_SHARDS,
         )
+        index = f"{self.prefix}javv-scan-events-{self.cluster_id}-*"
+        resp = await self.client.search(index=index, body=body, params=ALL_SHARDS)
         if "aggregations" not in resp:  # no index is left
             return [{} for _ in rows]
         found = [b["last"]["hits"]["hits"] for b in resp["aggregations"]["scans"]["buckets"]]
-        scans = {e: hits[0]["_source"] if hits else {} for e, hits in zip(each, found, strict=True)}
-        return [scans[scan_of(row)] for row in rows]
+        scans = {
+            key: [h["_source"] for h in (*at, *before)]
+            for key, at, before in zip(each, found[::2], found[1::2], strict=True)
+        }
+        reported = await self._reported(
+            [row["finding_key"] for row in rows],
+            {scan["commit_key"] for some in scans.values() for scan in some},
+        )
+
+        def last(row: dict[str, Any]) -> dict[str, Any]:
+            for scan in scans[*_pair(row), row["valid_from"]]:
+                if (row["finding_key"], scan["commit_key"]) in reported:
+                    return scan
+            return {}
+
+        return [last(row) for row in rows]
+
+    async def _reported(
+        self, finding_keys: list[str], commit_keys: set[str]
+    ) -> set[tuple[str, str]]:
+        """Which of these scans reported which of these findings, from the history."""
+        found = [
+            {"terms": {"finding_key": finding_keys}},
+            {"terms": {"commit_key": sorted(commit_keys)}},
+        ]
+        rows = await search_to_exhaustion(
+            self.client,
+            index=f"{self.prefix}javv-finding-occurrences-{self.cluster_id}-*",
+            body=tenant_query(
+                self.cluster_id,
+                {
+                    "size": _PAGE,
+                    "_source": ["finding_key", "commit_key"],
+                    "sort": [{"finding_key": "asc"}, {"commit_key": "asc"}],
+                    "query": {"bool": {"filter": found}},
+                },
+            ),
+            params=ALL_SHARDS,
+        )
+        return {(row["finding_key"], row["commit_key"]) for row in rows}
 
     async def _scan_up_to(self, pair: Pair, order: int) -> dict[str, Any] | None:
         image, scanner = pair

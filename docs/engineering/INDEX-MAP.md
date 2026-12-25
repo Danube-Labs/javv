@@ -380,8 +380,8 @@ stay on the history: the exports, and a page of gone findings with the sort on t
   counts it for the first seen times and the SLA clocks, so a build counts it too. A finding that only this scan
   reports gets a row with `present: false` from the time of the scan.
 - **A gone finding and a clock that was ahead:** the history also takes such a scan as the last scan of a finding. So
-  it can give a resolved time from before the last scan. The rows give the time from which on no scan showed the
-  finding.
+  it gives the values of that scan, and a resolved time that can be before it. The rows give the values and the times
+  of the scans that some T shows.
 - **One index for each cluster, with one shard** (ruling R4). The name is an alias of `-000001`. A full build can go
   into a new index, which then takes the alias. It is not in the `SERIES` of the lifecycle sweep.
 - **A build keeps the first seen times** (ruling R1). The retention drops old history, so a build from the history
@@ -398,7 +398,8 @@ stay on the history: the exports, and a page of gone findings with the sort on t
   rollover. `periods_sync --rebuild <cluster_id>` writes the rows again, but it does not change the mapping.
 - The file paths (`locations`) and the last scan of a row are not here. They stay in the history and in the scan
   record. All present findings of one image and scanner have the same last scan, so the sort on it goes by image and
-  scanner. The last scan of a gone finding is the latest one before `valid_from`.
+  scanner. The last scan of a gone finding is the newest one at or before `valid_from` whose history rows have the
+  finding.
 ```
 kind              keyword        period | state | check
 cluster_id        keyword        tenant filter

@@ -217,7 +217,7 @@ async def page_paths(
     Only a row with `locations_total` above 0 has paths in the store. A row with 0 has `[]`, and
     a row of a scan that did not report paths has null (INDEX-MAP), so the read leaves the two
     out and gives them the value of the store (issue 1318, review of slice 6). A gone finding
-    whose last scan the retention dropped has no run, so its paths are null (issue 1429)."""
+    whose last scan the retention dropped has no run, so the read finds no paths (issue 1429)."""
     paths: dict[tuple[str, str], Any] = {}
     need = [r for r in page if r.get("locations_total") and r["last_scan_run_id"]]
     for i in range(0, len(need), _TERMS_CHUNK):

@@ -495,15 +495,29 @@ async def test_each_search_refuses_a_part_of_the_answer(
             assert params["allow_partial_pit_creation"] in ("false", b"false")
         elif url == "/_search":
             seen["rows"] += 1
+            if "ids" in str(kwargs["body"]["query"]):  # not the keys of the last 30 scans
+                assert "applied_orders.*.scan_order" in kwargs["body"]["_source"]
             assert params["allow_partial_search_results"] in ("false", b"false")
+        elif "/_search" in url and (
+            "'filters'" in str(kwargs["body"]) or "occurrences" in url
+        ):  # the last scans of the gone findings
+            seen["last scans"] += 1
+            assert params["allow_partial_search_results"] in ("false", b"false")
+            assert {"term": {"cluster_id": checked.cluster}} in kwargs["body"]["query"]["bool"][
+                "filter"
+            ]
         elif "audit-log" in url and "event_id" in str(kwargs["body"]["sort"][0]):
             seen["triage"] += 1
             assert params["allow_partial_search_results"] in ("false", b"false")
         return await real(method, url, *args, **kwargs)
 
+    one = checked.new()
+    await one.push(_scan(1, 1, _f("1-a"), _f("2-a")))
+    await one.push(_scan(2, 7, _f("1-a")))  # a gone finding
+    await _refresh(one)
     monkeypatch.setattr(transport, "perform_request", request)
-    await _all_reads(checked, T, AsOfTQuery())
-    assert set(seen) == {"view", "rows", "triage"}
+    await _all_reads(one, T, AsOfTQuery())
+    assert set(seen) == {"view", "rows", "triage", "last scans"} and seen["last scans"] == 2
 
 
 async def test_a_top_list_keeps_each_value_of_a_slice() -> None:
@@ -640,7 +654,7 @@ def test_the_groups_that_fit_in_a_page() -> None:
 @requires_opensearch
 @pytest.mark.parametrize("order", ["asc", "desc"])
 async def test_a_walk_by_the_last_scan_over_many_images(
-    checked: Image, lines: list[Any], order: str
+    checked: Image, lines: list[Any], order: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # two images and the two scanners of one image with one scan time, small and large ones, an
     # image with no findings and one with gone findings only
@@ -677,6 +691,11 @@ async def test_a_walk_by_the_last_scan_over_many_images(
             rows, cursor, pages = rows + page["data"], page["next_cursor"], pages + 1
         assert _canonical(rows) == _canonical(want), size
         assert pages == -(-len(want) // size)
+    # a cluster with more images than one search gives
+    monkeypatch.setattr(as_of_periods, "_PAGE", 2)
+    page = await _page(checked, size=len(want), **walk)
+    assert lines[-1]["path"] == "periods" and page["total"]["value"] == len(want)
+    assert _canonical(page["data"]) == _canonical(want)
 
 
 # --- the gone findings ------------------------------------------------------------------------
@@ -704,6 +723,74 @@ async def test_the_paths_of_the_gone_findings(checked: Image, lines: list[Any]) 
 
 
 @requires_opensearch
+async def test_the_last_scan_of_a_gone_finding_reported_it(
+    checked: Image, lines: list[Any]
+) -> None:
+    async def gone(one: Image) -> list[list[Any]]:
+        await _job(one)
+        args: dict[str, Any] = {"filters": _of(one, present=False), "locations": True}
+        return [(await _page(one, reader=r, **args))["data"] for r in (RebuildReader(), None)]
+
+    five = {"schema_version": 5}
+    lost = _f("2-a", locations=["x"])
+    # two scans with one time
+    one = checked.new()
+    for order, found in ((1, [_f("1-a"), lost]), (2, [_f("1-a")])):
+        await one.push(_scan(order, 1, *found, **five))
+    history, index = await gone(one)
+    assert lines[-1]["path"] == "periods"
+    assert _canonical(index) == _canonical(history)
+    assert [(r["last_scan_order"], r["locations"]) for r in index] == [(1, ["x"])]
+
+    # the clock was ahead by a day for the scan 1, so many newer scans have an earlier time
+    one = checked.new()
+    await one.push(_scan(1, 20, _f("1-a"), lost, **five))
+    for order in range(2, 10):
+        await one.push(_scan(order, order, _f("1-a"), **five))
+    _, index = await gone(one)
+    assert [(r["last_scan_order"], r["locations"]) for r in index] == [(1, ["x"])]
+
+    # late scans, which did not report it
+    one = checked.new()
+    await one.push(_scan(5, 1, _f("1-a"), lost, **five))
+    for order, hour in ((3, 0.4), (4, 0.5), (6, 13)):
+        await one.push(_scan(order, hour, _f("1-a"), **five))
+    history, index = await gone(one)
+    assert _canonical(index) == _canonical(history)
+    assert [r["last_scan_order"] for r in index] == [5]
+
+    # the history of the scan that reported it is not there any more, and a late one is
+    await one.client.delete_by_query(
+        index=f"{one.prefix}javv-finding-occurrences-{one.cluster}",
+        body={"query": {"bool": {"filter": [{"term": {"image_digest": one.digest}}]}}},
+        params={"refresh": "true"},
+    )
+    page = await _page(one, filters=_of(one, present=False), locations=True)
+    assert lines[-1]["path"] == "periods"
+    assert [(r["last_scan_order"], r["last_scan_at"]) for r in page["data"]] == [(None, None)]
+
+
+@requires_opensearch
+async def test_a_gone_finding_has_the_values_of_a_scan_that_somebody_could_see(
+    checked: Image, lines: list[Any]
+) -> None:
+    # the clock was ahead for the scan 2, so no time shows it as the latest one. The history takes
+    # its values and its time for the finding, the rows do not (decision of 2026-12-25)
+    one = checked.new()
+    await one.push(_scan(1, 1, _f("1-a"), _f("2-a", severity="LOW", cvss=1.0)))
+    await one.push(_scan(2, 9, _f("1-a"), _f("2-a", severity="CRITICAL", cvss=9.8)))
+    await one.push(_scan(3, 5, _f("1-a")))
+    await _job(one)
+    gone, names = _of(one, present=False), ("severity", "cvss", "last_scan_order")
+    (row,) = (await _page(one, filters=gone))["data"]
+    assert lines[-1]["path"] == "periods"
+    assert [row[name] for name in names] == ["LOW", 1.0, 1]
+    assert datetime.fromisoformat(row["resolved_at"]) == _scan(3, 5).last_seen_at
+    (row,) = (await _page(one, reader=RebuildReader(), filters=gone))["data"]
+    assert [row[name] for name in names] == ["CRITICAL", 9.8, 2]
+
+
+@requires_opensearch
 async def test_a_gone_finding_stays_after_the_retention_dropped_its_scans(
     checked: Image, lines: list[Any]
 ) -> None:
@@ -726,6 +813,10 @@ async def test_a_gone_finding_stays_after_the_retention_dropped_its_scans(
     assert datetime.fromisoformat(row["first_seen_at"]) == scan.last_seen_at
     of_scan = ("last_seen_at", "last_scan_at", "last_scan_run_id", "last_scan_order", "locations")
     assert {row[name] for name in of_scan} == {None}
+
+    # also with no index of the scan records
+    await one.client.indices.delete(index=f"{one.prefix}javv-scan-events-{one.cluster}-*")
+    assert (await _page(one, **args))["data"] == [row]
 
     base: dict[str, Any] = {"cluster_id": one.cluster, "t": T, "prefix": one.prefix, "days": 30}
     trend = await AsOfTQuery().trends_findings(one.client, **base)

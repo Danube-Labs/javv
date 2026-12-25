@@ -84,7 +84,7 @@ describe('the Scheduled jobs card', () => {
       'Findings at a past time',
     ])
     expect(rows[3]!.find('.job-id p').text()).toBe(
-      'Builds the findings of a past time from the scan history. The Findings screen reads them.',
+      'Builds the findings of a past time from the scan history. The Findings screen and the Overview read them.',
     )
     const cells = rows[0]!.findAll('td').map((c) => c.text())
     expect(cells[1]).toBe('*/5 * * * *')

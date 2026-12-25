@@ -512,7 +512,8 @@ state. With a time in the past, JAVV builds the state at that time from the hist
   `as_of_t`.
 - The audit log and the failed pushes end their window at that time.
 - `present=false` can show a finding whose last scan the retention deleted. In such a row,
-  `last_seen_at`, the `last_scan_` fields and `locations` are `null`.
+  `last_seen_at` and the `last_scan_` fields are `null`. When the row has paths
+  (`locations_total` is not 0), `locations` is `null` too.
 
 #### Trends
 
