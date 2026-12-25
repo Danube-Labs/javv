@@ -71,6 +71,11 @@ SLA_CLOCK_MISSING = Counter(
     "Findings pages hitting rows without a materialized sla_clock_at (issue 363) — the agg"
     " fallback served them; a sustained rate means run rebuild-state to backfill",
 )
+PAST_TIME_HISTORY_READS = Counter(
+    "javv_past_time_history_reads_total",
+    "Reads at a past time that the period rows could not answer, so the scan history did",
+    ["reason"],
+)
 PAST_TIME_COPIES_NOT_KEPT = Counter(
     "javv_past_time_copies_not_kept_total",
     "Reads of present rows at a past time whose rows the backend did not keep for a later read",

@@ -22,7 +22,7 @@ A store that does not answer does not hold the push either: each step has a time
 import asyncio
 import random
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import batched
 from typing import Any
 
@@ -53,6 +53,9 @@ ROWS_LIMIT_S = 10.0
 # no sign (`jobs/periods_sync.py`). It looks at the scans that arrived after its last run. An image
 # with more scans than this in that time gets a new build
 KEPT_SCANS = 30
+# a mark that is older than this is from a push that stopped. The two steps of a push end after
+# 15 s, and the commit record between them takes at most some tries of one request
+MARK_OLD = timedelta(minutes=5)
 _CAS_RETRIES = 32  # as `services/watermarks.py`: the real contention is the two scanners
 _PAGE = 10_000
 # with a shard that does not answer, OpenSearch gives the documents of the others and no error. A
@@ -60,6 +63,24 @@ _PAGE = 10_000
 ALL_SHARDS = {"allow_partial_search_results": "false"}
 # one request must stay below the 100 MB that OpenSearch takes: a push can hold 100,000 findings
 ROWS_PER_BULK = 20_000
+
+
+# a scan can leave no sign in the state row: when its mark failed, or when the backend stopped in
+# the middle of a push. Only the job finds it. So a reader takes the rows only after a check of the
+# job that began after this time (`trusted_from`). One backend has all pushes of a store
+_started = datetime.now(UTC)
+_distrusted: dict[str, datetime] = {}
+
+
+def distrust(cluster_id: str, wait: timedelta = timedelta(0)) -> None:
+    """The rows of the cluster can now be wrong with no sign, until the job checks them. With
+    `wait`, the cause can go on for that time."""
+    since = datetime.now(UTC) + wait
+    _distrusted[cluster_id] = max(since, _distrusted.get(cluster_id, since))
+
+
+def trusted_from(cluster_id: str) -> datetime:
+    return max(_started, _distrusted.get(cluster_id, _started))
 
 
 def state_id(image_digest: str) -> str:
@@ -166,6 +187,8 @@ async def write_state(
 
 def _not_written(run: Mapping[str, Any], step: str, exc: Exception) -> None:
     PERIOD_WRITE_FAILURES.inc()
+    # a scan with no mark is hidden from its commit record until the end of `write_scan`
+    distrust(run["cluster_id"], MARK_OLD if step == "mark" else timedelta(0))
     log.warning(
         "period rows not written",
         step=step,
@@ -270,6 +293,7 @@ async def _try_write(
     state["applied_orders"][run["scanner"]] = {
         "scan_order": run["scan_order"],
         "commit_key": key,
+        "at": run["@timestamp"],
         "scans": [*applied.get("scans", []), key][-KEPT_SCANS:],
     }
     if not await write_state(client, run, state, cas, prefix, refresh=True):

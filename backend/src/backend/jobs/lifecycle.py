@@ -42,6 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.core.stored_settings import parse_stored_setting
 from backend.query.as_of_keep import drop_kept
+from backend.snapshots.period_sync import distrust
 
 log = structlog.get_logger()
 
@@ -233,6 +234,7 @@ async def run_lifecycle_sweep(
                     if not dry_run:
                         await client.indices.delete(index=index_name)
                         drop_kept(cluster_id)  # the kept past-time rows can hold its rows
+                        distrust(cluster_id)  # the period rows can know scans that the history lost
                         # a destructive op must leave a trace saying WHY (#156): newest data
                         # age vs the retention window that condemned it
                         log.info(

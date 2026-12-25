@@ -27,6 +27,8 @@ PERIODS_SERIES = "javv-finding-periods"
 OPEN_END = "9999-12-31T00:00:00+00:00"
 # before each scan. As `in_work_from` of a state row: the rows can be wrong at each time
 ALL_TIMES = "1970-01-01T00:00:00+00:00"
+# the `_id` of the check row of a cluster
+CHECK_ID = "check"
 
 
 @dataclass(frozen=True)

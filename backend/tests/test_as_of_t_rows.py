@@ -46,7 +46,7 @@ from test_as_of_t_parity import (
 )
 from test_as_of_t_reader import _capture
 
-pytestmark = requires_opensearch
+pytestmark = [requires_opensearch, pytest.mark.usefixtures("history_reads")]
 
 _LC = {"type": "custom", "filter": ["lowercase"]}
 

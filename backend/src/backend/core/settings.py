@@ -106,6 +106,12 @@ class Settings(BaseSettings):
     past_time_keep_copies: int = Field(default=1, ge=0)
     past_time_keep_seconds: int = Field(default=120, ge=1)
     past_time_keep_max_rows: int = Field(default=300_000, ge=1)
+    # issue 1429: the reads of present findings at a past time take the period rows
+    # (`query/as_of_periods.py`). `false` sends each of them to the history
+    past_time_periods: bool = True
+    # the most findings with triage at the past time that such a read names in its search. Above
+    # it, the read takes the history. le: the default `index.max_terms_count` of OpenSearch
+    past_time_triage_limit: int = Field(default=50_000, ge=1, le=65_536)
     # client-events beacon (issue 453): per-principal cap on browser warn/error BATCHES per
     # minute, the same sliding-window shape as the ingest limiter and in-memory per pod (N
     # replicas ⇒ N× budget). It bounds log VOLUME, not correctness. Sized well above a normal

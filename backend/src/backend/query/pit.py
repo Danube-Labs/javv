@@ -38,6 +38,8 @@ async def latest_committed_runs(
     *,
     scanner: str | None = None,
     image_digest: str | None = None,
+    image_digests: list[str] | None = None,
+    up_to_order: int | None = None,
     prefix: str = "",
 ) -> list[dict[str, Any]]:
     """The latest committed run ≤ T per `(scanner, image_digest)` — full catalog docs.
@@ -50,6 +52,10 @@ async def latest_committed_runs(
         filters.append({"term": {"scanner": scanner}})
     if image_digest is not None:
         filters.append({"term": {"image_digest": image_digest}})
+    if image_digests is not None:
+        filters.append({"terms": {"image_digest": image_digests}})
+    if up_to_order is not None:
+        filters.append({"range": {"scan_order": {"lte": up_to_order}}})
 
     runs: list[dict[str, Any]] = []
     after: dict[str, Any] | None = None

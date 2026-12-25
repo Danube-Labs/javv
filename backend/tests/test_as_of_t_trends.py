@@ -19,6 +19,8 @@ from backend.query.trends import ScanFilters
 from backend.services.ingest import build_docs, ingest_envelope
 from os_env import requires_opensearch
 
+pytestmark = pytest.mark.usefixtures("history_reads")
+
 GOLDEN = json.loads((Path(__file__).parent / "fixtures/envelope-trivy-golden.json").read_text())
 CLUSTER = GOLDEN["cluster_id"]
 ORDER = GOLDEN["scan_order"]

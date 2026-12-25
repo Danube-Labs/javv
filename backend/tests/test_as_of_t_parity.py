@@ -3,8 +3,9 @@
 A reference reader and a candidate reader answer the same cases, and the SHA-256 of the
 canonical JSON of each answer must be equal. The reference is the rebuild for each read
 (`RebuildReader`). The candidate is `AsOfTQuery`: from slice 3 on, its reads of present rows
-come from the rows of the latest runs. The planted-error tests prove that the compare finds a
-difference.
+come from the rows of the latest runs. With the period rows (issue 1429), its page, facets, top
+images and new findings come from them, and the test compares these too (`PeriodsReader`).
+The planted-error tests prove that the compare finds a difference.
 
 Each seed is an edge case of the scan history, written by the real writers into a store of its
 own. The time grid comes from that store: each scan, triage and decision time, 1 ms before and
@@ -33,6 +34,7 @@ from backend.decisions.lifecycle import (
     create_decision,
     revoke_decision,
 )
+from backend.jobs import periods_sync
 from backend.models.envelope import IngestEnvelope
 from backend.query.aggs import SEARCHABLE_FACETS
 from backend.query.as_of_t import (
@@ -84,6 +86,9 @@ class RebuildReader(AsOfTQuery):
             image_digest=image_digest,
         )
 
+    async def _from_periods(self, *_: Any, **__: Any) -> None:
+        return None
+
     async def _page_paths(
         self, client: AsyncOpenSearch, cluster_id: str, page: list[dict[str, Any]], *, prefix: str
     ) -> list[dict[str, Any]]:
@@ -96,6 +101,27 @@ class RebuildReader(AsOfTQuery):
         # the rebuild above always holds the paths; the rebuild before slice 3 read them only on
         # request, so a snapshot without them gave null
         return rows if locations else [dict(r, locations=None) for r in rows]
+
+
+class PeriodsReader(AsOfTQuery):
+    """The candidate, and which of its answers came from the period rows (issue 1429)."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[datetime, bool]] = []
+
+    async def _from_periods(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        filters: SearchFilters,
+        read: Any,
+        **kw: Any,
+    ) -> Any:
+        answer = await super()._from_periods(client, cluster_id, t, filters, read, **kw)
+        if filters.present:
+            self.asked.append((t, answer is not None))
+        return answer
 
 
 # --- the seeds ----------------------------------------------------------------------------
@@ -806,6 +832,20 @@ def _canonical(answer: Any) -> str:
     return json.dumps(answer, sort_keys=True, indent=1, default=str)
 
 
+async def _answers(
+    reader: AsOfTQuery, client: AsyncOpenSearch, prefix: str, cases: list[Case]
+) -> list[str]:
+    return [_canonical(await _answer(case, client, reader, prefix)) for case in cases]
+
+
+def _differences(cases: list[Case], want: list[str], got: list[str]) -> list[Difference]:
+    return [
+        Difference(case.t, case.read, w, g)
+        for case, w, g in zip(cases, want, got, strict=True)
+        if _hash(w) != _hash(g)
+    ]
+
+
 async def compare(
     reference: AsOfTQuery,
     candidate: AsOfTQuery,
@@ -813,13 +853,8 @@ async def compare(
     prefix: str,
     cases: list[Case],
 ) -> list[Difference]:
-    out = []
-    for case in cases:
-        want = _canonical(await _answer(case, client, reference, prefix))
-        got = _canonical(await _answer(case, client, candidate, prefix))
-        if _hash(want) != _hash(got):
-            out.append(Difference(case.t, case.read, want, got))
-    return out
+    want = await _answers(reference, client, prefix, cases)
+    return _differences(cases, want, await _answers(candidate, client, prefix, cases))
 
 
 async def _all_cases(
@@ -894,10 +929,10 @@ async def test_each_reader_answers_the_edge_case_of_each_seed(
 @requires_opensearch
 @pytest.mark.parametrize("seed", list(SEEDS))
 async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
-    real_os: tuple[AsyncOpenSearch, str], seed: str
+    real_os: tuple[AsyncOpenSearch, str], seed: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, prefix = real_os
-    await SEEDS[seed](client, prefix)
+    facts = await SEEDS[seed](client, prefix)
     await _refresh(client, prefix)
     reference, candidate = RebuildReader(), AsOfTQuery()
     cases, _ = await _all_cases(client, prefix, reference)
@@ -907,9 +942,49 @@ async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
     }
     assert set(FILTERS) - with_case == NO_VALUE.get(seed, set()), seed
 
-    diffs = await compare(reference, candidate, client, prefix, cases)
-
+    want = await _answers(reference, client, prefix, cases)
+    diffs = _differences(cases, want, await _answers(candidate, client, prefix, cases))
     assert not diffs, f"{len(diffs)} of {len(cases)} cases differ:\n{_report(diffs)}"
+
+    # until here, no job checked the period rows, so the history gave each answer. Now they do
+    # (issue 1429). It is one test, because the answers of the rebuild take the most time
+    monkeypatch.setattr(periods_sync, "WRITERS_GONE_S", 0)
+    assert (await periods_sync.run_periods_sync(client, prefix=prefix))["failed"] == 0
+    of_periods = [
+        i for i, c in enumerate(cases) if not c.read.startswith(("groups", "snapshot", "export"))
+    ]
+    cases, want = [cases[i] for i in of_periods], [want[i] for i in of_periods]
+    periods = PeriodsReader()
+    diffs = _differences(cases, want, await _answers(periods, client, prefix, cases))
+    from_history = {t for t, used in periods.asked if not used}
+    if seed == "retention_drop":
+        # a time before the oldest scan that is left goes to the history
+        dropped, kept = facts[0].t, facts[1].t
+        assert from_history and max(from_history) < kept
+        assert all(t > dropped for t, used in periods.asked if used)
+        # the walk by the first seen time has another order for the reason in `_without_first_seen`
+        diffs = [
+            d
+            for d in diffs
+            if not d.read.startswith("page walk first_seen_at")
+            and _without_first_seen(d.reference) != _without_first_seen(d.candidate)
+        ]
+    else:
+        assert not from_history
+    assert sum(used for _, used in periods.asked) > 100
+    assert not diffs, f"{len(diffs)} of {len(cases)} cases differ:\n{_report(diffs)}"
+
+
+def _without_first_seen(answer: str) -> Any:
+    """The period rows keep the first seen time of a finding after the retention dropped its first
+    scan, and the history does not (R1 of issue 1429). The SLA date comes from that time."""
+
+    def _strip(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: _strip(v) for k, v in value.items() if k not in ("first_seen_at", "due_at")}
+        return [_strip(v) for v in value] if isinstance(value, list) else value
+
+    return _strip(json.loads(answer))
 
 
 class _CutBeforeT(AsOfTQuery):

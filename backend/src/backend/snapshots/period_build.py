@@ -142,7 +142,7 @@ async def _rows_of_each_scan(
     return {b["key"]: b["doc_count"] for b in buckets}
 
 
-def _is_held(scan: Mapping[str, Any], held: Mapping[str, int]) -> bool:
+def is_held(scan: Mapping[str, Any], held: Mapping[str, int]) -> bool:
     """False when the retention dropped the findings of the scan. The history rows and the scan
     records are in two series that roll at different times, so a record can stay longer than its
     rows. Such a scan looks clean, and a build from it ends each finding."""
@@ -163,7 +163,7 @@ async def _build(
 ) -> tuple[list[dict[str, Any]], int]:
     """The rows of the image, and the number of scans that it read."""
     scanners = {s["scanner"] for s in scans}
-    scans = [s for s in scans if _is_held(s, held)]
+    scans = [s for s in scans if is_held(s, held)]
     build = ImageBuild([r for r in known if r["scanner"] in scanners], scans)
     runs = visible_runs(scans)
     for run in runs:  # one scan at a time: an image can have hundreds of scans
@@ -195,6 +195,7 @@ def _applied(scans: list[dict[str, Any]]) -> dict[str, Any]:
         applied[scanner] = {
             "scan_order": newest["scan_order"],
             "commit_key": newest["commit_key"],
+            "at": newest["@timestamp"],
             "scans": [s["commit_key"] for s in last],
         }
     return applied

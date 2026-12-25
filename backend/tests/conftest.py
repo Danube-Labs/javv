@@ -16,6 +16,7 @@ stays as is."""
 import asyncio
 import contextlib
 import os
+from collections.abc import Iterator
 from uuid import uuid4
 
 import httpx
@@ -55,6 +56,20 @@ def shared_bootstrap() -> None:
     the reachability probe) when OpenSearch is down — the integration tests skip themselves."""
     if opensearch_up():
         asyncio.run(_bootstrap_once())
+
+
+@pytest.fixture
+def history_reads(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Turns the period rows off (issue 1429), for the specs of the past-time reads that take the
+    scan history: they count its steps, its searches and its log lines. `test_as_of_periods.py`
+    has the reads from the period rows."""
+    from backend.core.settings import get_settings
+
+    monkeypatch.setenv("JAVV_PAST_TIME_PERIODS", "false")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.undo()
+    get_settings.cache_clear()
 
 
 @pytest.fixture
