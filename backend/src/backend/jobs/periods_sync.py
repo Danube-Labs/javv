@@ -46,7 +46,12 @@ from opensearchpy import AsyncOpenSearch, NotFoundError
 from backend.query.paging import search_to_exhaustion
 from backend.services.aliases import ensure_write_alias
 from backend.snapshots.occurrences import OCCURRENCES_SERIES
-from backend.snapshots.period_build import build_image, is_held
+from backend.snapshots.period_build import (
+    build_image,
+    is_held,
+    oldest_history_index,
+    scanners_with_no_history,
+)
 from backend.snapshots.period_sync import (
     ALL_SHARDS,
     MARK_OLD,
@@ -210,7 +215,8 @@ async def _check(
         images |= await _without_scans(client, index, events, cluster_id)
     history_from = check.get("history_from")
     if fewer_scans or dropped or history_from == OPEN_END:
-        history_from = await _history_from(client, index, events, history, cluster_id)
+        history_from, lost = await _history_from(client, index, events, history, cluster_id)
+        images |= lost
 
     for image in images:
         await _ask_for_build(client, cluster_id, image, now, prefix)
@@ -247,6 +253,7 @@ async def _scans(
             "scan_order",
             "@timestamp",
             "commit_key",
+            "ingested_at",
             "total",
             "report_entries",
         ],
@@ -388,13 +395,15 @@ async def _buckets(
 
 async def _history_from(
     client: AsyncOpenSearch, index: str, events: str, history: str, cluster_id: str
-) -> str | None:
-    """From this time on, the history holds each scan that the rows know. None: at all times.
+) -> tuple[str | None, set[str]]:
+    """From this time on, the history holds each scan that the rows know. None: at all times. And
+    the images whose rows a build must delete, because the retention dropped their history.
 
     The retention drops a scan, and the rows still know its findings (R1 of issue 1429). A read
     of the history at that time shows nothing. The two must give one answer, so a reader takes
     the rows only from this time on. An image can lose the history rows of its last scan before
-    the scan record. Then this time is `OPEN_END`, until the record goes too."""
+    the scan record, and then a build deletes its rows. When it is not sure that the retention
+    dropped them, this time is `OPEN_END`."""
     of_cluster = {"term": {"cluster_id": cluster_id}}
     scans: dict[str, list[dict[str, Any]]] = {}
     async for page in _scans(client, events, cluster_id, None):
@@ -423,9 +432,17 @@ async def _history_from(
         at = datetime.fromtimestamp(b["key"]["valid_from"] / 1000, tz=UTC)
         known.setdefault((b["key"]["image_digest"], b["key"]["scanner"]), []).append(at)
 
+    oldest_index = await oldest_history_index(client, history)
+    no_history = {
+        (image, scanner)
+        for image, own in scans.items()
+        for scanner in scanners_with_no_history(own, held, oldest_index)
+    }
     edges: list[str] = []
     for pair, starts in known.items():
-        if pair not in shown:  # no scan record is left: the image waits for a build
+        if (
+            pair not in shown or pair in no_history
+        ):  # the image waits for a build that deletes these rows
             continue
         lost = [at for at in starts if at not in held_at.get(pair, ())]
         # the history shows the image as clean at such a time, and the rows do not
@@ -433,7 +450,8 @@ async def _history_from(
         if lost:
             after = [at for at, _ in shown[pair] if at > max(lost)]
             edges.append(after[0].isoformat() if after else OPEN_END)
-    return max(edges, key=time_of, default=None)
+    images = {image for image, _ in no_history & known.keys()}
+    return max(edges, key=time_of, default=None), images
 
 
 async def _without_scans(

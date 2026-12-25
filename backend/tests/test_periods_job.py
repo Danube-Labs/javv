@@ -1025,7 +1025,7 @@ async def _drop_indices(image: Image, *, records: bool) -> None:  # noqa: F811
         (None, True, None),  # the retention dropped nothing
         (2, True, 19),  # the scan 3 of the second image is its first one that is left
         (2, False, 19),
-        (5, False, "never"),  # each scan lost its rows, and their records are still there
+        (5, False, None),  # each scan lost its rows, so the images lose their rows here too
     ],
 )
 async def test_the_time_from_which_the_history_is_complete(
@@ -1053,12 +1053,16 @@ async def test_the_time_from_which_the_history_is_complete(
 
     got = await _history_from(image)
     if not isinstance(want, int):
-        assert got == (None if want is None else OPEN_END)
-        return
+        assert got is None
+        assert bool(await image.rows()) == bool(await second.rows()) == (dropped is None)
+        want = 0
+        got = _hour(0).isoformat()
     assert got is not None and datetime.fromisoformat(got) == _hour(want)
     for hour in range(want, 45):
         rows, today = await _found_at(image, _hour(hour))
         assert rows == today, hour
+    if not want:
+        return
     # one millisecond before it, the rows know more. So the time is not too late
     rows, today = await _found_at(image, _hour(want) - timedelta(milliseconds=1))
     assert rows > today
@@ -1099,14 +1103,60 @@ async def test_a_lost_scan_between_two_scans_that_are_left(image: Image, sync: S
     assert rows != today
 
 
-async def test_a_new_scan_makes_the_history_complete_again(image: Image, sync: Sync) -> None:  # noqa: F811
+async def test_an_image_that_comes_back_after_its_history_went(
+    image: Image,  # noqa: F811
+    sync: Sync,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the job looks again at the scans of the last hour. Scans that the retention drops are older
+    monkeypatch.setattr(periods_sync, "OVERLAP", timedelta(0))
+    for env in _FIVE:
+        await image.push(env)
+    await image.push(_scan(1, 6, _f("1-a"), scanner="grype"))
+    await _new_indices(image)
+    await image.push(_scan(2, 31, _f("1-a"), scanner="grype"))
+    await sync()
+    await _drop_indices(image, records=False)
+    assert (await sync())["built"] == 1
+    # only the scanner that lost each of its scans, and the job does not build it again
+    assert {r["scanner"] for r in await image.rows()} == {"grype"}
+    assert set((await image.state())["applied_orders"]) == {"grype"}
+    assert (await sync())["images"] == 0
+    await image.push(_scan(6, 36, _f("1-a")))
+    assert (await sync())["built"] == 1
+    for hour in (20, 31, 35, 36, 40):
+        rows, today = await _found_at(image, _hour(hour))
+        if _hour(hour) >= datetime.fromisoformat(await _history_from(image) or ""):
+            assert rows == today, hour
+    assert {r["scanner"] for r in await image.rows()} == {"grype", "trivy"}
+
+
+async def test_a_history_index_that_is_closed_deletes_no_row(image: Image, sync: Sync) -> None:  # noqa: F811
     for env in _FIVE:
         await image.push(env)
     await _new_indices(image)
+    await image.new().push(_scan(6, 36, _f("9-a")))
     await sync()
-    await _drop_indices(image, records=False)
+    before = await image.rows()
+    old = f"{image.prefix}{_SERIES[0]}-{image.cluster}-000001"
+    await image.client.indices.close(index=old)
+    await _new_indices(image)  # so the names of the indices change, and the job looks again
+    await _ask(image)
+    await sync()
+    assert await image.rows() == before
+    await image.client.indices.open(index=old, params={"wait_for_active_shards": "1"})
+
+
+async def test_a_new_scan_makes_the_history_complete_again(image: Image, sync: Sync) -> None:  # noqa: F811
+    for env in _FIVE:
+        await image.push(env)
+    await sync()
+    # the rows are gone, and their index is there: the job cannot tell why, so it deletes nothing
+    await _drop_history(image, 6, records=False)
+    await _new_indices(image)
     await sync()
     assert await _history_from(image) == OPEN_END
+    assert await image.rows()
     await image.push(_scan(6, 36, _f("1-a")))
     await sync()
     got = await _history_from(image)
