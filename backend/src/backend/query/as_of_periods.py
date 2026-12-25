@@ -17,7 +17,6 @@ reader in `as_of_t.py` gives the answer from the history: slower, and always rig
 """
 
 import asyncio
-import math
 import time
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import AbstractContextManager, asynccontextmanager, suppress
@@ -153,8 +152,7 @@ def check_sort_value(sort: str, value: Any) -> None:
         ok = value in ("Infinity", "-Infinity") or (
             isinstance(value, int | float)
             and not isinstance(value, bool)
-            and math.isfinite(value)
-            and abs(value) < 1e30
+            and abs(value) < 1e30  # false for an infinite value and for NaN too
         )
     else:
         most = 2**7 if sort == "severity_rank" else 2**53

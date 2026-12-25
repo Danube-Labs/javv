@@ -128,7 +128,11 @@ def test_a_plain_scan_in_work_leaves_only_its_scanner_as_before_it() -> None:
     [
         ("severity_rank", [0, 5], [None, True, 2.5, "5", 400, [1]]),
         ("first_seen_at", [0, 1_790_000_000_000], [None, "2026-11-02", 2**60, 1.5]),
-        ("cvss", [0, 9.8, "Infinity"], [None, False, "x", 1e39, float("nan"), float("inf")]),
+        (
+            "cvss",
+            [0, 9.8, "Infinity"],
+            [None, False, "x", 1e39, 10**400, float("nan"), -float("inf")],
+        ),
     ],
 )
 def test_the_sort_value_of_a_cursor(sort: str, good: list[Any], bad: list[Any]) -> None:
