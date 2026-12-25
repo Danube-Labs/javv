@@ -358,12 +358,16 @@ top images and the new findings of present rows at a past time (`JAVV_PAST_TIME_
 - **From which time on the history is complete:** the retention can drop the last scan of an image before T. The rows
   still know its findings, and the scan history shows nothing for that image. So the job writes
   `history_from` into the check row, and a reader uses the rows only from that time on. It is the first scan after the
-  newest lost scan that the rows know. A history row can go before its scan record (see below). Then
-  `history_from` is `9999-12-31`, until the record goes too or a new scan of the image arrives.
+  newest lost scan that the rows know. When no such scan is there, `history_from` is `9999-12-31` until a new scan of
+  the image arrives. The job deletes the rows sooner if it can prove that the retention dropped the history (see below).
 - **The check row (`_id` = `check`)** tells how far the job looked. With no check row, the job builds each image of
   the cluster. After a return to an older release and a new upgrade, the job finds the scans of the time between.
 - **A scan record can stay longer than its history rows**, because the two series roll at different times. Such a scan
   looks clean, so a build does not read it.
+- **An image with no history rows left:** a scanner of an image can lose the rows of all its scans in this way. Then
+  the job deletes its period rows. The proof is that each scan arrived before the oldest history index that is still
+  there. The job also counts closed indices, so a closed index deletes nothing. A newer clean scan keeps the period
+  rows.
 - **Each search refuses a part of the answer** (`allow_partial_search_results=false`). With a shard that does not
   answer, OpenSearch gives 200 and the other shards. An old index then looks like one that the retention dropped.
 - **A new row starts** when a scan changes a value of the block "values" below. A finding that a scan does not
@@ -382,8 +386,9 @@ top images and the new findings of present rows at a past time (`JAVV_PAST_TIME_
   that scan. A build puts such a row in at its time, so it changes no row from before the oldest scan. A lost scan
   that changed nothing left no row. So after a late scan, the values of a gone finding can be those of an older scan.
 - **The retention** (ruling R3): when the oldest scan of the cluster changes, the job deletes the rows that ended before
-  it. An image or a scanner with no scan record left loses its rows. The row of a gone finding stays while its image
-  has scans. The reader of today does not show a finding that left before the oldest scan.
+  it. An image or a scanner with no scan record left loses its rows. The same applies to an image with no history rows
+  left (see above). When the image comes back, its first seen times start again. The row of a gone finding stays while
+  its image has scans. The reader of today does not show a finding that left before the oldest scan.
 - **A new field needs work on each index that exists.** An upgrade changes the template only, and this index has no
   rollover. `periods_sync --rebuild <cluster_id>` writes the rows again, but it does not change the mapping.
 - The file paths (`locations`) and the last scan of a row are not here. They stay in the history and in the scan

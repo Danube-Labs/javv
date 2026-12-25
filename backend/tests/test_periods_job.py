@@ -1121,6 +1121,7 @@ async def test_an_image_that_comes_back_after_its_history_went(
     # only the scanner that lost each of its scans, and the job does not build it again
     assert {r["scanner"] for r in await image.rows()} == {"grype"}
     assert set((await image.state())["applied_orders"]) == {"grype"}
+    await _new_indices(image)  # the job looks at the history again
     assert (await sync())["images"] == 0
     await image.push(_scan(6, 36, _f("1-a")))
     assert (await sync())["built"] == 1
@@ -1129,6 +1130,44 @@ async def test_an_image_that_comes_back_after_its_history_went(
         if _hour(hour) >= datetime.fromisoformat(await _history_from(image) or ""):
             assert rows == today, hour
     assert {r["scanner"] for r in await image.rows()} == {"grype", "trivy"}
+
+
+async def test_a_clean_scan_after_the_lost_ones_keeps_the_rows(
+    image: Image,  # noqa: F811
+    sync: Sync,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(periods_sync, "OVERLAP", timedelta(0))
+    for env in _FIVE:
+        await image.push(env)
+    await _new_indices(image)
+    await image.push(_scan(6, 36))
+    await sync()
+    await _drop_indices(image, records=False)
+    assert (await sync())["images"] == 0
+    assert await _history_from(image) == _hour(36).isoformat()
+    # the next scan follows the clean one, so the image does not wait for a build
+    await image.push(_scan(7, 42, _f("1-a")))
+    assert (await image.state())["in_work_from"] is None
+    for hour in (36, 41, 42, 45):
+        rows, today = await _found_at(image, _hour(hour))
+        assert rows == today, hour
+
+
+async def test_a_scanner_with_clean_scans_only_stays_in_the_state_row(
+    image: Image,  # noqa: F811
+    sync: Sync,
+) -> None:
+    await image.push(_scan(1, 6))
+    await image.push(_scan(1, 6, _f("1-a"), scanner="grype"))
+    await _new_indices(image)
+    await image.push(_scan(2, 31, _f("1-a"), scanner="grype"))
+    await sync()
+    await _drop_indices(image, records=False)
+    await _ask(image)
+    assert (await sync())["built"] == 1
+    # so the next scan of this scanner follows, and does not wait for a build
+    assert set((await image.state())["applied_orders"]) == {"grype", "trivy"}
 
 
 async def test_a_history_index_that_is_closed_deletes_no_row(image: Image, sync: Sync) -> None:  # noqa: F811

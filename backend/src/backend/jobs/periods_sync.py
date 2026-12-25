@@ -22,6 +22,7 @@ After the retention dropped history, the run also deletes the rows that ended be
 scan. This is a sanctioned `delete_by_query` (R3 of issue 1429, named in the backend rules): the
 index is not a time series, so there is no old index to drop. The query is always the cluster and
 the end time. An image or a scanner with no scan record left gets a build, which deletes its rows.
+So does one whose history rows are all gone, also when a scan record is still there.
 
 A run starts no new image after `RUN_LIMIT_S`: the scheduler runs one job at a time, and somebody
 can wait for an export. The next run goes on. One image that fails does not stop the others, but

@@ -173,21 +173,24 @@ def scanners_with_no_history(
     then shows no finding at any time, although a scan record is still there.
 
     The job deletes rows for this, so no rows of a scan is not enough: an index can be closed. A
-    scan that arrived before each index that is there wrote its rows into one that is gone."""
-    out: set[str] = set()
-    with_findings: dict[str, list[Mapping[str, Any]]] = {}
+    scan that arrived before each index that is there wrote its rows into one that is gone. A
+    newer clean scan keeps the scanner here: the rows are right from that scan on, and without
+    it each next scan of the image waits for a build."""
+    of_scanner: dict[str, list[Mapping[str, Any]]] = {}
     for scan in scans:
-        if scan["total"]:
-            with_findings.setdefault(scan["scanner"], []).append(scan)
-    for scanner, own in with_findings.items():
-        if oldest_index is not None and all(
+        of_scanner.setdefault(scan["scanner"], []).append(scan)
+    return {
+        scanner
+        for scanner, own in of_scanner.items()
+        if oldest_index is not None
+        and any(s["total"] for s in own)
+        and all(
             not held.get(s["commit_key"])
             and s.get("ingested_at")
             and time_of(s["ingested_at"]) < oldest_index
             for s in own
-        ):
-            out.add(scanner)
-    return out
+        )
+    }
 
 
 async def _build(
