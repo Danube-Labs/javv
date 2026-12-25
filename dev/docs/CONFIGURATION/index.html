@@ -2696,7 +2696,27 @@ description.</p>
 </tr>
 <tr>
 <td><code>path</code></td>
-<td><code>present_rows</code> when the read used the rows of the latest scan of each image. <code>full_rebuild</code> when the read rebuilt the scan history.</td>
+<td><code>periods</code> when the read used the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). <code>present_rows</code> when the read used the rows of the latest scan of each image. <code>full_rebuild</code> when the read rebuilt the scan history.</td>
+</tr>
+<tr>
+<td><code>history_reason</code></td>
+<td>Only for a read that the period rows could not answer: the reason, from the table below. The metric <code>javv_past_time_history_reads_total</code> counts these reads.</td>
+</tr>
+<tr>
+<td><code>check_ms</code></td>
+<td>Only for a read that asked the period rows: the step that makes sure that these rows are right at that time. It includes a wait of 1 s at most for a scan in work.</td>
+</tr>
+<tr>
+<td><code>triage_ms</code></td>
+<td>Only for a read of the period rows that uses the triage of the cluster: the step that reads this triage. The reads of one screen share it.</td>
+</tr>
+<tr>
+<td><code>search_ms</code></td>
+<td>Only for a read of the period rows: the step of the search</td>
+</tr>
+<tr>
+<td><code>last_scans_ms</code></td>
+<td>Only for a page from the period rows: the step of the last scan of each row</td>
 </tr>
 <tr>
 <td><code>rows_ms</code></td>
@@ -2761,6 +2781,45 @@ description.</p>
 <tr>
 <td><code>rss_start_mib</code>, <code>rss_end_mib</code></td>
 <td>The memory of the whole backend process at the start and at the end of the read, in MiB. Other reads use the same process, so these values are not the memory of one read.</td>
+</tr>
+</tbody>
+</table>
+<p>These are the values of <code>history_reason</code>:</p>
+<table>
+<thead>
+<tr>
+<th><code>history_reason</code></th>
+<th>When the period rows cannot give the answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>not_checked</code></td>
+<td>The job <code>periods_sync</code> did not check the rows of the cluster yet. This occurs after a start of the backend, after a push that could not write its rows, and after the retention deleted history.</td>
+</tr>
+<tr>
+<td><code>image_waits</code></td>
+<td>An image waits for the job to build its rows.</td>
+</tr>
+<tr>
+<td><code>scan_in_work</code></td>
+<td>The backend writes the rows of a scan that is late, or that changes the SLA time of other rows. The write did not end in 1 s.</td>
+</tr>
+<tr>
+<td><code>old_mark</code></td>
+<td>A scan started to write its rows more than 60 s ago, and it did not end.</td>
+</tr>
+<tr>
+<td><code>too_much_triage</code></td>
+<td>At that time, the cluster has triage on more findings than <code>JAVV_PAST_TIME_TRIAGE_LIMIT</code>, or too many decisions for one search.</td>
+</tr>
+<tr>
+<td><code>before_history</code></td>
+<td>The time is before the time from which the scan history is complete. The retention deleted older scans.</td>
+</tr>
+<tr>
+<td><code>no_index</code></td>
+<td>The index is not there, or it does not answer.</td>
 </tr>
 </tbody>
 </table>
@@ -2939,12 +2998,12 @@ description.</p>
 <tr>
 <td><code>JAVV_PAST_TIME_YIELD_MS</code></td>
 <td><code>20</code></td>
-<td>The CPU work of a read at a past time between two stops, in milliseconds. This work makes the rows, the first seen times, the SLA deadlines, the filters and the counts. At each stop, the backend answers the other requests that wait, also <code>/healthz</code>. A lower value gives these requests a shorter wait and makes a read slower. Some parts of the work do not stop: a sort, the decode of a reply of OpenSearch and a garbage collection.</td>
+<td>The CPU work of a read at a past time between two stops, in milliseconds. This work makes the rows, the first seen times, the SLA deadlines, the filters and the counts. At each stop, the backend answers the other requests that wait, also <code>/healthz</code>. A lower value gives these requests a shorter wait and makes a read slower. Some parts of the work do not stop: a sort, a request to OpenSearch and its reply, and a garbage collection. With triage on 50,000 findings, the request of the filter counts has 12.6 MB, and one test took 0.13 s to make it.</td>
 </tr>
 <tr>
 <td><code>JAVV_PAST_TIME_KEEP_COPIES</code></td>
 <td><code>1</code></td>
-<td>The most copies of the reads of present rows at a past time that the backend keeps after a read ends. A later read with the same cluster and time takes the copy. It reads no rows from OpenSearch. A read with a Digest filter reads the rows of one image only, and the backend keeps no copy of it. The read still runs its filters, so a change of a filter also uses the copy. A copy holds about 2 to 2.5 MiB for each 1,000 rows (<a href="../DEPLOYING/#the-memory-of-the-backend">The memory of the backend</a>). <code>0</code> turns the copies off. The backend deletes the copies of a cluster when a scan of that cluster commits. Before it deletes them, the ingest makes the scan searchable with a refresh of the scan records and the rows of the cluster. It also deletes them when the lifecycle job drops an index of the cluster, and when an admin deletes the cluster. It deletes all copies when the SLA policy changes. A job that runs from the command line is another process, and it cannot delete the copies of the backend.</td>
+<td>The most copies of the reads of present rows at a past time that the backend keeps after a read ends. A later read with the same cluster and time takes the copy. It reads no rows from OpenSearch. A read with a Digest filter reads the rows of one image only, and the backend keeps no copy of it. The read still runs its filters, so a change of a filter also uses the copy. A copy holds about 2 to 2.5 MiB for each 1,000 rows (<a href="../DEPLOYING/#the-memory-of-the-backend">The memory of the backend</a>). <code>0</code> turns the copies off. The backend deletes the copies of a cluster when a scan of that cluster commits. Before it deletes them, the ingest makes the scan searchable with a refresh of the scan records and the rows of the cluster. It sends this refresh also when <code>JAVV_PAST_TIME_PERIODS</code> is on. It also deletes them when the lifecycle job drops an index of the cluster, and when an admin deletes the cluster. It deletes all copies when the SLA policy changes. A job that runs from the command line is another process, and it cannot delete the copies of the backend.</td>
 </tr>
 <tr>
 <td><code>JAVV_PAST_TIME_KEEP_SECONDS</code></td>
@@ -2955,6 +3014,16 @@ description.</p>
 <td><code>JAVV_PAST_TIME_KEEP_MAX_ROWS</code></td>
 <td><code>300000</code></td>
 <td>The backend keeps no copy of a read with more rows than this number. It then writes the warning <code>past-time copy not kept</code>.</td>
+</tr>
+<tr>
+<td><code>JAVV_PAST_TIME_PERIODS</code></td>
+<td><code>true</code></td>
+<td>The findings page, its filter counts, the New findings strip and the top images at a past time read the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). OpenSearch filters and counts these rows, so such a read is fast and uses little memory in the backend. When the rows cannot give the answer, the read takes the scan history. The answer is the same, and it takes longer. With <code>false</code>, each read takes the scan history. One value can be different: after the retention deletes old scans, the period rows still know the first seen time of a finding from them.</td>
+</tr>
+<tr>
+<td><code>JAVV_PAST_TIME_TRIAGE_LIMIT</code></td>
+<td><code>50000</code></td>
+<td>The most findings with a state or an owner at the past time that a read of the period rows can use. The read sends their keys to OpenSearch. With more findings, the read takes the scan history, with the reason <code>too_much_triage</code>. The highest value is <code>65536</code>, the most keys that OpenSearch takes in one list.</td>
 </tr>
 <tr>
 <td><code>JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE</code></td>
@@ -3147,7 +3216,7 @@ description.</p>
 <tr>
 <td><code>JAVV_JOB_PERIODS_SYNC_CRON</code></td>
 <td><code>*/10 * * * *</code></td>
-<td>When the job runs that builds the period rows for the reads at a past time (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). After an upgrade, it builds the rows of all images. Later, it builds an image after a late scan or a failed write. No screen uses the rows yet. A run starts no new image after 4 minutes, so the other jobs do not wait long. The next run goes on.</td>
+<td>When the job runs that builds the period rows for the reads at a past time (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). After an upgrade, it builds the rows of all images. Later, it builds an image after a late scan or a failed write. After each start of the backend, the reads at a past time use the scan history until this job runs. With an empty value, the job does not run, and these reads always use the scan history. A run starts no new image after 4 minutes, so the other jobs do not wait long. The next run goes on.</td>
 </tr>
 </tbody>
 </table>
@@ -4262,6 +4331,11 @@ workload?</p>
 <td><strong>Times of the job that builds the period rows</strong></td>
 <td><code>jobs/periods_sync.RUN_LIMIT_S</code> (240 s), <code>WRITERS_GONE_S</code> (30 s), <code>MARK_OLD</code> (5 minutes), <code>OVERLAP</code> (1 hour)</td>
 <td>The other jobs wait while this job runs, so a run ends after some minutes. To change how frequently it runs, use its schedule. The other three values follow from the time limit of a push: after that time, a push cannot write any more. A shorter value can give wrong rows.</td>
+</tr>
+<tr>
+<td><strong>Limits of a read of the period rows</strong></td>
+<td><code>query/as_of_periods.WAIT_S</code> (1 s), <code>MARK_LIMIT</code> (60 s), <code>_MOST_SCANS_IN_WORK</code> (10), <code>query/triage_at.MAX_DECISION_CLAUSES</code> (450)</td>
+<td>Above each of these values, the read takes the scan history, and the answer is the same. The first two are for a scan that writes its rows during the read. The last two keep the search below the 1,024 clauses that OpenSearch takes. A read uses the clauses of the decisions two times at most.</td>
 </tr>
 <tr>
 <td><strong>Scans that the state row of an image names</strong></td>

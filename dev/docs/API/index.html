@@ -4454,6 +4454,12 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td>Starts with a weak connection to OpenSearch: <code>JAVV_OPENSEARCH_VERIFY_CERTS</code> (the certificate is not checked on <code>https</code>) or <code>JAVV_OPENSEARCH_URL</code> (a password over plain <code>http</code>). Each one also logs a warning at the start.</td>
 </tr>
 <tr>
+<td><code>javv_past_time_history_reads_total</code></td>
+<td>counter</td>
+<td><code>reason</code></td>
+<td>Reads at a past time that the period rows could not answer. The scan history gave the answer, which takes longer. <a href="../CONFIGURATION/#the-lines-of-a-read-at-a-past-time">The lines of a read at a past time</a> gives each <code>reason</code>. The count goes up after a start of the backend, until the job <code>periods_sync</code> runs. A count that goes up all the time means that the job fails or that images wait for it.</td>
+</tr>
+<tr>
 <td><code>javv_past_time_copies_not_kept_total</code></td>
 <td>counter</td>
 <td><code>reason</code></td>

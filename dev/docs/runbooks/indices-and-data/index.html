@@ -1622,8 +1622,8 @@ data needs, see <a href="../opensearch-sizing/">Sizing OpenSearch</a>.</p>
 </tr>
 <tr>
 <td><code>javv-finding-periods-&lt;cluster_id&gt;</code></td>
-<td>One row for each time in which a finding stays the same, for the reads at a past time. No screen uses these rows yet. JAVV makes them from the scans. After an upgrade, a job builds them from the scan history.</td>
-<td>JAVV deletes it with the cluster. After the retention deletes scan history, the job deletes the rows that ended before the oldest scan.</td>
+<td>One row for each time in which a finding stays the same, for the reads at a past time. The findings page, its filter counts, the New findings strip and the top images use these rows. JAVV makes them from the scans. After an upgrade, a job builds them from the scan history.</td>
+<td>JAVV deletes it with the cluster. After the retention deletes scan history, the job deletes the rows that ended before the oldest scan. It also deletes the rows of an image that has no scan history left.</td>
 </tr>
 <tr>
 <td><code>javv-scan-watermarks</code></td>

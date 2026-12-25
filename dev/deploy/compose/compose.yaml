@@ -191,6 +191,10 @@ services:
       JAVV_PAST_TIME_KEEP_SECONDS: ${JAVV_PAST_TIME_KEEP_SECONDS:-120}
       # the backend keeps no copy of a read with more rows
       JAVV_PAST_TIME_KEEP_MAX_ROWS: ${JAVV_PAST_TIME_KEEP_MAX_ROWS:-300000}
+      # the Findings screen at a past time reads the period rows (false = the scan history)
+      JAVV_PAST_TIME_PERIODS: ${JAVV_PAST_TIME_PERIODS:-true}
+      # with triage on more findings at that time, such a read takes the scan history
+      JAVV_PAST_TIME_TRIAGE_LIMIT: ${JAVV_PAST_TIME_TRIAGE_LIMIT:-50000}
       # batches of browser warnings and errors that one user can send in one minute
       # (a batch holds 20 at most)
       JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE: ${JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE:-60}
@@ -248,7 +252,7 @@ services:
       JAVV_JOB_CLUSTER_RETIREMENT_CRON: ${JAVV_JOB_CLUSTER_RETIREMENT_CRON:-15 4 * * *}
       # deletes expired sign-in sessions
       JAVV_JOB_SESSION_SWEEP_CRON: ${JAVV_JOB_SESSION_SWEEP_CRON:-30 4 * * *}
-      # builds the rows for the reads at a past time. No screen uses them yet
+      # builds the period rows, which the Findings screen reads at a past time
       JAVV_JOB_PERIODS_SYNC_CRON: ${JAVV_JOB_PERIODS_SYNC_CRON:-*/10 * * * *}
     # The backend is reached through the frontend's port. Publish it only for something that
     # must reach it directly (a Prometheus scrape of /metrics, which needs no sign-in).
