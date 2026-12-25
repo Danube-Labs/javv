@@ -21,12 +21,13 @@ from backend.core.metrics import PAST_TIME_HISTORY_READS
 from backend.core.settings import get_settings
 from backend.jobs import periods_sync
 from backend.query import as_of_periods, as_of_t
-from backend.query.as_of_periods import NotFromPeriods, ScanInWork, _usable
+from backend.query.as_of_periods import NotFromPeriods, ScanInWork, _usable, whole_groups
 from backend.query.as_of_t import AsOfTQuery
 from backend.query.search import SearchFilters
 from backend.snapshots import period_sync
 from backend.snapshots.period_build import build_image
 from backend.snapshots.periods import ALL_TIMES, PERIODS_SERIES
+from backend.triage.service import TriagePatch, apply_triage
 from os_env import requires_opensearch
 from test_as_of_t_parity import RebuildReader, _canonical, _decide
 from test_periods_sync import (  # noqa: F401 - the fixtures
@@ -184,6 +185,10 @@ async def _all_reads(image: Image, t: datetime, reader: AsOfTQuery) -> list[str]
         reader.findings_facets(image.client, filters=f, fields=None, **base),
         reader.trends_new_findings(image.client, filters=f, days=30, **base),
         reader.findings_top_images(image.client, filters=f, digests=[image.digest], **base),
+        reader.findings_groups(image.client, filters=f, by="cve_id", size=50, cursor=None, **base),
+        reader.trends_findings(image.client, days=30, **base),
+        _page(image, t, reader, filters=_of(image, present=False)),
+        _page(image, t, reader, sort="last_scan_at"),
     ]
     return [_canonical(await read) for read in reads]
 
@@ -214,9 +219,9 @@ async def test_a_read_during_a_push_gives_the_answer_before_or_after_the_scan(
         assert before != after
         # each read of a screen gives the same side
         assert during in (before, after), f"stopped after request {n}"
-        (how,) = {(e["path"], e.get("history_reason")) for e in ends}
+        (how,) = {(e["path"] == "periods", e.get("history_reason")) for e in ends}
         seen.add((how, during == after))
-    on_rows, on_history = ("periods", None), ("present_rows", "scan_in_work")
+    on_rows, on_history = (True, None), (False, "scan_in_work")
     # a read cannot take a scan that moves the clocks of the other scanner out of the rows
     waits = {(on_history, True)} if env is _MOVES else set()
     assert seen == {(on_rows, False), (on_rows, True)} | waits
@@ -362,11 +367,10 @@ async def test_too_much_triage_reads_the_history(
 async def test_the_reads_that_the_rows_do_not_have_are_not_counted(
     checked: Image, lines: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert await _reason(checked, lines, sort="last_scan_at") == ("present_rows", None)
-    assert await _reason(checked, lines, filters=_of(checked, present=False)) == (
-        "full_rebuild",
-        None,
-    )
+    gone = _of(checked, present=False)
+    assert await _reason(checked, lines, filters=gone) == ("periods", None)
+    of_gone = await _reason(checked, lines, filters=gone, sort="last_scan_at")
+    assert of_gone == ("full_rebuild", None)
     monkeypatch.setenv("JAVV_PAST_TIME_PERIODS", "false")
     get_settings.cache_clear()
     try:
@@ -422,10 +426,10 @@ async def test_each_read_closes_what_it_opened(
 
     monkeypatch.setattr(transport, "perform_request", request)
     await _all_reads(checked, T, AsOfTQuery())
-    assert seen == {"open": 4, "closed": 4}
+    assert seen == {"open": 8, "closed": 8}
     period_sync.distrust(checked.cluster)
     assert await _reason(checked, lines) == ("present_rows", "not_checked")
-    assert seen == {"open": 5, "closed": 5}
+    assert seen == {"open": 9, "closed": 9}
 
     async def fail(*_: Any, **__: Any) -> Any:
         raise RuntimeError("a fault in the read")
@@ -434,7 +438,7 @@ async def test_each_read_closes_what_it_opened(
     monkeypatch.setattr(as_of_periods.PeriodsAt, "_last_scans", fail)
     with pytest.raises(RuntimeError):
         await _page(checked)
-    assert seen == {"open": 6, "closed": 6}
+    assert seen == {"open": 10, "closed": 10}
 
 
 @requires_opensearch
@@ -544,7 +548,7 @@ async def many(checked: Image) -> Image:
 
 @requires_opensearch
 @pytest.mark.parametrize("order", ["asc", "desc"])
-@pytest.mark.parametrize("sort", ["severity_rank", "first_seen_at", "cvss"])
+@pytest.mark.parametrize("sort", ["severity_rank", "first_seen_at", "cvss", "last_scan_at"])
 async def test_a_walk_that_changes_its_reader(
     many: Image, lines: list[Any], sort: str, order: str
 ) -> None:
@@ -589,7 +593,7 @@ async def test_a_walk_that_changes_its_reader(
 
 
 @requires_opensearch
-@pytest.mark.parametrize("sort", ["severity_rank", "first_seen_at", "cvss"])
+@pytest.mark.parametrize("sort", ["severity_rank", "first_seen_at", "cvss", "last_scan_at"])
 async def test_a_changed_cursor_never_gives_a_fault_of_the_server(many: Image, sort: str) -> None:
     page = await _page(many, sort=sort, size=1)
     good = _payload(page["next_cursor"])
@@ -617,6 +621,188 @@ async def test_a_changed_cursor_never_gives_a_fault_of_the_server(many: Image, s
             await _page(many, sort=sort, size=1, cursor=_cursor(good | {"v": value}))
         except ValueError as refusal:
             assert str(refusal) == "invalid cursor", value
+
+
+# --- the sort on the last scan ----------------------------------------------------------------
+
+
+def test_the_groups_that_fit_in_a_page() -> None:
+    assert whole_groups([], 3) == 0
+    assert whole_groups([4], 3) == 0
+    assert whole_groups([1, 2], 3) == 2  # also the one that fills the page
+    assert whole_groups([1, 1, 2, 1], 3) == 2  # not a small one after a large one
+
+
+@requires_opensearch
+@pytest.mark.parametrize("order", ["asc", "desc"])
+async def test_a_walk_by_the_last_scan_over_many_images(
+    checked: Image, lines: list[Any], order: str
+) -> None:
+    # two images and the two scanners of one image with one scan time, small and large ones, an
+    # image with no findings and one with gone findings only
+    found = [_f(f"{i}-a") for i in range(6)]
+    for hour, kept, scanner in (
+        (13, found[:1], "trivy"),
+        (13, found[:4], "trivy"),
+        (14, found[:1], "trivy"),
+        (15, found, "trivy"),
+        (16, [], "trivy"),
+        (17, found[:2], "grype"),
+        (17, found[2:3], "trivy"),
+    ):
+        one = checked.new()
+        await one.push(_scan(1, 1, *found, scanner=scanner))
+        await one.push(_scan(2, hour, *kept, scanner=scanner))
+    await one.push(_scan(1, 17, *found[:3], scanner="grype"))
+    await _refresh(checked)
+    walk: dict[str, Any] = {"sort": "last_scan_at", "order": order}
+    walk["filters"] = SearchFilters(severity=["critical", "high", "medium", "low"])
+    want = (await _page(checked, reader=RebuildReader(), **walk))["data"]
+    assert len({r["last_scan_at"] for r in want}) >= 5 and len(want) > 15
+    for size in (1, 2, 3, 7, len(want) - 1, len(want)):
+        rows, cursor, pages = [], None, 0
+        while cursor is not None or not pages:
+            page = await _page(checked, size=size, cursor=cursor, **walk)
+            assert lines[-1]["path"] == "periods"
+            assert page["total"] == {"value": len(want), "relation": "eq"}
+            rows, cursor, pages = rows + page["data"], page["next_cursor"], pages + 1
+        assert _canonical(rows) == _canonical(want), size
+        assert pages == -(-len(want) // size)
+
+
+# --- the gone findings ------------------------------------------------------------------------
+
+
+@requires_opensearch
+async def test_the_paths_of_the_gone_findings(checked: Image, lines: list[Any]) -> None:
+    one = checked.new()
+
+    def with_paths(name: str, *paths: str) -> dict[str, Any]:
+        return _f(name, locations=list(paths))
+
+    five = {"schema_version": 5}
+    await one.push(_scan(1, 1, with_paths("1-a", "old"), with_paths("2-a", "b"), **five))
+    await one.push(_scan(2, 7, with_paths("1-a", "new"), with_paths("3-a"), **five))
+    await one.push(_scan(3, 13, **five))
+    await _refresh(one)
+    args: dict[str, Any] = {"filters": _of(one, present=False), "locations": True}
+    page = await _page(one, **args)
+    assert lines[-1]["path"] == "periods"
+    assert _canonical(page) == _canonical(await _page(one, reader=RebuildReader(), **args))
+    # each finding has the paths of the last scan that reported it
+    got = {r["cve_id"][-1]: (r["last_scan_order"], r["locations"]) for r in page["data"]}
+    assert got == {"1": (2, ["new"]), "2": (1, ["b"]), "3": (2, [])}
+
+
+@requires_opensearch
+async def test_a_gone_finding_stays_after_the_retention_dropped_its_scans(
+    checked: Image, lines: list[Any]
+) -> None:
+    one = checked.new()
+    scan = _scan(1, 1, _f("1-a"), _f("2-a", locations=["a"]), schema_version=5)
+    await one.push(scan)
+    for series in ("javv-scan-events", "javv-finding-occurrences"):
+        await one.client.indices.rollover(alias=f"{one.prefix}{series}-{one.cluster}")
+    await one.push(_scan(2, 13, _f("1-a")))
+    await one.push(_scan(3, 19, _f("1-a")))
+    for series in ("javv-scan-events", "javv-finding-occurrences"):
+        await one.client.indices.delete(index=f"{one.prefix}{series}-{one.cluster}-000001")
+    await _job(one)
+    args: dict[str, Any] = {"filters": _of(one, present=False), "locations": True}
+    assert (await _page(one, reader=RebuildReader(), **args))["data"] == []
+    (row,) = (await _page(one, **args))["data"]
+    assert lines[-1]["path"] == "periods"
+    assert (row["cve_id"], row["present"]) == ("CVE-2026-0002", False)
+    assert datetime.fromisoformat(row["resolved_at"]) == _scan(2, 13).last_seen_at
+    assert datetime.fromisoformat(row["first_seen_at"]) == scan.last_seen_at
+    of_scan = ("last_seen_at", "last_scan_at", "last_scan_run_id", "last_scan_order", "locations")
+    assert {row[name] for name in of_scan} == {None}
+
+    base: dict[str, Any] = {"cluster_id": one.cluster, "t": T, "prefix": one.prefix, "days": 30}
+    trend = await AsOfTQuery().trends_findings(one.client, **base)
+    days = {k: {p["date"][:10]: p["count"] for p in trend[k]["trivy"]} for k in ("new", "resolved")}
+    assert days["resolved"]["2026-11-01"] >= 1 and days["new"]["2026-11-01"] >= 2
+
+
+# --- the trend and the groups -------------------------------------------------------------------
+
+
+@requires_opensearch
+async def test_the_first_and_the_last_day_of_the_trend(checked: Image, lines: list[Any]) -> None:
+    one = checked.new()
+    await one.push(_scan(1, 0, _f("1-a"), _f("2-a")))  # at midnight
+    await one.push(_scan(2, 23.9999, _f("1-a"), _f("3-a")))
+    await one.push(_scan(3, 48, _f("3-a")))
+    await _refresh(one)
+    for days in (1, 2, 3):
+        for hour in (23.5, 24, 47.9999, 48):
+            t = _scan(9, hour).last_seen_at
+            args: dict[str, Any] = {"cluster_id": one.cluster, "t": t, "prefix": one.prefix}
+            got = await AsOfTQuery().trends_findings(one.client, days=days, **args)
+            assert lines[-1]["path"] == "periods"
+            want = await RebuildReader().trends_findings(one.client, days=days, **args)
+            assert got == want, (days, hour)
+    assert sum(p["count"] for p in got["resolved"]["trivy"]) >= 2
+
+
+@requires_opensearch
+async def test_the_groups_of_the_owners(checked: Image, lines: list[Any]) -> None:
+    one = checked.new()
+    await one.push(_scan(1, 1, *(_f(f"{i}-a") for i in range(6))))
+    await _refresh(one)
+    keys = sorted(r["finding_key"] for r in await one.rows())
+    for key, owner in zip(keys, ("zoe", "bob", "", "Ann", "bob"), strict=False):
+        await apply_triage(
+            one.client,
+            finding_key=key,
+            patch=TriagePatch(assignee=owner),
+            actor="alice",
+            prefix=one.prefix,
+        )
+    await one.client.indices.refresh(index=f"{one.prefix}system-audit-log-*")
+    t = datetime.now(UTC)
+
+    async def walk(reader: AsOfTQuery, size: int, **filters: Any) -> list[Any]:
+        groups, cursor, first = [], None, True
+        while cursor is not None or first:
+            page = await reader.findings_groups(
+                one.client,
+                cluster_id=one.cluster,
+                t=t,
+                filters=_of(one, **filters),
+                by="assignee",
+                size=size,
+                cursor=cursor,
+                prefix=one.prefix,
+            )
+            assert first or page["data"]  # no empty page at the end
+            groups, cursor, first = groups + page["data"], page["next_cursor"], False
+        return groups
+
+    for size in (1, 2, 4, 50):
+        got = await walk(AsOfTQuery(), size)
+        assert lines[-1]["path"] == "periods" and "triage_ms" in lines[-1]
+        assert got == await walk(RebuildReader(), size)
+        assert [(g["key"], g["count"]) for g in got] == [
+            ("", 1),
+            ("Ann", 1),
+            ("bob", 2),
+            ("zoe", 1),
+        ]
+    assert await walk(AsOfTQuery(), 1, scanner="grype") == []
+
+
+@requires_opensearch
+@pytest.mark.parametrize("by", ["cve_id", "assignee"])
+async def test_a_changed_cursor_of_the_groups(checked: Image, by: str) -> None:
+    args: dict[str, Any] = {"cluster_id": checked.cluster, "t": T, "prefix": checked.prefix}
+    args |= {"filters": _of(checked), "by": by, "size": 1}
+    for value in (None, 7, ["x"], {"a": 1}):
+        with pytest.raises(ValueError, match="invalid cursor"):
+            cursor = _cursor({"a": value})
+            await AsOfTQuery().findings_groups(checked.client, cursor=cursor, **args)
+    end = await AsOfTQuery().findings_groups(checked.client, cursor=_cursor({"a": "~"}), **args)
+    assert end == {"data": [], "next_cursor": None}
 
 
 # --- the number of clauses ------------------------------------------------------------------
@@ -674,6 +860,8 @@ async def test_opensearch_takes_the_largest_search_of_a_read(
     base: dict[str, Any] = {"cluster_id": checked.cluster, "t": T, "prefix": checked.prefix}
     await AsOfTQuery().findings_facets(checked.client, filters=filters, fields=None, **base)
     assert lines[-1]["path"] == "periods"
+    await _page(checked, filters=filters, sort="last_scan_at")
+    assert lines[-1]["path"] == "periods"
 
 
 # --- the end line ---------------------------------------------------------------------------
@@ -682,7 +870,11 @@ async def test_opensearch_takes_the_largest_search_of_a_read(
 @requires_opensearch
 async def test_a_read_from_the_period_rows_logs_its_steps(checked: Image, lines: list[Any]) -> None:
     await _all_reads(checked, T, AsOfTQuery())
-    ends = {e["read"]: e for e in lines if e["event"] == "past-time read"}
+    # the first page: the last ones are of the gone findings and of the sort on the last scan
+    ends: dict[str, Any] = {}
+    for line in lines:
+        if line["event"] == "past-time read":
+            ends.setdefault(line["read"], line)
     steps = {read: {k for k in e if k.endswith("_ms")} for read, e in ends.items()}
     common = {"total_ms", "loop_block_max_ms", "check_ms", "search_ms"}
     of_rows = {"last_scans_ms", "replay_ms", "decisions_ms", "build_ms", "sla_ms"}
@@ -691,6 +883,8 @@ async def test_a_read_from_the_period_rows_logs_its_steps(checked: Image, lines:
         "findings_facets": common | {"triage_ms"},
         "trends_new_findings": common,
         "findings_top_images": common,
+        "findings_groups": common,
+        "trends_findings": common,
     }
     page = ends["findings_page"]
     assert (page["path"], page["log_level"]) == ("periods", "info")

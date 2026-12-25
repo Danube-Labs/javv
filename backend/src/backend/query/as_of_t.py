@@ -800,17 +800,16 @@ class AsOfTQuery:
         client: AsyncOpenSearch,
         cluster_id: str,
         rows: list[dict[str, Any]],
-        filters: SearchFilters,
         *,
         locations: bool,
         steps: _Steps,
         prefix: str,
     ) -> list[dict[str, Any]]:
         """The rows with their paths, when the read asks for them: a page that shows the Paths
-        column, or an export. The shared present rows hold no paths, so the read takes the paths
-        of its own rows in the step `paths`. The rebuild of the gone rows holds them already. A
-        read with no rows has no step `paths`."""
-        if not (locations and filters.present and rows):
+        column, or an export. The shared present rows and the period rows hold no paths, so the
+        read takes the paths of its own rows in the step `paths`. The rebuild holds them already.
+        A read with no rows has no step `paths`."""
+        if steps.path == "full_rebuild" or not (locations and rows):
             return rows
         with steps.step("paths"):
             return await self._page_paths(client, cluster_id, rows, prefix=prefix)
@@ -954,7 +953,7 @@ class AsOfTQuery:
         prefix: str,
     ) -> T | None:
         """The answer of the period rows (issue 1429). With None, the read takes the history."""
-        if not filters.present or not get_settings().past_time_periods:
+        if not get_settings().past_time_periods:
             return None
         self._apply_filters([], filters)  # an unrecorded filter is a 422, as in the history reads
         try:
@@ -1099,7 +1098,7 @@ class AsOfTQuery:
                 steps=steps,
             )
             rows = await self._with_paths(
-                client, cluster_id, rows, filters, locations=locations, steps=steps, prefix=prefix
+                client, cluster_id, rows, locations=locations, steps=steps, prefix=prefix
             )
         return rows
 
@@ -1177,13 +1176,7 @@ class AsOfTQuery:
             if fast is not None:
                 page, next_cursor, total = fast
                 page = await self._with_paths(
-                    client,
-                    cluster_id,
-                    page,
-                    filters,
-                    locations=locations,
-                    steps=steps,
-                    prefix=prefix,
+                    client, cluster_id, page, locations=locations, steps=steps, prefix=prefix
                 )
                 if not locations:  # the live rule, as in `_page_of`
                     page = [{k: v for k, v in r.items() if k != "locations"} for r in page]
@@ -1208,7 +1201,7 @@ class AsOfTQuery:
                     self._page_of(rows, cursor, sort, order, size, locations)
                 )
             page = await self._with_paths(
-                client, cluster_id, page, filters, locations=locations, steps=steps, prefix=prefix
+                client, cluster_id, page, locations=locations, steps=steps, prefix=prefix
             )
         return {
             "data": page,
@@ -1235,6 +1228,8 @@ class AsOfTQuery:
         stays on the history. The history read finds its place by `k` in each cursor."""
         if sort not in SORTS or order not in ("asc", "desc"):
             return None
+        if sort == "last_scan_at" and not filters.present:
+            return None  # the rows of one image and scanner went away at different scans
         search_after = None
         if after is not None:
             if after.get("s") != sort or after.get("o") != order:
@@ -1426,6 +1421,20 @@ class AsOfTQuery:
         if cursor is not None and not isinstance(after, str):
             raise ValueError("invalid cursor")
         with _Steps("findings_groups", cluster_id, t) as steps:
+            # one group more than the page tells if there is a next page
+            groups = await self._from_periods(
+                client,
+                cluster_id,
+                t,
+                filters,
+                lambda p: p.groups(filters, by=by, size=size + 1, after=after),
+                steps=steps,
+                prefix=prefix,
+            )
+            if groups is not None:
+                page = groups[:size]
+                next_cursor = _encode({"a": page[-1]["key"]}) if len(groups) > size else None
+                return {"data": page, "next_cursor": next_cursor}
             reconstructed = await self._rows(
                 client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
@@ -1571,17 +1580,27 @@ class AsOfTQuery:
     ) -> dict[str, Any]:
         if not 1 <= days <= 365:
             raise ValueError("days must be 1..365")
+        start, end = t.date() - timedelta(days=days), t.date()
         with _Steps("trends_findings", cluster_id, t) as steps:
-            steps.path = "full_rebuild"
-            raws = await _guarded(
-                ("raws", id(client), cluster_id, t, prefix),
-                lambda: self._raws(client, cluster_id, t, steps=steps, prefix=prefix),
-                steps,
+            counted = await self._from_periods(
+                client,
+                cluster_id,
+                t,
+                SearchFilters(),
+                lambda p: p.trend(start, end),
+                steps=steps,
+                prefix=prefix,
             )
-            start = t.date() - timedelta(days=days)
-            end = t.date()
-            with steps.step("filter"):
-                new, resolved = await run_cpu(self._count_trend(raws, start, end))
+            if counted is None:
+                steps.path = "full_rebuild"
+                raws = await _guarded(
+                    ("raws", id(client), cluster_id, t, prefix),
+                    lambda: self._raws(client, cluster_id, t, steps=steps, prefix=prefix),
+                    steps,
+                )
+                with steps.step("filter"):
+                    counted = await run_cpu(self._count_trend(raws, start, end))
+            new, resolved = counted
 
         return {
             "new": _day_axis(new, start, end),

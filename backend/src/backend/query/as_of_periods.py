@@ -1,4 +1,4 @@
-"""The reads of present findings at a past time from the period rows (issue 1429).
+"""The reads of the findings at a past time from the period rows (issue 1429).
 
 `query/as_of_t.py` rebuilds the findings of a cluster at T in memory. The period index has one row
 for each time in which a finding stays the same (`snapshots/periods.py`), so here OpenSearch
@@ -18,10 +18,11 @@ reader in `as_of_t.py` gives the answer from the history: slower, and always rig
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Collection, Iterable
 from contextlib import AbstractContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
+from itertools import batched
 from typing import Any
 
 from opensearchpy import AsyncOpenSearch, RequestError, TransportError
@@ -29,6 +30,7 @@ from opensearchpy import AsyncOpenSearch, RequestError, TransportError
 from backend.core.settings import get_settings
 from backend.query.aggs import (
     TOP_IMAGES_SIZE,
+    build_composite_body,
     build_facets_body,
     build_top_images_body,
     cap_value_search,
@@ -42,8 +44,7 @@ from backend.snapshots.period_sync import ALL_SHARDS, periods_index, state_id, t
 from backend.snapshots.periods import ALL_TIMES, CHECK_ID, time_of
 from backend.tenancy.read_path import tenant_query
 
-# the last scan of a finding is not in the rows, so they cannot sort on it
-SORTS = ("severity_rank", "first_seen_at", "cvss")
+SORTS = ("severity_rank", "first_seen_at", "cvss", "last_scan_at")
 # how long a read waits for the end of a scan that it cannot take apart from the rows
 WAIT_S = 1.0
 _TRY_EACH_S = 0.1
@@ -55,7 +56,10 @@ _MOST_SCANS_IN_WORK = 10
 # top list is exact when each slice keeps all values
 _EACH_VALUE = 50_000
 _KEEP_ALIVE = "1m"
+_PAGE = 10_000
 
+# an image and a scanner
+type Pair = tuple[str, str]
 # a number of findings, and the same for each scanner
 type Count = tuple[int, dict[str, int]]
 type Step = Callable[[str], AbstractContextManager[None]]
@@ -149,6 +153,57 @@ def _wire_time(value: str) -> str:
     return time_of(value).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+def _by_day(field: str, key: str, start: date, end: date) -> dict[str, Any]:
+    """The aggregation of the rows of each day (UTC) in `field`, for each value of `key`."""
+    days = {"gte": start.isoformat(), "lt": (end + timedelta(days=1)).isoformat()}
+    histogram = {
+        "field": field,
+        "calendar_interval": "day",
+        "format": "yyyy-MM-dd",
+        "min_doc_count": 1,
+    }
+    return {
+        "filter": {"range": {field: days}},
+        "aggs": {
+            "key": {
+                "terms": {"field": key},
+                "aggs": {"day": {"date_histogram": histogram}},
+            }
+        },
+    }
+
+
+def _day_counts(agg: dict[str, Any]) -> dict[str, dict[date, int]]:
+    return {
+        b["key"]: {
+            date.fromisoformat(d["key_as_string"]): d["doc_count"] for d in b["day"]["buckets"]
+        }
+        for b in agg["key"]["buckets"]
+    }
+
+
+def _of_pairs(pairs: Iterable[Pair]) -> dict[str, Any]:
+    """The rows of these images and scanners. One clause for each scanner, not for each pair:
+    OpenSearch counts the clauses."""
+    images: dict[str, list[str]] = {}
+    for image, scanner in pairs:
+        images.setdefault(scanner, []).append(image)
+    clauses = [
+        {"bool": {"filter": [{"term": {"scanner": s}}, {"terms": {"image_digest": own}}]}}
+        for s, own in images.items()
+    ]
+    return {"bool": {"should": clauses, "minimum_should_match": 1}}
+
+
+def whole_groups(counts: list[int], room: int) -> int:
+    """How many groups from the start fit in `room` rows as a whole."""
+    for n, count in enumerate(counts):
+        room -= count
+        if room < 0:
+            return n
+    return len(counts)
+
+
 @dataclass
 class Page:
     raws: list[dict[str, Any]]  # in the shape of the rows of `as_of_rows.py`
@@ -157,9 +212,27 @@ class Page:
     next_value: Any = None  # the sort value of the last row, when there is a next page
 
 
+def _pair(row: dict[str, Any]) -> Pair:
+    return row["image_digest"], row["scanner"]
+
+
+def _cursor_time(value: Any) -> datetime:
+    try:
+        at = datetime.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invalid cursor") from exc
+    if at.tzinfo is None:
+        raise ValueError("invalid cursor")
+    return at
+
+
 def _count(bucket: dict[str, Any]) -> Count:
     by_scanner = {b["key"]: b["doc_count"] for b in bucket["by_scanner"]["buckets"]}
     return bucket["doc_count"], by_scanner
+
+
+def _bucket(key: str, count: Count) -> dict[str, Any]:
+    return {"key": key, "count": count[0], "by_scanner": count[1]}
 
 
 def _sum(a: Count, b: Count) -> Count:
@@ -297,11 +370,13 @@ class PeriodsAt:
         size: int,
         after: list[Any] | None,
     ) -> Page:
-        # one row more than the page tells if there is a next page
-        body = await self._body(f, size=size + 1, sort=sort, order=order, search_after=after)
-        # as the sort of the history reads: no value counts as the largest one
-        body["sort"][0][sort]["missing"] = "_first" if order == "desc" else "_last"
         try:
+            if sort == "last_scan_at":
+                return await self._page_by_last_scan(f, order=order, size=size, after=after)
+            # one row more than the page tells if there is a next page
+            body = await self._body(f, size=size + 1, sort=sort, order=order, search_after=after)
+            # as the sort of the history reads: no value counts as the largest one
+            body["sort"][0][sort]["missing"] = "_first" if order == "desc" else "_last"
             with self.step("search"):
                 resp = await self._search(body)
         except RequestError as exc:
@@ -312,13 +387,97 @@ class PeriodsAt:
         hits = resp["hits"]["hits"]
         rows = [h["_source"] for h in hits[:size]]
         with self.step("last_scans"):
-            scans = await self._last_scans(rows) if rows else {}
-        return Page(
-            raws=[self._raw(row, scans[row["image_digest"], row["scanner"]]) for row in rows],
-            clock={(r["cve_id"], r["image_digest"]): _wire_time(r["sla_clock_at"]) for r in rows},
+            if f.present:
+                scans = await self._last_scans({_pair(r) for r in rows})
+                own = [scans[_pair(r)] for r in rows]
+            else:
+                own = await self._last_scans_of_gone(rows)
+        return self._page_of(
+            rows,
+            own,
             total=resp["hits"]["total"]["value"],
             next_value=hits[size - 1]["sort"][0] if len(hits) > size else None,
         )
+
+    def _page_of(
+        self,
+        rows: list[dict[str, Any]],
+        scans: list[dict[str, Any]],
+        *,
+        total: int,
+        next_value: Any,
+    ) -> Page:
+        return Page(
+            raws=[self._raw(row, scan) for row, scan in zip(rows, scans, strict=True)],
+            clock={(r["cve_id"], r["image_digest"]): _wire_time(r["sla_clock_at"]) for r in rows},
+            total=total,
+            next_value=next_value,
+        )
+
+    async def _page_by_last_scan(
+        self, f: SearchFilters, *, order: str, size: int, after: list[Any] | None
+    ) -> Page:
+        """The rows do not hold their last scan. But at T, all present findings of one image and
+        scanner have the same one. So the page takes the images and scanners in the order of
+        their last scan, and reads the rows of those that it shows. For present rows only."""
+        came_after = None if after is None else _cursor_time(after[0])
+        with self.step("last_scans"):
+            counts = await self._count_pairs(f)
+            scans = await self._last_scans(counts)
+        groups: dict[datetime, list[Pair]] = {}
+        for pair, scan in scans.items():
+            groups.setdefault(datetime.fromisoformat(scan["@timestamp"]), []).append(pair)
+
+        # one row more than the page tells if there is a next page
+        rows: list[dict[str, Any]] = []
+        descending = order == "desc"
+        times = sorted(groups, reverse=descending)
+        with self.step("search"):
+            if after is not None and came_after is not None:
+                if came_after in groups:
+                    rows += await self._rows_of(f, groups[came_after], size + 1, after[1])
+                times = [t for t in times if t != came_after and (t < came_after) == descending]
+            sizes = [sum(counts[p] for p in groups[t]) for t in times]
+            n = whole_groups(sizes, size + 1 - len(rows))
+            if n:
+                rank = {p: i for i, t in enumerate(times[:n]) for p in groups[t]}
+                found = await self._rows_of(f, rank, size + 1 - len(rows))
+                rows += sorted(found, key=lambda r: rank[_pair(r)])
+            if n < len(times) and len(rows) <= size:
+                rows += await self._rows_of(f, groups[times[n]], size + 1 - len(rows))
+        page = rows[:size]
+        own = [scans[_pair(r)] for r in page]
+        return self._page_of(
+            page,
+            own,
+            total=sum(counts.values()),
+            next_value=own[-1]["@timestamp"] if len(rows) > size else None,
+        )
+
+    async def _count_pairs(self, f: SearchFilters) -> dict[Pair, int]:
+        """The number of rows of each image and scanner."""
+        body = await self._count_body(f)
+        sources = [{name: {"terms": {"field": name}}} for name in ("image_digest", "scanner")]
+        composite: dict[str, Any] = {"size": _PAGE, "sources": sources}
+        body["aggs"] = {"pairs": {"composite": composite}}
+        out: dict[Pair, int] = {}
+        while True:
+            agg = (await self._search(body))["aggregations"]["pairs"]
+            out |= {_pair(b["key"]): b["doc_count"] for b in agg["buckets"]}
+            if len(agg["buckets"]) < _PAGE:
+                return out
+            composite["after"] = agg["after_key"]
+
+    async def _rows_of(
+        self, f: SearchFilters, pairs: Iterable[Pair], size: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        """The first `size` rows of `pairs` by their key, after the key `after`."""
+        body = await self._body(f, size=size)
+        body["query"]["bool"]["filter"].append(_of_pairs(pairs))
+        body |= {"sort": [{"finding_key": "asc"}], "track_total_hits": False}
+        if after is not None:
+            body["search_after"] = [after]
+        return [h["_source"] for h in (await self._search(body))["hits"]["hits"]]
 
     @staticmethod
     def _raw(row: dict[str, Any], scan: dict[str, Any]) -> dict[str, Any]:
@@ -345,41 +504,89 @@ class PeriodsAt:
                 **{k: scan.get(k) for k in ("@timestamp", "scan_run_id", "scan_order")},
                 "schema_version": scan.get("schema_version"),
             },
-            "present": True,
-            "resolved_at": None,
+            "present": row["present"],
+            # the row of a gone finding starts at the first scan that did not report it
+            "resolved_at": None if row["present"] else row["valid_from"],
             "first_seen_at": _wire_time(row["first_seen_at"]),
             "image_repo": row["image_repo"],
             "tag": row["tag"],
         }
 
-    async def _last_scans(self, rows: list[dict[str, Any]]) -> dict[tuple[str, str], Any]:
-        """The scan record of the latest scan at T of each image and scanner in `rows`."""
-        pairs = {(r["image_digest"], r["scanner"]) for r in rows}
+    async def _last_scans(self, pairs: Collection[Pair]) -> dict[Pair, dict[str, Any]]:
+        """The scan record of the latest scan at T of each image and scanner in `pairs`."""
+        if not pairs:
+            return {}
         images = sorted({image for image, _ in pairs})
-        states = await self._search(
-            {"size": len(images), "query": {"ids": {"values": [state_id(i) for i in images]}}}
-        )
-        applied = {
-            (h["_source"]["image_digest"], scanner): scan["scan_order"]
-            for h in states["hits"]["hits"]
-            for scanner, scan in h["_source"]["applied_orders"].items()
-        }
+        applied: dict[Pair, int] = {}
+        for some in batched(images, _PAGE, strict=False):
+            states = await self._search(
+                {"size": len(some), "query": {"ids": {"values": [state_id(i) for i in some]}}}
+            )
+            applied |= {
+                (h["_source"]["image_digest"], scanner): scan["scan_order"]
+                for h in states["hits"]["hits"]
+                for scanner, scan in h["_source"]["applied_orders"].items()
+            }
         runs = await latest_committed_runs(
             self.client, self.cluster_id, self.t, image_digests=images, prefix=self.prefix
         )
-        latest: dict[tuple[str, str], dict[str, Any] | None] = {
-            (r["image_digest"], r["scanner"]): r for r in runs
-        }
+        latest = {_pair(r): r for r in runs}
+        out: dict[Pair, dict[str, Any]] = {}
         for pair in pairs:
             run = latest.get(pair)
             # a scan can have its record and not its rows yet: then the rows are of the scan before
             if run is not None and run["scan_order"] > applied.get(pair, -1):
-                latest[pair] = await self._scan_up_to(pair, applied.get(pair, -1))
-            if latest.get(pair) is None:  # the retention dropped the record during the read
+                run = await self._scan_up_to(pair, applied.get(pair, -1))
+            if run is None:  # the retention dropped the record during the read
                 raise NotFromPeriods("before_history")
-        return latest
+            out[pair] = run
+        return out
 
-    async def _scan_up_to(self, pair: tuple[str, str], order: int) -> dict[str, Any] | None:
+    async def _last_scans_of_gone(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The scan record of the last scan that reported each gone finding: the latest one before
+        its row starts. It is empty when the retention dropped the record. The rows keep such a
+        finding, as the live trend does."""
+        if not rows:
+            return []
+
+        def scan_of(row: dict[str, Any]) -> tuple[str, str, datetime, bool]:
+            start = time_of(row["valid_from"])
+            # a row that starts at the first seen time is from a scan that no T shows as the
+            # latest one (`ImageBuild.add_hidden`): this scan itself reported the finding
+            return *_pair(row), start, time_of(row["first_seen_at"]) == start
+
+        def clause(image: str, scanner: str, start: datetime, itself: bool) -> dict[str, Any]:
+            at = start.isoformat(timespec="milliseconds")
+            when = {"gte": at, "lte": at} if itself else {"lt": at}
+            pair = [{"term": {"image_digest": image}}, {"term": {"scanner": scanner}}]
+            return {"bool": {"filter": [*pair, {"range": {"@timestamp": when}}]}}
+
+        # the findings that went away in one scan share a clause
+        each = list(dict.fromkeys(scan_of(row) for row in rows))
+        images = sorted({row["image_digest"] for row in rows})
+        of_cluster = [
+            {"term": {"cluster_id": self.cluster_id}},
+            {"terms": {"image_digest": images}},
+        ]
+        latest = {"last": {"top_hits": {"size": 1, "sort": [{"scan_order": "desc"}]}}}
+        resp = await self.client.search(
+            index=f"{self.prefix}javv-scan-events-{self.cluster_id}-*",
+            body={
+                "size": 0,
+                "query": {"bool": {"filter": of_cluster}},
+                "aggs": {
+                    "scans": {"filters": {"filters": [clause(*e) for e in each]}, "aggs": latest}
+                },
+            },
+            params=ALL_SHARDS,
+        )
+        if "aggregations" not in resp:  # no index is left
+            return [{} for _ in rows]
+        found = [b["last"]["hits"]["hits"] for b in resp["aggregations"]["scans"]["buckets"]]
+        scans = {e: hits[0]["_source"] if hits else {} for e, hits in zip(each, found, strict=True)}
+        return [scans[scan_of(row)] for row in rows]
+
+    async def _scan_up_to(self, pair: Pair, order: int) -> dict[str, Any] | None:
         image, scanner = pair
         runs = await latest_committed_runs(
             self.client,
@@ -420,11 +627,7 @@ class PeriodsAt:
             found = answer["aggregations"]
             for name in names:
                 counts = _facet_counts(name, found[name], _count(found["all"]))
-                buckets = [
-                    {"key": key, "count": count, "by_scanner": by_scanner}
-                    for key, (count, by_scanner) in counts.items()
-                    if count
-                ]
+                buckets = [_bucket(key, count) for key, count in counts.items() if count[0]]
                 buckets.sort(key=lambda b: (-b["count"], str(b["key"])))
                 if name in CAPPED_FACETS or contains is not None:
                     buckets, more = cap_value_search(buckets)
@@ -452,28 +655,62 @@ class PeriodsAt:
     ) -> dict[str, dict[date, int]]:
         """severity -> day -> the findings first seen on that day (UTC)."""
         body = await self._count_body(f)
-        days = {"gte": start.isoformat(), "lt": (end + timedelta(days=1)).isoformat()}
-        body["query"]["bool"]["filter"].append({"range": {"first_seen_at": days}})
-        histogram = {
-            "field": "first_seen_at",
-            "calendar_interval": "day",
-            "format": "yyyy-MM-dd",
-            "min_doc_count": 1,
-        }
-        body["aggs"] = {
-            "severity": {
-                "terms": {"field": "severity_canonical"},
-                "aggs": {"day": {"date_histogram": histogram}},
-            }
-        }
+        body["aggs"] = {"new": _by_day("first_seen_at", "severity_canonical", start, end)}
         with self.step("search"):
             resp = await self._search(body)
-        return {
-            s["key"]: {
-                date.fromisoformat(d["key_as_string"]): d["doc_count"] for d in s["day"]["buckets"]
-            }
-            for s in resp["aggregations"]["severity"]["buckets"]
+        return _day_counts(resp["aggregations"]["new"])
+
+    async def trend(
+        self, start: date, end: date
+    ) -> tuple[dict[str, dict[date, int]], dict[str, dict[date, int]]]:
+        """scanner -> day (UTC) -> the findings first seen, and the findings resolved, on that
+        day. Present and gone findings count."""
+        resolved = _by_day("valid_from", "scanner", start, end)
+        gone = {"term": {"present": False}}
+        resolved["filter"] = {"bool": {"filter": [resolved["filter"], gone]}}
+        body = {
+            "size": 0,
+            "track_total_hits": False,
+            "query": {"bool": {"filter": _rows_at(self.t, self.in_work)}},
+            "aggs": {"new": _by_day("first_seen_at", "scanner", start, end), "resolved": resolved},
         }
+        with self.step("search"):
+            found = (await self._search(body))["aggregations"]
+        return _day_counts(found["new"]), _day_counts(found["resolved"])
+
+    async def groups(
+        self, f: SearchFilters, *, by: str, size: int, after: str | None
+    ) -> list[dict[str, Any]]:
+        """The first `size` groups after the key `after`, by their key."""
+        body = await self._count_body(f)
+        if by == "assignee":
+            return await self._owners(body, size=size, after=after)
+        place = None if after is None else {"key": after}
+        body["aggs"] = build_composite_body(SearchFilters(), by=by, size=size, after=place)["aggs"]
+        try:
+            with self.step("search"):
+                resp = await self._search(body)
+        except RequestError as exc:
+            if after is None:
+                raise
+            raise ValueError("invalid cursor") from exc
+        found = resp["aggregations"]["groups"]["buckets"]
+        return [_bucket(b["key"]["key"], _count(b)) for b in found]
+
+    async def _owners(
+        self, body: dict[str, Any], *, size: int, after: str | None
+    ) -> list[dict[str, Any]]:
+        triage = await self.triage()
+        owners = sorted(o for o in triage.by_owner if after is None or o > after)
+        if not owners:  # `filters` refuses an empty list
+            return []
+        each = [triage.owned_by([owner]) for owner in owners]
+        body["aggs"] = {"groups": {"filters": {"filters": each}, "aggs": BY_SCANNER}}
+        with self.step("search"):
+            resp = await self._search(body)
+        found = resp["aggregations"]["groups"]["buckets"]
+        groups = [_bucket(o, _count(b)) for o, b in zip(owners, found, strict=True)]
+        return [g for g in groups if g["count"]][:size]
 
     async def top_images(self, f: SearchFilters, digests: list[str]) -> list[dict[str, Any]]:
         body = await self._count_body(f)

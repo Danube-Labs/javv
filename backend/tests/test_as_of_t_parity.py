@@ -3,8 +3,8 @@
 A reference reader and a candidate reader answer the same cases, and the SHA-256 of the
 canonical JSON of each answer must be equal. The reference is the rebuild for each read
 (`RebuildReader`). The candidate is `AsOfTQuery`: from slice 3 on, its reads of present rows
-come from the rows of the latest runs. With the period rows (issue 1429), its page, facets, top
-images and new findings come from them, and the test compares these too (`PeriodsReader`).
+come from the rows of the latest runs. With the period rows (issue 1429), each read but the export
+comes from them, and the test compares these too (`PeriodsReader`).
 The planted-error tests prove that the compare finds a difference.
 
 Each seed is an edge case of the scan history, written by the real writers into a store of its
@@ -119,8 +119,7 @@ class PeriodsReader(AsOfTQuery):
         **kw: Any,
     ) -> Any:
         answer = await super()._from_periods(client, cluster_id, t, filters, read, **kw)
-        if filters.present:
-            self.asked.append((t, answer is not None))
+        self.asked.append((t, answer is not None))
         return answer
 
 
@@ -976,9 +975,7 @@ async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
     # (issue 1429). It is one test, because the answers of the rebuild take the most time
     monkeypatch.setattr(periods_sync, "WRITERS_GONE_S", 0)
     assert (await periods_sync.run_periods_sync(client, prefix=prefix))["failed"] == 0
-    of_periods = [
-        i for i, c in enumerate(cases) if not c.read.startswith(("groups", "snapshot", "export"))
-    ]
+    of_periods = [i for i, c in enumerate(cases) if not c.read.startswith(("snapshot", "export"))]
     cases, want = [cases[i] for i in of_periods], [want[i] for i in of_periods]
     periods = PeriodsReader()
     diffs = _differences(cases, want, await _answers(periods, client, prefix, cases))
@@ -988,26 +985,42 @@ async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
         dropped, kept = facts[0].t, facts[1].t
         assert from_history and max(from_history) < kept
         assert all(t > dropped for t, used in periods.asked if used)
-        # the walk by the first seen time has another order for the reason in `_without_first_seen`
+        # the period rows keep the first seen time of a finding after the retention dropped its
+        # first scan, and the history does not (R1 of issue 1429). The SLA date comes from that
+        # time, and the walk by it has another order. They also keep the gone findings of a
+        # dropped scan: `test_as_of_periods.py` has these
+        of_first_seen = ("first_seen_at", "due_at")
         diffs = [
             d
             for d in diffs
             if not d.read.startswith("page walk first_seen_at")
-            and _without_first_seen(d.reference) != _without_first_seen(d.candidate)
+            and not _reads_gone(d.read)
+            and _without(d.reference, *of_first_seen) != _without(d.candidate, *of_first_seen)
         ]
     else:
         assert not from_history
+    if seed == "clock_ahead":
+        # the history gives a finding that only this scan reported a resolved time from before the
+        # scan (decision of 2026-12-25). The two times can be on two days of the trend
+        of_resolved = ("resolved_at", "resolved")
+        diffs = [
+            d
+            for d in diffs
+            if not _reads_gone(d.read)
+            or _without(d.reference, *of_resolved) != _without(d.candidate, *of_resolved)
+        ]
     assert sum(used for _, used in periods.asked) > 100
     assert not diffs, f"{len(diffs)} of {len(cases)} cases differ:\n{_report(diffs)}"
 
 
-def _without_first_seen(answer: str) -> Any:
-    """The period rows keep the first seen time of a finding after the retention dropped its first
-    scan, and the history does not (R1 of issue 1429). The SLA date comes from that time."""
+def _reads_gone(read: str) -> bool:
+    return read in ("page walk gone", "findings trend") or read.endswith("present=False")
 
+
+def _without(answer: str, *fields: str) -> Any:
     def _strip(value: Any) -> Any:
         if isinstance(value, dict):
-            return {k: _strip(v) for k, v in value.items() if k not in ("first_seen_at", "due_at")}
+            return {k: _strip(v) for k, v in value.items() if k not in fields}
         return [_strip(v) for v in value] if isinstance(value, list) else value
 
     return _strip(json.loads(answer))
