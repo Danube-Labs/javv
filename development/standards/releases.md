@@ -17,24 +17,28 @@ discipline (see [git-workflow.md](git-workflow.md)) is the input that drives all
   2026-10-09); the 0.6 line was the first deployable releases. **`1.0.0`** comes after a hardening
   phase, once JAVV installs plug-and-play and is as close to bug-free as we can make it.
 - JAVV is a **deployed app** (FastAPI + Vue, shipped via Helm/k3s), **not a published library**.
-  A "release" here is a tag + changelog + GitHub Release that a deploy can pin to, plus the
-  backend and frontend images published under that version (issue 452), each signed with cosign
-  keyless and carrying a signed SPDX SBOM attestation (issue 615). The `Publish app images` job in
-  `release-please.yml` does that in the same run, and verifies the signatures signed out. The
-  `Publish charts` job then publishes the three Helm charts at `oci://ghcr.io/danube-labs/charts`
-  under the same version, each signed (issue 725), with the scanner images pinned by digest in
-  `javv-scanner`. The registry can take a chart and show it only later. The job then waits and pushes
-  the same package again, for 5 minutes at most. It runs only after the images are published. If either job fails, the release notes
-  say so at the top. The `Publish docs` job runs last: it publishes the release's operator docs
-  as its `major.minor` version and as `latest`, which the docs site opens on (issue 639). It adds
-  no note when it fails; the site keeps opening the version before until the job is re-run. When the cause is outside the workflow (a registry or Sigstore outage), re-run
-  the failed jobs once it clears, then delete the note. A re-run builds only the images not yet
-  published: one the first run pushed is pulled, smoked and signed as it is, so its tag keeps the
-  digest it had (issue 833). The note says which case it is: not published, or published but not
-  yet signed. A re-run uses the workflow as it was at the
-  release commit, so a cause in the workflow itself can only be fixed by a fix on `main` and the
-  next release. 0.6.0's smoke step lacked a variable compose requires, so 0.6.0 published nothing
-  and its fix went into the release after it.
+  A "release" here is a tag, a changelog and a GitHub Release that a deploy can pin to. Three jobs in
+  `release-please.yml` publish its parts in the same run:
+  - **`Publish app images`** publishes the backend and frontend images under that version (issue 452).
+    Cosign signs each image keyless, and each image has a signed SPDX SBOM attestation (issue 615).
+    The job verifies the signatures with no login.
+  - **`Publish charts`** runs only after the first job published the images. It publishes the three Helm charts at
+    `oci://ghcr.io/danube-labs/charts` under the same version, each signed (issue 725). The
+    `javv-scanner` chart pins the scanner images by digest. The registry can take a chart and show it
+    only later. The job then waits and pushes the same package again, for 5 minutes at most.
+  - **`Publish docs`** runs last. It publishes the operator docs of the release as its `major.minor`
+    version and as `latest`, which the docs site opens on (issue 639). It adds no note when it fails.
+    The site opens the version before until somebody runs the job again.
+
+  If one of the first two jobs fails, the release notes say so at the top. The note says which case it
+  is: not published, or published but with no signature.
+  - When the cause is outside the workflow (a registry or Sigstore outage), wait until it ends. Then run
+    the failed jobs again and delete the note.
+  - A new run builds only the images that are not published yet. It pulls, smokes and signs an image that
+    the first run pushed, so the tag keeps its digest (issue 833).
+  - A new run uses the workflow of the release commit. For a cause in the workflow itself, only a change
+    on `main` and the next release help. The smoke step of 0.6.0 lacked a variable that compose needs, so
+    0.6.0 published nothing. The release after it had the correction.
 - **Version notes for operators.** A change that does any of the following adds a row to
   [`docs/UPGRADING.md` § Version notes](../../docs/UPGRADING.md#version-notes) in the same PR,
   with `Unreleased` in the release column:

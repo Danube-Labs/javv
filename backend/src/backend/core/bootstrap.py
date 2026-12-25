@@ -71,10 +71,10 @@ from opensearchpy import AsyncOpenSearch, RequestError
 #             scanner tokens so that neither token check can read the other kind)
 #          v23 + locations, locations_total on findings and javv-finding-occurrences (issue 1077 —
 #             the files where the scanner found a finding; kept, not searched)
-#          v24 + javv-finding-periods template (issue 1429 — one row for each time in which a
-#             finding stays the same, for the reads at a past time; built from the history)
-#          v25 + checked_to, oldest_scan on javv-finding-periods (issue 1429 — the check row of a
-#             cluster: how far the job that builds the rows looked)
+#          v24 + javv-finding-periods template (issue 1429: one row for each time in which a
+#             finding stays the same. The history gives the rows)
+#          v25 + checked_to, oldest_scan on javv-finding-periods (issue 1429: the check row of a
+#             cluster tells how far the job looked)
 MAPPING_VERSION = 25
 
 _KW = {"type": "keyword"}
@@ -573,9 +573,9 @@ _INGEST_FAILURES_PROPERTIES: dict[str, Any] = {
 }
 
 # javv-finding-periods-<cluster_id> (issue 1429): one row for each time in which a finding stays
-# the same (`snapshots/periods.py`), one state row for each image and one check row. Not an append
-# series: the rows change, and the index has no rollover. So a new field here reaches a cluster only
-# when its index is built again.
+# the same (`snapshots/periods.py`). It also has one state row for each image and one check row.
+# It is not an append series: the rows change, and the index has no rollover. So a new field here
+# reaches a cluster only after a full build of its index.
 _PERIODS_PROPERTIES: dict[str, Any] = {
     "kind": _KW,  # period | state | check
     "cluster_id": _KW,
@@ -662,7 +662,7 @@ INDEX_TEMPLATES: dict[str, dict[str, Any]] = {
             "mappings": _mappings(_INGEST_FAILURES_PROPERTIES),
         },
     },
-    "javv-finding-periods": {  # issue 1429 — the reads at a past time
+    "javv-finding-periods": {  # issue 1429: the reads at a past time
         "index_patterns": ["javv-finding-periods-*"],
         "priority": 10,
         "template": {

@@ -165,7 +165,7 @@ Small items that no issue tracks.
 - The sweep in `backend/tests/conftest.py` leaves some records of the test clusters in the index
   `system-config`. Their keys start with `cluster-retirement:`, `cluster-delete:`, `retirement:` and
   `staleness:`. On 2026-12-22 the test store held 718 of them. The case `list_clusters` of
-  `backend/tests/test_mcp_read_tools.py` failed, and it passed after somebody deleted them by hand.
+  `backend/tests/test_mcp_read_tools.py` failed, and it passed after somebody cleared them by hand.
 - At a past time, the rows take a scan by its scan time (`@timestamp`, the start of the scan
   cycle). The Scan ingest strip counts it by the time of the server (`ingested_at`). At a time
   inside a scan cycle, the strip can show fewer scans than the rows. On the dev store, the gap was

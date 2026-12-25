@@ -1,9 +1,9 @@
 """The period rows (issue 1429): one row for each time in which a finding stays the same.
 
 The unit cases hold the comparison of one scan with the open rows of its image. The parity cases
-take the seeds of `test_as_of_t_parity.py`, build the period rows from the history in the store,
-and compare the rows at each time of the seed with the rows that the rebuild of the history gives,
-present and gone.
+take the seeds of `test_as_of_t_parity.py` and build the period rows from the history in the store.
+Then they compare the rows at each time of the seed, present and gone, with the rows that the
+rebuild of the history gives.
 """
 
 import random
@@ -265,9 +265,9 @@ def test_the_same_scan_again_changes_nothing() -> None:
 
 @pytest.mark.parametrize("written", [0, 1, 2, 3])
 def test_a_write_that_stopped_gets_its_missing_part(written: int) -> None:
-    # the writer adds the new rows first and ends the old rows after them: it can stop after any
+    # the writer adds the new rows first and ends the old rows after them. It can stop after any
     # of the new rows, and before the end times
-    second = [_finding("a", cvss=9.9), _finding("d", cve="CVE-2026-0002")]  # "b" is gone
+    second = [_finding("a", cvss=9.9), _finding("d", cve="CVE-2026-0002")]  # "b" goes away
     whole, stopped = Rows(), Rows()
     for rows in (whole, stopped):
         rows.scan(_run(1, _at(1)), _finding("a"), _finding("b"))
@@ -289,7 +289,7 @@ def test_a_new_package_of_a_known_cve_takes_the_clock_of_the_cve() -> None:
     rows.scan(_run(1, _at(1)), _finding("a"))
     rows.scan(_run(2, _at(5)), _finding("b"))  # the package changed: a new finding, the same CVE
     assert rows.last("b")["first_seen_at"] == _at(5)
-    assert rows.last("b")["sla_clock_at"] == _at(1)  # from a finding that is gone
+    assert rows.last("b")["sla_clock_at"] == _at(1)  # from a gone finding
 
 
 def test_the_clock_is_shared_between_the_scanners() -> None:

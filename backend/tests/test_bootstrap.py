@@ -160,7 +160,7 @@ def test_bootstrap_scope() -> None:
         "javv-finding-occurrences",
         "javv-inventory-runs",
         "javv-ingest-failures",  # issue 357 — failed-ingest records
-        "javv-finding-periods",  # issue 1429 — the reads at a past time
+        "javv-finding-periods",  # issue 1429: the reads at a past time
         "system-audit-log",
     }
 
