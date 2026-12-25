@@ -16,6 +16,7 @@ body filter is the only guard).
 import base64
 import binascii
 import json
+import string
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -60,6 +61,9 @@ def one_value_as_list(value: Any) -> Any:
 
 
 _SCALAR = (str, int, float, bool)
+# the `case_insensitive` wildcard of `q` folds ASCII letters only (measured on OpenSearch: "ärger"
+# does not find "Ärger"). The reads at a past time fold the same letters and no others
+ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
 
 class CursorExpired(Exception):

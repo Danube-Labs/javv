@@ -38,7 +38,6 @@ import asyncio
 import base64
 import json
 import os
-import string
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
@@ -74,7 +73,7 @@ from backend.query.cpu import PAUSE_EVERY, Step, run_cpu
 from backend.query.human_at import decisions_active_at, finding_states_at
 from backend.query.paging import search_to_exhaustion
 from backend.query.pit import latest_committed_runs
-from backend.query.search import SearchFilters
+from backend.query.search import ASCII_LOWER, SearchFilters
 from backend.query.trends import ScanFilters
 from backend.sla.overdue import overdue_steps
 from backend.sla.policy import SlaPolicy, read_sla_policy
@@ -120,9 +119,6 @@ _GROUP_FIELDS = (
 )  # no app
 # the fields of the live `q` (query/search.py): a contains match, in any case
 _Q_FIELDS = ("cve_id", "image_repo", "assignee", "package_name")
-# the live `case_insensitive` wildcard folds ASCII letters only (measured on OpenSearch: "ärger"
-# does not find "Ärger"), so the reader folds the same letters and no others
-_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
 
 def _day_axis(
@@ -950,7 +946,7 @@ class AsOfTQuery:
         sev = set(f.severity) if f.severity else None
         # the live `q` is `*text*` with `case_insensitive`, and its `*`/`?` are escaped, so it
         # is a literal contains match, in any case of the ASCII letters
-        needle = f.q.translate(_ASCII_LOWER) if f.q is not None else None
+        needle = f.q.translate(ASCII_LOWER) if f.q is not None else None
         out = []
         for r in rows:
             if r["present"] != f.present:
@@ -969,7 +965,7 @@ class AsOfTQuery:
             if f.untagged is not None and bool(r.get("tag")) == f.untagged:
                 continue
             if needle is not None and not any(
-                needle in str(v).translate(_ASCII_LOWER)
+                needle in str(v).translate(ASCII_LOWER)
                 for v in (*(r.get(k) for k in _Q_FIELDS), *(r.get("namespaces") or []))
                 if v is not None
             ):
