@@ -200,14 +200,16 @@ async def _check(
     images |= await _in_work(client, index, cluster_id, now)
     oldest, deleted = await _oldest_scan(client, events, cluster_id), 0
     fewer_scans = oldest is None or not check or time_of(oldest) > time_of(check["oldest_scan"])
-    if fewer_scans:
-        if oldest is not None:
+    # the retention drops whole indices, so their names tell when the history lost scans. The time
+    # of the oldest scan does not: a late scan can be older than the dropped ones
+    indices = sorted(await client.indices.get_alias(index=f"{events}-*,{history}-*"))
+    dropped = indices != check.get("history_indices")
+    if fewer_scans or dropped:
+        if oldest is not None and fewer_scans:
             deleted = await _delete_old_rows(client, index, cluster_id, oldest)
         images |= await _without_scans(client, index, events, cluster_id)
     history_from = check.get("history_from")
-    # the retention drops whole indices, so their names tell when the history lost scans
-    indices = sorted(await client.indices.get_alias(index=f"{events}-*,{history}-*"))
-    if fewer_scans or indices != check.get("history_indices") or history_from == OPEN_END:
+    if fewer_scans or dropped or history_from == OPEN_END:
         history_from = await _history_from(client, index, events, history, cluster_id)
 
     for image in images:
@@ -404,23 +406,34 @@ async def _history_from(
         b["key"]["commit_key"]: b["doc_count"]
         async for b in _buckets(client, history, [of_cluster], ["commit_key"])
     }
-    complete: dict[tuple[str, str], str] = {}  # the first scan with no lost scan after it
+    held_at: dict[tuple[str, str], set[datetime]] = {}
+    shown: dict[tuple[str, str], list[tuple[datetime, bool]]] = {}  # in the order of time
     for image, own in scans.items():
-        for scan in visible_runs(own):  # in the order of their time
-            pair = (image, scan["scanner"])
-            if not is_held(scan, held):
-                complete[pair] = OPEN_END
-            elif complete.get(pair, OPEN_END) == OPEN_END:
-                complete[pair] = scan["@timestamp"]
-    lost: list[str] = []
+        for scan in own:
+            if is_held(scan, held):
+                times = held_at.setdefault((image, scan["scanner"]), set())
+                times.add(time_of(scan["@timestamp"]))
+        for scan in visible_runs(own):
+            at = time_of(scan["@timestamp"])
+            shown.setdefault((image, scan["scanner"]), []).append((at, is_held(scan, held)))
+    # a row starts at the time of a scan. So these are the times of the scans that the rows know
+    known: dict[tuple[str, str], list[datetime]] = {}
     rows = [of_cluster, {"term": {"kind": "period"}}]
-    first = {"first": {"min": {"field": "valid_from"}}}
-    async for b in _buckets(client, index, rows, ["image_digest", "scanner"], first):
-        start = complete.get((b["key"]["image_digest"], b["key"]["scanner"]))
-        # with no scan record left, the image waits for a build that deletes these rows
-        if start is not None and b["first"]["value"] < time_of(start).timestamp() * 1000:
-            lost.append(start)
-    return max(lost, key=time_of, default=None)
+    async for b in _buckets(client, index, rows, ["image_digest", "scanner", "valid_from"]):
+        at = datetime.fromtimestamp(b["key"]["valid_from"] / 1000, tz=UTC)
+        known.setdefault((b["key"]["image_digest"], b["key"]["scanner"]), []).append(at)
+
+    edges: list[str] = []
+    for pair, starts in known.items():
+        if pair not in shown:  # no scan record is left: the image waits for a build
+            continue
+        lost = [at for at in starts if at not in held_at.get(pair, ())]
+        # the history shows the image as clean at such a time, and the rows do not
+        lost += [at for at, is_there in shown[pair] if not is_there and at >= min(starts)]
+        if lost:
+            after = [at for at, _ in shown[pair] if at > max(lost)]
+            edges.append(after[0].isoformat() if after else OPEN_END)
+    return max(edges, key=time_of, default=None)
 
 
 async def _without_scans(

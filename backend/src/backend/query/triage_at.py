@@ -336,7 +336,8 @@ async def read_triage(
     """The triage of the cluster at T. Raises `TooMuchTriage` with more than `limit` touched
     findings. The reads with the same inputs share one read while it runs. It is a task of its own,
     so a read whose client goes away does not stop it for the others."""
-    key = (asyncio.get_running_loop(), client, cluster_id, t, limit, prefix)
+    # the text of T, as for the reads in `as_of_t.py`: a decision compares its times as text
+    key = (asyncio.get_running_loop(), client, cluster_id, t.isoformat(), limit, prefix)
     task = _running.get(key)
     if task is None:
         task = _running[key] = asyncio.create_task(_read(client, cluster_id, t, prefix, limit))

@@ -210,11 +210,14 @@ async def mark_scan(client: AsyncOpenSearch, run: Mapping[str, Any], *, prefix: 
                 state, cas = await read_state(client, run, prefix)
                 if _is_applied(state, run):
                     return True
+                before = state["scans_in_work"].get(run["commit_key"], {})
                 state["scans_in_work"][run["commit_key"]] = {
                     "scanner": run["scanner"],
                     "scan_order": run["scan_order"],
                     "at": run["@timestamp"],
                     "marked_at": datetime.now(UTC).isoformat(),
+                    # the same scan again: maybe its first push changed some clocks
+                    **({"moves_clocks": True} if before.get("moves_clocks") else {}),
                 }
                 if await write_state(client, run, state, cas, prefix):
                     return True

@@ -578,6 +578,23 @@ async def test_the_same_scan_completes_a_write_that_stopped(
     assert set(results) == {"in work", "equal"}
 
 
+@pytest.mark.usefixtures("no_cache")
+async def test_a_repeated_mark_still_tells_that_the_scan_moves_the_clocks(image: Image) -> None:
+    # the first push changed some clocks and stopped. While the scan comes again, a reader must not
+    # take it for a scan that it can leave out
+    for push in _FIRST:
+        await image.push(push)
+    with _stop(image.client, 12, after=True), pytest.raises(Killed):
+        await image.push(_MOVES)
+    (mark,) = (await image.state())["scans_in_work"].values()
+    assert mark["moves_clocks"] is True
+    with _stop(image.client, 3, after=True) as sent, pytest.raises(Killed):
+        await image.push(_MOVES)
+    assert "_doc/state" in sent[-1]  # the mark is there again, and nothing after it
+    (again,) = (await image.state())["scans_in_work"].values()
+    assert again["moves_clocks"] is True and again["marked_at"] > mark["marked_at"]
+
+
 @pytest.mark.parametrize("first", ["trivy", "grype"])
 async def test_the_rows_can_be_wrong_from_the_earliest_scan_in_work(
     image: Image, first: str

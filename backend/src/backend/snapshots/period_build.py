@@ -30,7 +30,7 @@ from backend.snapshots.period_sync import (
     wants_build,
     write_state,
 )
-from backend.snapshots.periods import ImageBuild, period_id, scan_rank, visible_runs
+from backend.snapshots.periods import ImageBuild, build_order, period_id, scan_rank
 
 _PAGE = 10_000
 # after this many changes of the state row during a build, the next run of the job tries again
@@ -165,8 +165,8 @@ async def _build(
     scanners = {s["scanner"] for s in scans}
     scans = [s for s in scans if is_held(s, held)]
     build = ImageBuild([r for r in known if r["scanner"] in scanners], scans)
-    runs = visible_runs(scans)
-    for run in runs:  # one scan at a time: an image can have hundreds of scans
+    runs = build_order(scans)
+    for run, shown in runs:  # one scan at a time: an image can have hundreds of scans
         findings: list[dict[str, Any]] = []
         if run["total"]:
             of_scan = [*of_image(image), {"term": {"commit_key": run["commit_key"]}}]
@@ -181,7 +181,7 @@ async def _build(
                 },
                 params=ALL_SHARDS,
             )
-        build.add(run, findings)
+        (build.add if shown else build.add_hidden)(run, findings)
     return build.rows(), len(runs)
 
 

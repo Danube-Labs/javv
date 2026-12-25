@@ -444,6 +444,30 @@ async def _seed_paths(client: AsyncOpenSearch, prefix: str) -> list[Fact]:
     ]
 
 
+async def _seed_clock_ahead(client: AsyncOpenSearch, prefix: str) -> list[Fact]:
+    """The clock of the scanner was ahead for the scan 1, so the scan 2 has an earlier time. No
+    time shows the scan 1 as the latest one. But the history knows its findings, so a finding that
+    only it reported has its first seen time when the scan 3 reports it again."""
+    hours = timedelta(hours=1)
+    start = datetime.now(UTC).replace(microsecond=0) - 50 * hours
+    only = GOLDEN["findings"][-1]
+    ahead = start + 6 * hours
+    fks = await _ingest(client, prefix, _scan(None, 1, last_seen_at=ahead.isoformat()))
+    behind = (start + 5 * hours).isoformat()
+    await _ingest(
+        client, prefix, _scan(None, 2, last_seen_at=behind, findings=GOLDEN["findings"][:20])
+    )
+    back = start + 30 * hours
+    await _ingest(
+        client,
+        prefix,
+        _scan(None, 3, last_seen_at=back.isoformat(), findings=[*GOLDEN["findings"][:5], only]),
+    )
+    at = back + hours
+    first = ahead.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return [Fact(ahead + hours, 20), Fact(at, 6), Fact(at, first, fks[-1], "first_seen_at")]
+
+
 SEEDS: dict[str, Callable[[AsyncOpenSearch, str], Awaitable[list[Fact]]]] = {
     "i11": _seed_i11,
     "rollover_retry": _seed_rollover_retry,
@@ -453,6 +477,7 @@ SEEDS: dict[str, Callable[[AsyncOpenSearch, str], Awaitable[list[Fact]]]] = {
     "retention_drop": _seed_retention_drop,
     "two_scanners": _seed_two_scanners,
     "paths": _seed_paths,
+    "clock_ahead": _seed_clock_ahead,
 }
 
 
@@ -727,6 +752,7 @@ NO_VALUE: dict[str, set[str]] = {
         "retention_drop",
         "two_scanners",
         "paths",
+        "clock_ahead",
     )
 }
 # the row field that gives the value of a filter, where the names differ

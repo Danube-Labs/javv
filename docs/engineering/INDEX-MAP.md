@@ -356,9 +356,10 @@ top images and the new findings of present rows at a past time (`JAVV_PAST_TIME_
   build in the state row first. Then it waits 30 s, so that no push from before can write. The last step writes the
   state row, only when nobody changed it during the build (`snapshots/period_build.py`).
 - **From which time on the history is complete:** the retention can drop the last scan of an image before T. The rows
-  still know its findings, and the scan history shows nothing for that image. The two must give one answer. So the job
-  writes `history_from` into the check row, and a reader uses the rows only from that time on. A history row can go
-  before its scan record (see below). Then `history_from` is `9999-12-31`, until the record goes too.
+  still know its findings, and the scan history shows nothing for that image. So the job writes
+  `history_from` into the check row, and a reader uses the rows only from that time on. It is the first scan after the
+  newest lost scan that the rows know. A history row can go before its scan record (see below). Then
+  `history_from` is `9999-12-31`, until the record goes too or a new scan of the image arrives.
 - **The check row (`_id` = `check`)** tells how far the job looked. With no check row, the job builds each image of
   the cluster. After a return to an older release and a new upgrade, the job finds the scans of the time between.
 - **A scan record can stay longer than its history rows**, because the two series roll at different times. Such a scan
@@ -370,9 +371,10 @@ top images and the new findings of present rows at a past time (`JAVV_PAST_TIME_
   `valid_from` is the `resolved_at` of the finding.
 - **`_id`** = `finding_key` + `:` + `valid_from`, so the same scan writes the same row again.
 - **A scan counts only when some T can show it as the latest scan.** A scan can have a later `@timestamp` than a scan
-  with a higher `scan_order` (a clock that was ahead). The rows leave it out. The rebuild of the history uses it for
-  some values, so these values can be different there. A finding that only this scan reports counts as gone. The
-  first seen time of a finding, and the resolved time of a gone finding, can be the time of this scan.
+  with a higher `scan_order` (a clock that was ahead). Such a scan changes no finding of the rows. But the history
+  counts it for the first seen times and the SLA clocks, so a build counts it too. A finding that only this scan
+  reports gets a row with `present: false` from the time of the scan. One value stays different: the history can give
+  that gone finding a resolved time from before its last scan.
 - **One index for each cluster, with one shard** (ruling R4). The name is an alias of `-000001`. A full build can go
   into a new index, which then takes the alias. It is not in the `SERIES` of the lifecycle sweep.
 - **A build keeps the first seen times** (ruling R1). The retention drops old history, so a build from the history

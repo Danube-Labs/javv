@@ -272,6 +272,18 @@ def test_overdue_filter_mirrors_compute_overdue_and_requires_cutoffs() -> None:
         build_search_body(SearchFilters(overdue=True), size=10)
 
 
+def test_a_limit_before_year_1_gives_nothing_overdue() -> None:
+    from datetime import UTC, datetime
+
+    from backend.sla.overdue import overdue_cutoffs
+    from backend.sla.policy import SlaPolicy
+
+    first = "0001-01-01T00:00:00+00:00"
+    assert overdue_cutoffs(SlaPolicy(), now=datetime(1, 1, 5, tzinfo=UTC))["low"] == first
+    long = overdue_cutoffs(SlaPolicy(low_days=1e12), now=datetime(2026, 1, 1, tzinfo=UTC))
+    assert long["low"] == first and long["high"] == "2025-12-25T00:00:00+00:00"
+
+
 def test_overdue_cutoffs_derive_from_the_live_policy() -> None:
     """A policy edit moves every cutoff instantly (the whole point of storing the clock,
     never the verdict) — and strict-`lt` semantics match compute_overdue's `now > due`."""

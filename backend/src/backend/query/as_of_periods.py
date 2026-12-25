@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from opensearchpy import AsyncOpenSearch, TransportError
+from opensearchpy import AsyncOpenSearch, RequestError, TransportError
 
 from backend.core.settings import get_settings
 from backend.query.aggs import (
@@ -142,23 +142,6 @@ def _rows_at(t: datetime, in_work: list[ScanInWork]) -> list[dict[str, Any]]:
         for s, pair in zip(in_work, pairs, strict=True)
     ]
     return [{"bool": {"should": [others, *before], "minimum_should_match": 1}}]
-
-
-def check_sort_value(sort: str, value: Any) -> None:
-    """The value comes from the cursor of a client. OpenSearch refuses a wrong one with a 400, and
-    the read then fails as a fault of the server."""
-    if sort == "cvss":
-        # a row with no value has an infinite one in the sort (`missing`)
-        ok = value in ("Infinity", "-Infinity") or (
-            isinstance(value, int | float)
-            and not isinstance(value, bool)
-            and abs(value) < 1e30  # false for an infinite value and for NaN too
-        )
-    else:
-        most = 2**7 if sort == "severity_rank" else 2**53
-        ok = isinstance(value, int) and not isinstance(value, bool) and abs(value) < most
-    if not ok:
-        raise ValueError("invalid cursor")
 
 
 def _wire_time(value: str) -> str:
@@ -318,8 +301,14 @@ class PeriodsAt:
         body = await self._body(f, size=size + 1, sort=sort, order=order, search_after=after)
         # as the sort of the history reads: no value counts as the largest one
         body["sort"][0][sort]["missing"] = "_first" if order == "desc" else "_last"
-        with self.step("search"):
-            resp = await self._search(body)
+        try:
+            with self.step("search"):
+                resp = await self._search(body)
+        except RequestError as exc:
+            if after is None:
+                raise
+            # as in the live search: a client changed the cursor, and OpenSearch refuses its values
+            raise ValueError("invalid cursor") from exc
         hits = resp["hits"]["hits"]
         rows = [h["_source"] for h in hits[:size]]
         with self.step("last_scans"):

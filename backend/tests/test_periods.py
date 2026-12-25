@@ -22,6 +22,7 @@ from backend.snapshots.periods import (
     PERIODS_SERIES,
     ImageBuild,
     PeriodChange,
+    build_order,
     build_periods,
     compare_scan,
     period_id,
@@ -393,8 +394,8 @@ type _Scans = list[tuple[dict[str, Any], list[Any]]]
 def _build(known: list[dict[str, Any]], scans: _Scans) -> list[Any]:
     build = ImageBuild(known, [run for run, _ in scans])
     found = {run["commit_key"]: findings for run, findings in scans}
-    for run in visible_runs([run for run, _ in scans]):
-        build.add(run, found[run["commit_key"]])
+    for run, shown in build_order([run for run, _ in scans]):
+        (build.add if shown else build.add_hidden)(run, found[run["commit_key"]])
     return sorted(build.rows(), key=period_id)
 
 
@@ -526,11 +527,13 @@ def test_two_scanners_with_one_time_at_the_retention() -> None:
     assert _build(known, scans[2:]) == known
 
 
-def _random_scans(rng: random.Random, *, cross: bool) -> _Scans:
+def _random_scans(rng: random.Random, *, cross: bool, ahead: bool = False) -> _Scans:
     scans: _Scans = []
     for n in range(8):
         for scanner, minute in (("trivy", 0), ("grype", 30)):
             move = rng.randrange(-29, 30) if cross else 0
+            if ahead and rng.random() < 0.2:  # later than the next scans of its scanner
+                move += rng.randrange(26, 60) * 60
             at = datetime.fromisoformat(_at(1 + n)) + timedelta(minutes=minute + move + 60)
             found = [
                 _finding(f"{scanner}-{i}", cve=f"CVE-2026-000{i % 2}", cvss=rng.randrange(1, 3))
@@ -541,14 +544,18 @@ def _random_scans(rng: random.Random, *, cross: bool) -> _Scans:
     return scans
 
 
-@pytest.mark.parametrize("cross", [False, True], ids=["in order", "crossed"])
-def test_random_scans_and_a_retention(cross: bool) -> None:
+@pytest.mark.parametrize(
+    ("cross", "ahead"),
+    [(False, False), (True, False), (True, True)],
+    ids=["in order", "crossed", "clock ahead"],
+)
+def test_random_scans_and_a_retention(cross: bool, ahead: bool) -> None:
     """The scans arrive in one order and have times in another one. The retention drops the ones
     that arrived first. The rows that the image has must stay, also over a second build."""
     changed = 0
     for seed in range(400):
         rng = random.Random(seed)
-        scans = _random_scans(rng, cross=cross)
+        scans = _random_scans(rng, cross=cross, ahead=ahead)
         full = _build([], scans)
         left = scans[rng.randrange(1, 13) :]
         assert _build(full, left) == full, seed
@@ -586,6 +593,30 @@ def test_random_scans_and_a_late_one_after_a_retention() -> None:
         rows = _build(known, [*left, late])
         assert told(rows) == told(_build([], [*scans, late])), seed
         assert _build(rows, [*left, late]) == rows, seed
+
+
+def test_the_first_seen_time_and_the_clock_count_each_scan() -> None:
+    """Also a scan that no time shows as the latest one, because its clock was ahead."""
+    hidden = 0
+    for seed in range(400):
+        scans = _random_scans(random.Random(seed), cross=True, ahead=True)
+        first: dict[str, str] = {}
+        clock: dict[str, str] = {}
+        for run, findings in scans:
+            for f in findings:
+                for known, key in ((first, f["finding_key"]), (clock, f["vuln_id"])):
+                    known[key] = min(known.get(key, run["@timestamp"]), run["@timestamp"])
+        rows = _build([], scans)
+        assert {r["finding_key"]: r["first_seen_at"] for r in rows} == first, seed
+        assert {r["cve_id"]: r["sla_clock_at"] for r in rows} == clock, seed
+        hidden += sum(not shown for _, shown in build_order([run for run, _ in scans]))
+        # the ingest writes the next scan from the open rows alone. It must give the same rows
+        next_run = _run(99, _at(20))
+        want = _build([], [*scans, (next_run, scans[0][1])])
+        change = compare_scan(next_run, scans[0][1], [r for r in rows if r["valid_to"] == OPEN_END])
+        got = {r["finding_key"]: r["first_seen_at"] for r in change.new}
+        assert got.items() <= {r["finding_key"]: r["first_seen_at"] for r in want}.items(), seed
+    assert hidden > 100
 
 
 def test_two_runs_with_one_order_give_one_answer() -> None:
@@ -694,7 +725,8 @@ async def test_the_rows_at_each_time_are_the_rows_of_the_rebuild(real_os: Any, s
             seen[row["present"]] += 1
             assert {f: row[f] for f in _SAME} == {f: want[f] for f in _SAME}, t
             assert _ms(row["first_seen_at"]) == _ms(want["first_seen_at"]), t
-            if not row["present"]:
+            # the history gives such a finding a resolved time from before its last scan
+            if not row["present"] and seed != "clock_ahead":
                 assert _ms(row["valid_from"]) == _ms(want["resolved_at"]), t
             if want["state"] not in HANDLED_STATES:  # triage is not in the rows
                 verdict = verdicts[row["finding_key"]]

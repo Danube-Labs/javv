@@ -7,9 +7,11 @@ other half: when a read must not use the rows, and what it gives while the inges
 import asyncio
 import base64
 import json
+from collections import Counter
 from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import structlog
@@ -19,7 +21,7 @@ from backend.core.metrics import PAST_TIME_HISTORY_READS
 from backend.core.settings import get_settings
 from backend.jobs import periods_sync
 from backend.query import as_of_periods, as_of_t
-from backend.query.as_of_periods import NotFromPeriods, ScanInWork, _usable, check_sort_value
+from backend.query.as_of_periods import NotFromPeriods, ScanInWork, _usable
 from backend.query.as_of_t import AsOfTQuery
 from backend.query.search import SearchFilters
 from backend.snapshots import period_sync
@@ -121,26 +123,6 @@ def test_a_plain_scan_in_work_leaves_only_its_scanner_as_before_it() -> None:
         ScanInWork("sha256:a", "grype", T - 3 * hour),
     ]
     assert _look(_check(), _state(later)) == []  # it changes nothing at T
-
-
-@pytest.mark.parametrize(
-    ("sort", "good", "bad"),
-    [
-        ("severity_rank", [0, 5], [None, True, 2.5, "5", 400, [1]]),
-        ("first_seen_at", [0, 1_790_000_000_000], [None, "2026-11-02", 2**60, 1.5]),
-        (
-            "cvss",
-            [0, 9.8, "Infinity"],
-            [None, False, "x", 1e39, 10**400, float("nan"), -float("inf")],
-        ),
-    ],
-)
-def test_the_sort_value_of_a_cursor(sort: str, good: list[Any], bad: list[Any]) -> None:
-    for value in good:
-        check_sort_value(sort, value)
-    for value in bad:
-        with pytest.raises(ValueError, match="invalid cursor"):
-            check_sort_value(sort, value)
 
 
 # --- the reads on a store -------------------------------------------------------------------
@@ -292,6 +274,37 @@ async def test_a_late_scan_and_an_image_that_waits(checked: Image, lines: list[A
     assert lines[-1]["history_reason"] == "image_waits"
 
 
+@requires_opensearch
+async def test_a_read_right_after_a_push_shows_one_scan(checked: Image, lines: list[Any]) -> None:
+    # no refresh here: the push itself must make its scan record searchable, also with no kept
+    # copies, as in all tests
+    for n in range(3, 7):
+        scan = _scan(n, 6 * n, _f("1-a", cvss=float(n)), scanner="grype")
+        await checked.push(scan)
+        page = await _page(checked, scan.last_seen_at + timedelta(minutes=1))
+        assert lines[-1]["path"] == "periods"
+        (row,) = page["data"]
+        assert (row["cvss"], row["last_scan_order"]) == (float(n), n)
+
+
+@requires_opensearch
+async def test_a_time_near_the_year_1(checked: Image, lines: list[Any]) -> None:
+    t = datetime(1, 1, 5, tzinfo=UTC)
+    page = await _page(checked, t, filters=_of(checked, overdue=False))
+    assert page["data"] == [] and lines[-1]["path"] == "periods"
+
+
+@requires_opensearch
+async def test_the_scan_record_goes_during_the_read(checked: Image, lines: list[Any]) -> None:
+    await checked.client.delete_by_query(
+        index=f"{checked.prefix}javv-scan-events-{checked.cluster}",
+        body={"query": {"term": {"image_digest": checked.digest}}},
+        params={"refresh": "true"},
+    )
+    await _page(checked)
+    assert (lines[-1]["path"], lines[-1]["history_reason"]) == ("present_rows", "before_history")
+
+
 async def _reason(image: Image, lines: list[Any], **kw: Any) -> Any:  # noqa: F811
     """The reason in the end line and in the metric, which must agree."""
 
@@ -424,6 +437,88 @@ async def test_each_read_closes_what_it_opened(
     assert seen == {"open": 6, "closed": 6}
 
 
+@requires_opensearch
+@pytest.mark.usefixtures("no_cache")
+async def test_a_read_that_waits_closes_the_view_of_each_try(
+    checked: Image, lines: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(as_of_periods, "WAIT_S", 0.5)
+    with _stop(checked.client, 10, after=True), pytest.raises(Killed):
+        await checked.push(_MOVES)
+    await _refresh(checked)
+    transport = checked.client.transport
+    real, seen = transport.perform_request, {"open": 0, "closed": 0}
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        if "point_in_time" in url:
+            seen["closed" if method == "DELETE" else "open"] += 1
+        return await real(method, url, *args, **kwargs)
+
+    monkeypatch.setattr(transport, "perform_request", request)
+    t = _MOVES.last_seen_at + timedelta(minutes=1)
+    assert await _reason(checked, lines, t=t) == ("present_rows", "scan_in_work")
+    assert seen["open"] == seen["closed"] >= 3
+
+
+@requires_opensearch
+async def test_a_view_that_does_not_close_does_not_fail_the_read(
+    checked: Image, lines: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport = checked.client.transport
+    real = transport.perform_request
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        if "point_in_time" in url and method == "DELETE":
+            raise TransportError(500, "a fault of the store", {})
+        return await real(method, url, *args, **kwargs)
+
+    monkeypatch.setattr(transport, "perform_request", request)
+    assert await _reason(checked, lines) == ("periods", None)
+
+
+@requires_opensearch
+async def test_each_search_refuses_a_part_of_the_answer(
+    checked: Image, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # with a shard that does not answer, OpenSearch gives 200 and the rest: wrong counts, no sign
+    transport = checked.client.transport
+    real, seen = transport.perform_request, Counter[str]()
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        params = kwargs.get("params") or {}
+        if "point_in_time" in url and method == "POST":
+            seen["view"] += 1
+            assert params["allow_partial_pit_creation"] in ("false", b"false")
+        elif url == "/_search":
+            seen["rows"] += 1
+            assert params["allow_partial_search_results"] in ("false", b"false")
+        elif "audit-log" in url and "event_id" in str(kwargs["body"]["sort"][0]):
+            seen["triage"] += 1
+            assert params["allow_partial_search_results"] in ("false", b"false")
+        return await real(method, url, *args, **kwargs)
+
+    monkeypatch.setattr(transport, "perform_request", request)
+    await _all_reads(checked, T, AsOfTQuery())
+    assert set(seen) == {"view", "rows", "triage"}
+
+
+async def test_a_top_list_keeps_each_value_of_a_slice() -> None:
+    """OpenSearch searches a shard in slices, and each one keeps `shard_size` values. With the
+    default, the top 32 of a large cluster can be wrong. A small test store has one slice."""
+    sent: list[dict[str, Any]] = []
+
+    class _Store(as_of_periods.PeriodsAt):
+        async def _search(self, body: dict[str, Any]) -> dict[str, Any]:
+            sent.append(body["aggs"])
+            return {"aggregations": {"images": {"buckets": []}}}
+
+    rows = _Store(cast(Any, None), "c", T, "", lambda _: nullcontext())
+    for name in ("image_repo", "tag", "ptype"):
+        assert (await rows._facet(name, None))["terms"]["shard_size"] == 50_000
+    await rows.top_images(SearchFilters(), [f"sha256:{i}" for i in range(300)])
+    assert sent[0]["images"]["terms"]["shard_size"] == 300
+
+
 # --- the cursor -----------------------------------------------------------------------------
 
 
@@ -494,17 +589,34 @@ async def test_a_walk_that_changes_its_reader(
 
 
 @requires_opensearch
-async def test_a_changed_cursor_is_refused(many: Image) -> None:
-    page = await _page(many, sort="cvss", size=1)
+@pytest.mark.parametrize("sort", ["severity_rank", "first_seen_at", "cvss"])
+async def test_a_changed_cursor_never_gives_a_fault_of_the_server(many: Image, sort: str) -> None:
+    page = await _page(many, sort=sort, size=1)
     good = _payload(page["next_cursor"])
-    assert good["v"] == "Infinity"  # the rows with no score come first
-    for change in ({"v": None}, {"v": "x"}, {"v": 1e39}, {"k": 7}, {"k": None}, {"s": "epss"}):
+    if sort == "cvss":
+        assert good["v"] == "Infinity"  # the rows with no score come first
+    refused = [{"k": 7}, {"k": None}, {"k": "\ud800"}, {"v": "x"}, {"v": None}, {"s": "epss"}]
+    for change in refused:
         with pytest.raises(ValueError, match="invalid cursor"):
-            await _page(many, sort="cvss", size=1, cursor=_cursor(good | change))
-    # values that OpenSearch takes, at the limits of the check
-    for sort, value in (("severity_rank", 127), ("first_seen_at", 2**53 - 1), ("cvss", -9e29)):
-        cursor = _cursor({"k": "x", "s": sort, "o": "desc", "v": value})
-        await _page(many, sort=sort, size=1, cursor=cursor)
+            await _page(many, sort=sort, size=1, cursor=_cursor(good | change))
+    # OpenSearch takes some of these. The answer is then a page, or a refused cursor
+    for value in (
+        [1],
+        {"a": 1},
+        True,
+        2.5,
+        "5",
+        -1,
+        2**70,
+        10**400,
+        1e39,
+        float("nan"),
+        float("-inf"),
+    ):
+        try:
+            await _page(many, sort=sort, size=1, cursor=_cursor(good | {"v": value}))
+        except ValueError as refusal:
+            assert str(refusal) == "invalid cursor", value
 
 
 # --- the number of clauses ------------------------------------------------------------------

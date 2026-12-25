@@ -70,7 +70,6 @@ from backend.query.as_of_periods import (
     SORTS,
     NotFromPeriods,
     PeriodsAt,
-    check_sort_value,
     periods_at,
 )
 from backend.query.as_of_rows import (
@@ -1242,8 +1241,8 @@ class AsOfTQuery:
                 raise ValueError("invalid cursor")
             if "v" not in after:
                 return None
-            check_sort_value(sort, after["v"])
-            if not isinstance(after.get("k"), str):
+            # OpenSearch refuses other wrong values with a 400, but an empty one stops it (a 500)
+            if not isinstance(after.get("k"), str) or after["v"] is None:
                 raise ValueError("invalid cursor")
             search_after = [after["v"], after["k"]]
         found = await self._from_periods(

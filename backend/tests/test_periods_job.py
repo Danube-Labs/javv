@@ -1064,6 +1064,41 @@ async def test_the_time_from_which_the_history_is_complete(
     assert rows > today
 
 
+async def test_an_image_with_no_scan_left_goes_although_the_oldest_time_stays(
+    image: Image,  # noqa: F811
+    sync: Sync,
+) -> None:
+    kept = image.new()
+    await image.push(_scan(1, 6, _f("1-a")))
+    await _new_indices(image)
+    await kept.push(_scan(1, 1, _f("2-a")))  # it arrives later, with an older time
+    await sync()
+    await _drop_indices(image, records=True)
+    await sync()
+    assert (await image.rows(), await image.state()) == ([], {})
+    rows, today = await _found_at(image, _hour(12))
+    assert rows == today and len(rows) == 1
+
+
+async def test_a_lost_scan_between_two_scans_that_are_left(image: Image, sync: Sync) -> None:  # noqa: F811
+    await image.push(_scan(1, 4, _f("1-a")))
+    await image.push(_scan(3, 10, _f("2-a")))
+    await _new_indices(image)
+    await image.push(_scan(2, 9, _f("3-a")))  # a late one: it goes into the new index
+    await image.push(_scan(4, 16, _f("4-a")))
+    await sync()
+    await _drop_indices(image, records=True)
+    await sync()
+    # the scan 2 is there at 9:00. But at 12:00 the rows show the scan 3, which the history lost
+    got = await _history_from(image)
+    assert got is not None and datetime.fromisoformat(got) == _hour(16)
+    for hour in (16, 20):
+        rows, today = await _found_at(image, _hour(hour))
+        assert rows == today, hour
+    rows, today = await _found_at(image, _hour(12))
+    assert rows != today
+
+
 async def test_a_new_scan_makes_the_history_complete_again(image: Image, sync: Sync) -> None:  # noqa: F811
     for env in _FIVE:
         await image.push(env)
@@ -1076,6 +1111,39 @@ async def test_a_new_scan_makes_the_history_complete_again(image: Image, sync: S
     await sync()
     got = await _history_from(image)
     assert got is not None and datetime.fromisoformat(got) == _hour(36)
+
+
+@pytest.mark.parametrize("seed", range(6))
+async def test_from_the_edge_on_the_rows_and_the_history_are_equal(
+    image: Image,  # noqa: F811
+    sync: Sync,
+    seed: int,
+) -> None:
+    """Late scans, clocks that are ahead, clean scans and images that stop, over a retention."""
+    rng = random.Random(seed)
+    images, orders = [image, image.new(), image.new()], Counter[str]()
+    ends = [rng.randrange(6, 30) for _ in images]
+    hours: list[float] = []
+    for n in range(30):
+        if n in (10, 20):
+            await _new_indices(image)
+        which = rng.choice([i for i, end in enumerate(ends) if n < end] or [0])
+        scanner = rng.choice(["trivy", "grype"])
+        orders[scanner] += 1
+        hours.append(max(0.5, n + rng.choice([0, 0, 0, 0.4, -3.3, 4.7])))
+        found = [_f(f"{k}-a") for k in range(4) if rng.random() < 0.6]
+        await images[which].push(_scan(orders[scanner], hours[-1], *found, scanner=scanner))
+    await sync()
+    await _drop_indices(image, records=seed % 2 == 0)
+    await sync()
+    edge = datetime.fromisoformat(await _history_from(image) or _hour(0).isoformat())
+    compared = 0
+    for hour in sorted({*hours, *(h + 0.01 for h in hours)}):
+        if _hour(hour) >= edge:
+            rows, today = await _found_at(image, _hour(hour))
+            assert rows == today, hour
+            compared += 1
+    assert compared or edge == datetime.fromisoformat(OPEN_END)
 
 
 async def test_the_edge_stays_while_the_history_does_not_change(
