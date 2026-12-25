@@ -67,7 +67,7 @@ supply_chain:
   # renovate: datasource=github-releases depName=gitleaks/gitleaks extractVersion=^v(?<version>.+)$
   gitleaks: "8.30.1"
   # renovate: datasource=docker depName=anchore/syft
-  syft: "v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a"
+  syft: "v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03"
   # the scanner-images self-scan; check-versions.sh holds its tag equal to scanners.grype.current,
   # and Renovate moves the two in one PR
   # renovate: datasource=docker depName=anchore/grype
