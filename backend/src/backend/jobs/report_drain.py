@@ -43,7 +43,7 @@ from backend.query.search import LIST_FILTER_FIELDS, SearchFilters, one_value_as
 from backend.reports.claim import ClaimedJob, claim_next
 from backend.reports.lease import finalize, heartbeat
 from backend.reports.models import DONE, FAILED, NOTIFICATIONS_INDEX
-from backend.reports.storage import ExportTooLarge, FencedOut, write_chunks
+from backend.reports.storage import CHUNK_BYTES, ExportTooLarge, FencedOut, write_chunks
 from backend.triage.bulk import (
     apply_bulk_triage,
     count_risk_accepted,
@@ -145,7 +145,7 @@ async def _vex_pieces(
             doc async for doc in sweep_findings(client, cluster_id=cluster_id, filters=filters)
         ]
     serialize = to_openvex if fmt == "openvex" else to_cyclonedx
-    yield json.dumps(
+    text = json.dumps(
         serialize(
             findings,
             cluster_id=cluster_id,
@@ -153,6 +153,9 @@ async def _vex_pieces(
             generated_at=datetime.now(UTC),
         )
     )
+    # in parts: OpenSearch refuses a document with a text of more than 50,000,000 characters
+    for start in range(0, len(text), CHUNK_BYTES):
+        yield text[start : start + CHUNK_BYTES]
 
 
 async def _ring_bell(client: AsyncOpenSearch, job: ClaimedJob, *, prefix: str = "") -> None:

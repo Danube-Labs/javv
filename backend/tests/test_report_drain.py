@@ -158,6 +158,31 @@ async def test_drain_vex_export_is_valid_json_per_scanner(client) -> None:
     assert len(vex["statements"]) == 2  # one per finding, single scanner (sacred)
 
 
+async def test_a_large_vex_export_has_more_than_one_chunk(client, monkeypatch) -> None:
+    """OpenSearch refuses a document with a text of more than 50,000,000 characters. A VEX file is
+    one JSON document, and the drain stored it as one text, so a large VEX export always failed."""
+    import json
+
+    import backend.jobs.report_drain as report_drain
+    import backend.reports.storage as storage
+
+    for module in (report_drain, storage):
+        monkeypatch.setattr(module, "CHUNK_BYTES", 1_000)
+    cluster_id = f"c-drainvex-{uuid.uuid4().hex[:8]}"
+    await _seed_findings(client, cluster_id, 10)
+    report_id = await _enqueue(
+        client, cluster_id, params=ExportParams(format="cyclonedx", scanner="trivy").model_dump()
+    )
+    job = await claim_next(client, worker="w-drain", report_id=report_id)
+    assert job is not None and await run_job(client, job) is True
+
+    doc = await _report(client, report_id)
+    chunks = [d async for d in stream_chunks(client, report_id, doc["attempt_id"])]
+    assert doc["chunk_count"] == len(chunks) > 2
+    assert {len(c) for c in chunks[:-1]} == {1_000} and len(chunks[-1]) <= 1_000
+    assert len(json.loads("".join(chunks))["vulnerabilities"]) == 10
+
+
 async def test_over_the_byte_ceiling_fails_the_job(client, monkeypatch) -> None:
     from backend.core.settings import get_settings
 
