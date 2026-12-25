@@ -21,6 +21,7 @@ from opensearchpy import AsyncOpenSearch, NotFoundError
 from backend.query.cpu import PAUSE_EVERY, Step, run_all, run_cpu
 from backend.query.paging import search_to_exhaustion
 from backend.query.pit import _ROW_PAGE, _TERMS_CHUNK, _lte
+from backend.snapshots.occurrences import occurrence_id
 
 # each page of the first seen composite visits every row of its batch of commit keys again, so
 # the read takes big batches and big pages: the default `index.max_terms_count` of OpenSearch, and
@@ -221,7 +222,13 @@ async def page_paths(
     paths: dict[tuple[str, str], Any] = {}
     need = [r for r in page if r.get("locations_total") and r["last_scan_run_id"]]
     for i in range(0, len(need), _TERMS_CHUNK):
-        batch = need[i : i + _TERMS_CHUNK]
+        # the exact history rows by their `_id`. All images of a scan cycle share one run id, so
+        # the finding keys and run ids of a batch also match rows of other scans, and OpenSearch
+        # loads each row that matches (issue 1429)
+        ids = [
+            occurrence_id(r["last_scan_run_id"], r["finding_key"])
+            for r in need[i : i + _TERMS_CHUNK]
+        ]
         hits = await search_to_exhaustion(
             client,
             index=f"{prefix}javv-finding-occurrences-{cluster_id}-*",
@@ -230,12 +237,7 @@ async def page_paths(
                     "bool": {
                         "filter": [
                             {"term": {"cluster_id": cluster_id}},
-                            {"terms": {"finding_key": sorted({r["finding_key"] for r in batch})}},
-                            {
-                                "terms": {
-                                    "scan_run_id": sorted({r["last_scan_run_id"] for r in batch})
-                                }
-                            },
+                            {"ids": {"values": ids}},
                         ]
                     }
                 },
@@ -245,7 +247,6 @@ async def page_paths(
             },
             params={"ignore_unavailable": "true"},
         )
-        # a finding can have a row in another run of the batch: only the row of its own run counts
         paths |= {(h["finding_key"], h["scan_run_id"]): h.get("locations") for h in hits}
 
     def _of(r: dict[str, Any]) -> Any:

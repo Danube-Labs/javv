@@ -23,8 +23,10 @@ from backend.query.search import SearchFilters, run_search
 from backend.services.ingest import build_docs, ingest_envelope
 from backend.sla.overdue import compute_overdue
 from backend.sla.policy import read_sla_policy
+from backend.snapshots.occurrences import occurrence_id
 from backend.triage.bulk import apply_bulk_triage
 from os_env import requires_opensearch
+from test_as_of_t_parity import all_rows
 
 GOLDEN = json.loads((Path(__file__).parent / "fixtures/envelope-trivy-golden.json").read_text())
 CLUSTER = GOLDEN["cluster_id"]
@@ -304,6 +306,13 @@ async def test_the_past_read_asks_the_store_for_the_paths_only_on_request(
         bodies.clear()
         return found
 
+    def asked(body: dict[str, Any]) -> list[str]:
+        [ids] = [f["ids"]["values"] for f in body["query"]["bool"]["filter"] if "ids" in f]
+        return sorted(ids)
+
+    def ids_of(rows: list[dict[str, Any]]) -> list[str]:
+        return sorted(occurrence_id(r["last_scan_run_id"], r["finding_key"]) for r in rows)
+
     # the rebuild: a snapshot of the gone rows (ruling Q5)
     snapshot: dict[str, Any] = {
         "cluster_id": CLUSTER,
@@ -313,23 +322,24 @@ async def test_the_past_read_asks_the_store_for_the_paths_only_on_request(
         "prefix": prefix,
     }
     gone = SearchFilters(present=False)
-    await READER.findings_snapshot(client, filters=gone, **snapshot)
+    await all_rows(READER.findings_snapshot(client, filters=gone, **snapshot))
     assert all(h.get("_source") == {"excludes": ["locations"]} for h in last_rows())
-    await READER.findings_snapshot(client, filters=gone, locations=True, **snapshot)
+    await all_rows(READER.findings_snapshot(client, filters=gone, locations=True, **snapshot))
     assert all("_source" not in h for h in last_rows())
 
     # the snapshot of an export reads the present rows without the paths, then the paths of
     # its rows (issue 1318, slice 6)
     present = SearchFilters(present=True)
-    plain = await READER.findings_snapshot(client, filters=present, **snapshot)
+    plain = await all_rows(READER.findings_snapshot(client, filters=present, **snapshot))
     assert all(b.get("_source") == {"excludes": ["locations"]} for b in present_rows(keep=True))
     assert not paths_reads()
     assert all(d["locations_total"] == 1 and d["locations"] is None for d in plain)
-    full = await READER.findings_snapshot(client, filters=present, locations=True, **snapshot)
+    full = await all_rows(
+        READER.findings_snapshot(client, filters=present, locations=True, **snapshot)
+    )
     assert all(b.get("_source") == {"excludes": ["locations"]} for b in present_rows(keep=True))
     [paths] = paths_reads()
-    keys = next(f["terms"]["finding_key"] for f in paths["query"]["bool"]["filter"] if "terms" in f)
-    assert sorted(keys) == sorted(d["finding_key"] for d in full)
+    assert asked(paths) == ids_of(full)
     assert all(d["locations"] == ["usr/bin/a"] for d in full)
 
     # the page reads the present rows of the latest runs (issue 1318, slice 4)
@@ -352,8 +362,7 @@ async def test_the_past_read_asks_the_store_for_the_paths_only_on_request(
     page = await READER.findings_page(client, locations=True, **page_kw)
     assert all(b.get("_source") == {"excludes": ["locations"]} for b in present_rows(keep=True))
     [paths] = paths_reads()
-    keys = next(f["terms"]["finding_key"] for f in paths["query"]["bool"]["filter"] if "terms" in f)
-    assert sorted(keys) == sorted(d["finding_key"] for d in page["data"])
+    assert asked(paths) == ids_of(page["data"])
     assert all(d["locations"] == ["usr/bin/a"] for d in page["data"])
 
 
@@ -875,14 +884,16 @@ async def test_snapshot_matches_the_page_walk_from_one_reconstruction(
 
     monkeypatch.setattr(AsOfTQuery, "_present", _counted)
 
-    snapshot = await READER.findings_snapshot(
-        client,
-        cluster_id=CLUSTER,
-        t=seeded["t1"],
-        filters=SearchFilters(present=True),
-        sort="severity_rank",
-        order="desc",
-        prefix=prefix,
+    snapshot = await all_rows(
+        READER.findings_snapshot(
+            client,
+            cluster_id=CLUSTER,
+            t=seeded["t1"],
+            filters=SearchFilters(present=True),
+            sort="severity_rank",
+            order="desc",
+            prefix=prefix,
+        )
     )
     assert calls == 1  # one read of the rows for the whole sweep
 
@@ -1731,8 +1742,8 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         "findings_page": lambda: READER.findings_page(
             client, filters=f, sort="severity_rank", order="desc", size=5, cursor=None, **base
         ),
-        "findings_snapshot": lambda: READER.findings_snapshot(
-            client, filters=f, sort="severity_rank", order="desc", **base
+        "findings_snapshot": lambda: all_rows(
+            READER.findings_snapshot(client, filters=f, sort="severity_rank", order="desc", **base)
         ),
         "findings_facets": lambda: READER.findings_facets(client, filters=f, fields=None, **base),
         "findings_groups": lambda: READER.findings_groups(
@@ -1765,7 +1776,9 @@ async def test_each_past_read_logs_a_start_line_and_an_end_line_with_its_steps(
         )
         # issue 1349: only a rebuild of the history gives the count of the runs that it read
         rebuilt = {"runs"} if read == "trends_findings" else set()
-        assert set(line) == _LINE_FIELDS | {"wait_ms"} | steps | rebuilt, read
+        # the caller of an export takes its rows during the read (issue 1429)
+        written = {"write_ms"} if read == "findings_snapshot" else set()
+        assert set(line) == _LINE_FIELDS | {"wait_ms"} | steps | rebuilt | written, read
         if rebuilt:
             assert line["runs"] == 2  # the two runs of the one scanner and image
         assert line["shared"] is False
@@ -2348,8 +2361,10 @@ async def test_the_reads_do_not_change_the_shared_rows(
     f = SearchFilters()
     await asyncio.gather(
         *(read() for read in _screen(base["t"])),
-        READER.findings_snapshot(
-            cast(Any, None), filters=f, sort="severity_rank", order="asc", **base
+        all_rows(
+            READER.findings_snapshot(
+                cast(Any, None), filters=f, sort="severity_rank", order="asc", **base
+            )
         ),
         READER.findings_groups(
             cast(Any, None), filters=f, by="cve_id", size=2, cursor=None, **base

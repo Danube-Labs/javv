@@ -158,6 +158,59 @@ async def test_drain_vex_export_is_valid_json_per_scanner(client) -> None:
     assert len(vex["statements"]) == 2  # one per finding, single scanner (sacred)
 
 
+async def test_a_large_vex_export_has_more_than_one_chunk(client, monkeypatch) -> None:
+    """OpenSearch refuses a document with a text of more than 50,000,000 characters. A VEX file is
+    one JSON document, and the drain stored it as one text, so a large VEX export always failed."""
+    import json
+
+    import backend.jobs.report_drain as report_drain
+    import backend.reports.storage as storage
+
+    for module in (report_drain, storage):
+        monkeypatch.setattr(module, "CHUNK_BYTES", 1_000)
+    cluster_id = f"c-drainvex-{uuid.uuid4().hex[:8]}"
+    await _seed_findings(client, cluster_id, 20)
+    report_id = await _enqueue(
+        client, cluster_id, params=ExportParams(format="cyclonedx", scanner="trivy").model_dump()
+    )
+    job = await claim_next(client, worker="w-drain", report_id=report_id)
+    assert job is not None and await run_job(client, job) is True
+
+    doc = await _report(client, report_id)
+    real, pages = client.search, []
+
+    async def search(**kwargs: Any) -> Any:
+        answer = await real(**kwargs)
+        pages.append(len(answer["hits"]["hits"]))
+        return answer
+
+    monkeypatch.setattr(client, "search", search)
+    chunks = [d async for d in stream_chunks(client, report_id, doc["attempt_id"])]
+    # a download holds one page of parts in the backend, never the whole file
+    assert max(pages) == 4 < doc["chunk_count"] == len(chunks) == sum(pages)
+    assert {len(c) for c in chunks[:-1]} == {1_000} and len(chunks[-1]) <= 1_000
+    assert len(json.loads("".join(chunks))["vulnerabilities"]) == 20
+
+
+async def test_the_drain_pauses_after_each_500_rows(monkeypatch) -> None:
+    import backend.jobs.report_drain as report_drain
+
+    pauses: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        pauses.append(seconds)
+
+    async def rows():
+        for i in range(1_250):
+            yield str(i)
+
+    monkeypatch.setattr(report_drain.asyncio, "sleep", sleep)
+    for sleep_ms, want in ((200, [0.2, 0.2]), (0, [])):
+        pauses.clear()
+        assert len([p async for p in report_drain._throttled(rows(), sleep_ms)]) == 1_250
+        assert pauses == want
+
+
 async def test_over_the_byte_ceiling_fails_the_job(client, monkeypatch) -> None:
     from backend.core.settings import get_settings
 
@@ -305,6 +358,129 @@ async def test_a_scheduled_export_has_the_paths_of_a_finding_now_and_at_a_past_t
             for c in cells
             if c not in with_paths
         )
+
+
+@pytest.fixture
+async def past(client, monkeypatch):
+    """A cluster whose period rows the job checked, exports in pages of 5 rows,
+    and the number of views of the store that are open (issue 1429)."""
+    import json as _json
+    from pathlib import Path
+
+    import backend.query.as_of_t as as_of_t
+    from backend.jobs import periods_sync
+    from backend.models.envelope import IngestEnvelope
+    from backend.services.ingest import ingest_envelope
+    from backend.snapshots.period_build import build_image
+
+    golden = _json.loads(
+        (Path(__file__).parent / "fixtures/envelope-trivy-golden.json").read_text()
+    )
+    golden["cluster_id"] = cluster_id = f"c-drainpages-{uuid.uuid4().hex[:8]}"
+    golden["schema_version"] = 5
+    golden["findings"] = [
+        dict(f, locations=[f"usr/lib/{i}.so"]) for i, f in enumerate(golden["findings"])
+    ]
+    await ingest_envelope(client, IngestEnvelope.model_validate(golden))
+    waiting, _ = await periods_sync._check(client, cluster_id, "", all_images=False)
+    for digest in waiting:
+        assert await build_image(client, cluster_id, digest)
+    series = ("javv-scan-events", "javv-finding-occurrences", "javv-finding-periods")
+    for name in series:
+        await client.indices.refresh(index=f"{name}-{cluster_id}*")
+    monkeypatch.setattr(as_of_t, "_EXPORT_PAGE", 5)
+
+    transport, views = client.transport, {"opened": 0, "open": 0}
+    real = transport.perform_request
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        if "point_in_time" in url:
+            views["open"] += 1 if method == "POST" else -1
+            views["opened"] += method == "POST"
+        return await real(method, url, *args, **kwargs)
+
+    monkeypatch.setattr(transport, "perform_request", request)
+    return cluster_id, views
+
+
+@pytest.mark.parametrize("fmt", ["csv", "openvex", "cyclonedx"])
+async def test_an_export_from_the_period_rows_has_the_bytes_of_the_history(
+    client, past, monkeypatch, fmt: Any
+) -> None:
+    import structlog
+
+    import backend.jobs.report_drain as report_drain
+    import backend.query.as_of_t as as_of_t
+    from backend.core.settings import get_settings
+
+    cluster_id, views = past
+    capture = structlog.testing.LogCapture()
+    monkeypatch.setattr(as_of_t, "log", structlog.wrap_logger(None, processors=[capture]))
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 1, tzinfo=tz)  # a VEX file holds the time when JAVV made it
+
+    monkeypatch.setattr(report_drain, "datetime", _Clock)
+    t = datetime.now(UTC).isoformat()
+    params = ExportParams(format=fmt, scanner="trivy").model_dump()
+    files = []
+    for on in (True, False):
+        monkeypatch.setattr(get_settings(), "past_time_periods", on)
+        report_id = await _enqueue(client, cluster_id, as_of_t=t, params=params)
+        job = await claim_next(client, worker="w-drain", report_id=report_id)
+        assert job is not None and await run_job(client, job) is True
+        doc = await _report(client, report_id)
+        files.append(
+            "".join([d async for d in stream_chunks(client, report_id, doc["attempt_id"])])
+        )
+    assert files[0] == files[1]
+    assert "usr/lib/3.so" in files[0] or fmt == "openvex"
+    ends = [e for e in capture.entries if e["event"] == "past-time read"]
+    assert [e["path"] for e in ends] == ["periods", "present_rows"]
+    assert ends[0]["rows"] == ends[1]["rows"] > 5
+    assert views == {"opened": 1, "open": 0}
+
+
+@pytest.mark.parametrize("stop", ["too large", "lease lost", "store fault"])
+async def test_an_export_that_stops_early_closes_its_view_of_the_period_rows(
+    client, past, monkeypatch, stop: str
+) -> None:
+    import backend.jobs.report_drain as report_drain
+    import backend.reports.storage as storage
+    from backend.core.settings import get_settings
+
+    cluster_id, views = past
+    at_the_stop: list[int] = []
+    if stop == "too large":
+        monkeypatch.setattr(get_settings(), "export_max_bytes", 1_000)
+    else:
+        monkeypatch.setattr(storage, "CHUNK_BYTES", 1_000)
+
+        async def lost(*_: Any, **__: Any) -> bool:
+            at_the_stop.append(views["open"])
+            if stop == "store fault":
+                raise RuntimeError("a fault of the store")
+            return False
+
+        monkeypatch.setattr(report_drain, "heartbeat", lost)
+    real = report_drain.finalize
+
+    async def finalize(*args: Any, **kwargs: Any) -> Any:
+        # the view closes before the job gets its end state, not when Python deletes the reader
+        assert views["open"] == 0
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(report_drain, "finalize", finalize)
+    report_id = await _enqueue(client, cluster_id, as_of_t=datetime.now(UTC).isoformat())
+    job = await claim_next(client, worker="w-drain", report_id=report_id)
+    assert job is not None and await run_job(client, job) is False
+    assert views == {"opened": 1, "open": 0}
+    assert at_the_stop == ([] if stop == "too large" else [1])  # the rows did not end before it
+    assert (await _report(client, report_id))["status"] == (
+        RUNNING if stop == "lease lost" else FAILED
+    )
 
 
 async def test_as_of_t_export_with_an_unanswerable_filter_fails_loud(client) -> None:

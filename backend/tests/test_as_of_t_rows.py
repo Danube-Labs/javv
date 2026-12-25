@@ -27,6 +27,7 @@ from backend.query.as_of_rows import (
 from backend.query.as_of_t import AsOfTQuery, _Steps
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters
+from backend.snapshots.occurrences import occurrence_id
 from os_env import requires_opensearch
 from test_as_of_t_parity import (
     CLUSTER,
@@ -43,6 +44,7 @@ from test_as_of_t_parity import (
     _seed_humans_over_time,
     _seed_rollover_retry,
     _seed_two_scanners,
+    all_rows,
 )
 from test_as_of_t_reader import _capture
 
@@ -348,8 +350,8 @@ async def test_the_paths_read_takes_the_rows_in_batches(
     real = as_of_rows.search_to_exhaustion
 
     async def spy(client: AsyncOpenSearch, **kw: Any) -> list[dict[str, Any]]:
-        terms = [f["terms"] for f in kw["body"]["query"]["bool"]["filter"] if "terms" in f]
-        batches.extend(len(t["finding_key"]) for t in terms if "finding_key" in t)
+        ids = [f["ids"] for f in kw["body"]["query"]["bool"]["filter"] if "ids" in f]
+        batches.extend(len(i["values"]) for i in ids)
         return await real(client, **kw)
 
     monkeypatch.setattr(as_of_rows, "_TERMS_CHUNK", 2)
@@ -359,6 +361,45 @@ async def test_the_paths_read_takes_the_rows_in_batches(
     assert {r["finding_key"]: r["locations"] for r in got} == want
     assert batches == [2] * (len(rows) // 2) + [1] * (len(rows) % 2)
     assert all(r["locations"] is None for r in rows)  # the shared rows stay as they are
+
+
+async def test_the_paths_read_loads_only_its_own_rows(
+    real_os: tuple[AsyncOpenSearch, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All images of a scan cycle share one run id. Here the last scan of one image is of cycle
+    2, and the last scan of the other image is of cycle 1. The read of the paths must not load
+    the rows of the first image in cycle 1: on a large store they took most of the time of an
+    export (issue 1429)."""
+    client, prefix = real_os
+
+    def _with(path: str) -> dict[str, Any]:
+        found = [dict(f, locations=[path]) for f in GOLDEN["findings"]]
+        return {"schema_version": 5, "findings": found}
+
+    second = {"image_digest": DIGEST_2, "image_ref": "app:2.0"}
+    await _ingest(client, prefix, _scan(None, 1, **_with("one/old")))
+    await _ingest(client, prefix, _scan(None, 1, **second, **_with("two")))
+    await _ingest(client, prefix, _scan(None, 2, **_with("one/new")))
+    t = await _mark()
+    await _refresh(client, prefix)
+    rows = await AsOfTQuery()._present(
+        client, CLUSTER, t, steps=_Steps("test", CLUSTER, t), prefix=prefix
+    )
+    loaded: list[Any] = []
+    real = as_of_rows.search_to_exhaustion
+
+    async def spy(client: AsyncOpenSearch, **kw: Any) -> list[dict[str, Any]]:
+        hits = await real(client, **kw)
+        loaded.extend(hits)
+        return hits
+
+    monkeypatch.setattr(as_of_rows, "search_to_exhaustion", spy)
+    got = await as_of_rows.page_paths(client, CLUSTER, rows, prefix=prefix)
+
+    assert len({r["last_scan_run_id"] for r in rows}) == 2
+    assert len(loaded) == len(rows) == 2 * len(GOLDEN["findings"])
+    paths = {DIGEST: ["one/new"], DIGEST_2: ["two"]}
+    assert all(r["locations"] == paths[r["image_digest"]] for r in got)
 
 
 async def test_the_paths_read_asks_only_for_the_rows_that_have_paths(
@@ -387,8 +428,8 @@ async def test_the_paths_read_asks_only_for_the_rows_that_have_paths(
     real = as_of_rows.search_to_exhaustion
 
     async def spy(client: AsyncOpenSearch, **kw: Any) -> list[dict[str, Any]]:
-        terms = [f["terms"] for f in kw["body"]["query"]["bool"]["filter"] if "terms" in f]
-        asked.extend(k for t in terms for k in t.get("finding_key", []))
+        for f in kw["body"]["query"]["bool"]["filter"]:
+            asked.extend(f.get("ids", {}).get("values", []))
         return await real(client, **kw)
 
     monkeypatch.setattr(as_of_rows, "search_to_exhaustion", spy)
@@ -397,7 +438,8 @@ async def test_the_paths_read_asks_only_for_the_rows_that_have_paths(
     assert {r["finding_key"]: r["locations"] for r in got} == {
         r["finding_key"]: r["locations"] for r in rebuilt
     }
-    assert sorted(asked) == sorted(with_paths[:10])
+    of_scan = {r["finding_key"]: r["last_scan_run_id"] for r in rows}
+    assert sorted(asked) == sorted(occurrence_id(of_scan[k], k) for k in with_paths[:10])
     by_key = {r["finding_key"]: r["locations"] for r in got}
     assert by_key[with_paths[12]] == []
     assert sum(1 for v in by_key.values() if v is None) == 29  # the image of schema 4
@@ -465,7 +507,7 @@ async def _image_reads(
     return [
         await reader.findings_page(client, size=10, cursor=None, **order, **base),
         await reader.findings_facets(client, fields=None, **base),
-        await reader.findings_snapshot(client, **order, **base),
+        await all_rows(reader.findings_snapshot(client, **order, **base)),
         await reader.findings_groups(client, by="cve_id", size=50, cursor=None, **base),
         await reader.findings_top_images(client, digests=[f.image_digest or ""], **base),
         await reader.trends_new_findings(client, days=30, **base),

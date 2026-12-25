@@ -319,10 +319,10 @@ A **period row** holds the values of a finding from `valid_from` until `valid_to
 the rows with `valid_from <= T < valid_to`, so a read at a past time needs no rebuild of the history. The history
 stays the source: `snapshots/periods.py` builds these rows from it.
 
-**The ingest and the job `periods_sync` write it. `query/as_of_periods.py` reads it** for the page, the facets, the
-groups, the top images, the new findings and the findings trend at a past time (`JAVV_PAST_TIME_PERIODS`). Two reads
-stay on the history: the exports, and a page of gone findings with the sort on the last scan. In the ingest
-(`snapshots/period_sync.py`), each scan goes through these steps:
+**The ingest and the job `periods_sync` write it. `query/as_of_periods.py` reads it** at a past time
+(`JAVV_PAST_TIME_PERIODS`). These reads are the page, the facets, the groups, the top images, the new findings, the
+findings trend and the exports. One read stays on the history: a page of gone findings with the sort on the last scan. In
+the ingest (`snapshots/period_sync.py`), each scan goes through these steps:
 
 1. Before the commit record: the scan puts its mark into the state row of the image.
 2. After the commit record: the ingest compares the scan with the open rows. It writes the new rows, the end times and

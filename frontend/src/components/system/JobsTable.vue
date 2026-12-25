@@ -51,7 +51,7 @@ const COPY: Record<string, { icon: IconName; label: string; desc: string }> = {
   periods_sync: {
     icon: 'clock',
     label: 'Findings at a past time',
-    desc: 'Builds the findings of a past time from the scan history. The Findings screen and the Overview read them.',
+    desc: 'Builds the findings of a past time from the scan history. The Findings screen, the Overview and the exports read them.',
   },
 }
 </script>

@@ -29,7 +29,15 @@ from backend.snapshots.periods import (
     visible_runs,
 )
 from os_env import requires_opensearch
-from test_as_of_t_parity import CLUSTER, SEEDS, RebuildReader, _event_times, _grid, _refresh
+from test_as_of_t_parity import (
+    CLUSTER,
+    SEEDS,
+    RebuildReader,
+    _event_times,
+    _grid,
+    _refresh,
+    all_rows,
+)
 
 DIGEST = "sha256:" + "aa11" * 16
 
@@ -702,14 +710,16 @@ async def test_the_rows_at_each_time_are_the_rows_of_the_rebuild(real_os: Any, s
         theirs = {
             (present, r["finding_key"]): r
             for present in (True, False)
-            for r in await reader.findings_snapshot(
-                client,
-                cluster_id=CLUSTER,
-                t=t,
-                filters=SearchFilters(present=present),
-                sort="severity_rank",
-                order="desc",
-                prefix=prefix,
+            for r in await all_rows(
+                reader.findings_snapshot(
+                    client,
+                    cluster_id=CLUSTER,
+                    t=t,
+                    filters=SearchFilters(present=present),
+                    sort="severity_rank",
+                    order="desc",
+                    prefix=prefix,
+                )
             )
         }
         assert mine.keys() == theirs.keys(), t

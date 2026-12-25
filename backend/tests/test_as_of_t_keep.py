@@ -32,6 +32,7 @@ from test_as_of_t_parity import (
     _report,
     _scan,
     _seed_two_scanners,
+    all_rows,
     compare,
 )
 from test_as_of_t_reader import _capture
@@ -354,15 +355,17 @@ async def test_the_reads_do_not_change_the_kept_rows(
         client, cluster_id=c, t=t, filters=f, digests=[DIGEST], prefix=prefix
     )
     await reader.trends_new_findings(client, cluster_id=c, t=t, days=30, filters=f, prefix=prefix)
-    await reader.findings_snapshot(
-        client,
-        cluster_id=c,
-        t=t,
-        filters=f,
-        sort="severity_rank",
-        order="desc",
-        locations=True,
-        prefix=prefix,
+    await all_rows(
+        reader.findings_snapshot(
+            client,
+            cluster_id=c,
+            t=t,
+            filters=f,
+            sort="severity_rank",
+            order="desc",
+            locations=True,
+            prefix=prefix,
+        )
     )
 
     assert store._kept[key].rows is kept_rows
