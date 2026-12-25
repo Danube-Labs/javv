@@ -370,7 +370,7 @@ applied it automatically on the first start.
 
 | Release | Database schema | Report formats accepted | What to do |
 |---|---|---|---|
-| Unreleased | 26 | 3, 4 and 5 | Nothing. The backend adds a template for a new index on the first start. JAVV then makes one index `javv-finding-periods-<cluster_id>` for each cluster, which adds one shard for each cluster. A new job, each 10 minutes, fills it from the scan history. The first builds use more CPU in the backend and in OpenSearch, and can take some hours on a large installation. Until the job builds the rows of a cluster, the Findings screen at a past time reads the scan history, as before. After that, it reads the index. `JAVV_PAST_TIME_PERIODS=false` turns that off. `JAVV_JOB_PERIODS_SYNC_CRON` sets the schedule of the job. |
+| Unreleased | 26 | 3, 4 and 5 | Nothing. The backend adds a template for a new index on the first start. JAVV then makes one index `javv-finding-periods-<cluster_id>` for each cluster, which adds one shard for each cluster. A new job, each 10 minutes, fills it from the scan history. The first builds use more CPU in the backend and in OpenSearch, and can take some hours on a large installation. Until the job builds the rows of a cluster, the reads of the findings at a past time use the scan history, as before. After that, they use the index, except for the exports. `JAVV_PAST_TIME_PERIODS=false` turns that off. `JAVV_JOB_PERIODS_SYNC_CRON` sets the schedule of the job. |
 | 0.10.0 | 23 | 3, 4 and 5 | The note **OpenSearch 3.10.1** below |
 | 0.9.14 | 23 | 3, 4 and 5 | The note **Image names with a tag and a digest** below |
 | 0.9.12 | 23 | 3, 4 and 5 | The note **A stricter check of TLS certificates** below |

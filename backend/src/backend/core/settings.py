@@ -106,7 +106,7 @@ class Settings(BaseSettings):
     past_time_keep_copies: int = Field(default=1, ge=0)
     past_time_keep_seconds: int = Field(default=120, ge=1)
     past_time_keep_max_rows: int = Field(default=300_000, ge=1)
-    # issue 1429: the reads of present findings at a past time take the period rows
+    # issue 1429: the reads of the findings at a past time take the period rows
     # (`query/as_of_periods.py`). `false` sends each of them to the history
     past_time_periods: bool = True
     # the most findings with triage at the past time that such a read names in its search. Above

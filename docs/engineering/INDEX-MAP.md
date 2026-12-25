@@ -320,7 +320,8 @@ the rows with `valid_from <= T < valid_to`, so a read at a past time needs no re
 stays the source: `snapshots/periods.py` builds these rows from it.
 
 **The ingest and the job `periods_sync` write it. `query/as_of_periods.py` reads it** for the page, the facets, the
-top images and the new findings of present rows at a past time (`JAVV_PAST_TIME_PERIODS`). In the ingest
+groups, the top images, the new findings and the findings trend at a past time (`JAVV_PAST_TIME_PERIODS`). Two reads
+stay on the history: the exports, and a page of gone findings with the sort on the last scan. In the ingest
 (`snapshots/period_sync.py`), each scan goes through these steps:
 
 1. Before the commit record: the scan puts its mark into the state row of the image.
@@ -377,8 +378,10 @@ top images and the new findings of present rows at a past time (`JAVV_PAST_TIME_
 - **A scan counts only when some T can show it as the latest scan.** A scan can have a later `@timestamp` than a scan
   with a higher `scan_order` (a clock that was ahead). Such a scan changes no finding of the rows. But the history
   counts it for the first seen times and the SLA clocks, so a build counts it too. A finding that only this scan
-  reports gets a row with `present: false` from the time of the scan. One value stays different: the history can give
-  that gone finding a resolved time from before its last scan.
+  reports gets a row with `present: false` from the time of the scan.
+- **A gone finding and a clock that was ahead:** the history also takes such a scan as the last scan of a finding. So
+  it can give a resolved time from before the last scan. The rows give the time from which on no scan showed the
+  finding.
 - **One index for each cluster, with one shard** (ruling R4). The name is an alias of `-000001`. A full build can go
   into a new index, which then takes the alias. It is not in the `SERIES` of the lifecycle sweep.
 - **A build keeps the first seen times** (ruling R1). The retention drops old history, so a build from the history
@@ -388,11 +391,14 @@ top images and the new findings of present rows at a past time (`JAVV_PAST_TIME_
 - **The retention** (ruling R3): when the oldest scan of the cluster changes, the job deletes the rows that ended before
   it. An image or a scanner with no scan record left loses its rows. The same applies to an image with no history rows
   left (see above). When the image comes back, its first seen times start again. The row of a gone finding stays while
-  its image has scans. The reader of today does not show a finding that left before the oldest scan.
+  its image has scans.
+- **A gone finding whose last scan the retention deleted:** the rows still show it at a past time, and the history does
+  not. The live trend shows it too, until the findings cleanup deletes it.
 - **A new field needs work on each index that exists.** An upgrade changes the template only, and this index has no
   rollover. `periods_sync --rebuild <cluster_id>` writes the rows again, but it does not change the mapping.
 - The file paths (`locations`) and the last scan of a row are not here. They stay in the history and in the scan
-  record.
+  record. All present findings of one image and scanner have the same last scan, so the sort on it goes by image and
+  scanner. The last scan of a gone finding is the latest one before `valid_from`.
 ```
 kind              keyword        period | state | check
 cluster_id        keyword        tenant filter

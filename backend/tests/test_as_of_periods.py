@@ -569,6 +569,7 @@ async def test_a_walk_that_changes_its_reader(
         while cursor is not None or not pages:
             page = await _page(many, sort=sort, order=order, size=size, cursor=cursor)
             assert lines[-1]["path"] == "periods" and page["total"]["value"] == 7
+            assert pages <= 7, "the walk does not end"
             keys, cursor, pages = keys + page["data"], page["next_cursor"], pages + 1
         assert pages == count
         full = await _page(many, reader=RebuildReader(), sort=sort, order=order)
@@ -583,6 +584,7 @@ async def test_a_walk_that_changes_its_reader(
             page = await _page(many, reader=reader(on), cursor=cursor, **walk)
             keys += [r["finding_key"] for r in page["data"]]
             paths.append(lines[-1]["path"])
+            assert len(keys) <= 7, "the walk does not end"
             cursor, on = page["next_cursor"], not on
             if cursor is None:
                 break
@@ -600,6 +602,8 @@ async def test_a_changed_cursor_never_gives_a_fault_of_the_server(many: Image, s
     if sort == "cvss":
         assert good["v"] == "Infinity"  # the rows with no score come first
     refused = [{"k": 7}, {"k": None}, {"k": "\ud800"}, {"v": "x"}, {"v": None}, {"s": "epss"}]
+    if sort == "last_scan_at":  # a time with no zone, and no time
+        refused += [{"v": "2026-11-02T00:00:00"}, {"v": 5}]
     for change in refused:
         with pytest.raises(ValueError, match="invalid cursor"):
             await _page(many, sort=sort, size=1, cursor=_cursor(good | change))
@@ -654,6 +658,10 @@ async def test_a_walk_by_the_last_scan_over_many_images(
         await one.push(_scan(1, 1, *found, scanner=scanner))
         await one.push(_scan(2, hour, *kept, scanner=scanner))
     await one.push(_scan(1, 17, *found[:3], scanner="grype"))
+    # an image whose two scanners have other scan times
+    one = checked.new()
+    await one.push(_scan(1, 12, *found[:3]))
+    await one.push(_scan(1, 18, *found[:3], scanner="grype"))
     await _refresh(checked)
     walk: dict[str, Any] = {"sort": "last_scan_at", "order": order}
     walk["filters"] = SearchFilters(severity=["critical", "high", "medium", "low"])
@@ -665,6 +673,7 @@ async def test_a_walk_by_the_last_scan_over_many_images(
             page = await _page(checked, size=size, cursor=cursor, **walk)
             assert lines[-1]["path"] == "periods"
             assert page["total"] == {"value": len(want), "relation": "eq"}
+            assert pages <= len(want), "the walk does not end"
             rows, cursor, pages = rows + page["data"], page["next_cursor"], pages + 1
         assert _canonical(rows) == _canonical(want), size
         assert pages == -(-len(want) // size)
@@ -776,6 +785,7 @@ async def test_the_groups_of_the_owners(checked: Image, lines: list[Any]) -> Non
                 prefix=one.prefix,
             )
             assert first or page["data"]  # no empty page at the end
+            assert len(groups) <= 6, "the walk does not end"
             groups, cursor, first = groups + page["data"], page["next_cursor"], False
         return groups
 
@@ -800,6 +810,10 @@ async def test_a_changed_cursor_of_the_groups(checked: Image, by: str) -> None:
     for value in (None, 7, ["x"], {"a": 1}):
         with pytest.raises(ValueError, match="invalid cursor"):
             cursor = _cursor({"a": value})
+            await AsOfTQuery().findings_groups(checked.client, cursor=cursor, **args)
+    if by != "assignee":  # OpenSearch cannot read this text, and the owners do not go to it
+        with pytest.raises(ValueError, match="invalid cursor"):
+            cursor = _cursor({"a": "\ud800"})
             await AsOfTQuery().findings_groups(checked.client, cursor=cursor, **args)
     end = await AsOfTQuery().findings_groups(checked.client, cursor=_cursor({"a": "~"}), **args)
     assert end == {"data": [], "next_cursor": None}

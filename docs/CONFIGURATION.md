@@ -95,12 +95,12 @@ Each field that ends in `_ms` is the time of one step, in milliseconds, except `
 | Field | What it gives |
 |---|---|
 | `runs_ms` | The step of the scan records |
-| `path` | `periods` when the read used the period rows ([the index](runbooks/indices-and-data.md#the-current-state-and-the-settings)). `present_rows` when the read used the rows of the latest scan of each image. `full_rebuild` when the read rebuilt the scan history. |
+| `path` | `periods` when the read used the period rows ([the index](runbooks/indices-and-data.md#the-current-state-and-the-settings)). `present_rows` when the read used the rows of the latest scan of each image. `full_rebuild` when the read rebuilt the scan history. An export of gone findings does this, and a page of gone findings with the sort on the last scan. The gone findings and the findings trend do it only when the period rows cannot give the answer. |
 | `history_reason` | Only for a read that the period rows could not answer: the reason, from the table below. The metric `javv_past_time_history_reads_total` counts these reads. |
 | `check_ms` | Only for a read that asked the period rows: the step that makes sure that these rows are right at that time. It includes a wait of 1 s at most for a scan in work. |
 | `triage_ms` | Only for a read of the period rows that uses the triage of the cluster: the step that reads this triage. The reads of one screen share it. |
 | `search_ms` | Only for a read of the period rows: the step of the search |
-| `last_scans_ms` | Only for a page from the period rows: the step of the last scan of each row |
+| `last_scans_ms` | Only for a page from the period rows: the step of the last scan of each row. With the sort on the last scan, the step also counts the findings of each scanner and image. |
 | `rows_ms` | Only for a read of present rows: the step of the rows of the latest scan of each image |
 | `history_ms` | Only for a read that rebuilds the scan history: the step of the scan history |
 | `replay_ms` | The step of the triage changes |
@@ -109,7 +109,7 @@ Each field that ends in `_ms` is the time of one step, in milliseconds, except `
 | `build_ms` | The step of the rows |
 | `sla_ms` | The step of the SLA deadlines |
 | `filter_ms` | The step of the filters, the counts and the page |
-| `paths_ms` | The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read of present rows asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time. |
+| `paths_ms` | The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time. A read that rebuilds the scan history has no such step. |
 | `loop_block_max_ms` | The longest stop of the event loop during the read, in milliseconds. During a stop, the backend answers no request, also not `/healthz` and `/readyz`. One request can wait for several stops, so its wait can be much longer than this value. Other work of the backend at that time can cause a stop too. The value can be up to 50 ms less than the real stop. |
 | `shared` | `true` when the read used the rows of another read with the same inputs |
 | `kept` | `true` when the read used a kept copy of an earlier read with the same inputs (`JAVV_PAST_TIME_KEEP_COPIES`). Such a read reads no rows from OpenSearch. It shows only its own steps, such as `filter` and `paths`. |
@@ -130,7 +130,7 @@ These are the values of `history_reason`:
 | `before_history` | The time is before the time from which the scan history is complete. The retention deleted older scans. |
 | `no_index` | The index is not there, or it does not answer. |
 
-An export at a past time writes these lines with the read `findings_snapshot` and the `report_id` of the export. An export of present rows reads the present rows. An export of gone rows rebuilds the history, as the findings trend does, and has no step `paths`.
+An export at a past time writes these lines with the read `findings_snapshot` and the `report_id` of the export. An export of present rows reads the present rows. An export of gone rows rebuilds the history, and has no step `paths`.
 
 #### The end line of an export
 
@@ -189,7 +189,7 @@ The report drain writes one line when an export ends. Each line gives `report_id
 | `JAVV_PAST_TIME_KEEP_COPIES` | `1` | The most copies of the reads of present rows at a past time that the backend keeps after a read ends. A later read with the same cluster and time takes the copy. It reads no rows from OpenSearch. A read with a Digest filter reads the rows of one image only, and the backend keeps no copy of it. The read still runs its filters, so a change of a filter also uses the copy. A copy holds about 2 to 2.5 MiB for each 1,000 rows ([The memory of the backend](DEPLOYING.md#the-memory-of-the-backend)). `0` turns the copies off. The backend deletes the copies of a cluster when a scan of that cluster commits. Before it deletes them, the ingest makes the scan searchable with a refresh of the scan records and the rows of the cluster. It sends this refresh also when `JAVV_PAST_TIME_PERIODS` is on. It also deletes them when the lifecycle job drops an index of the cluster, and when an admin deletes the cluster. It deletes all copies when the SLA policy changes. A job that runs from the command line is another process, and it cannot delete the copies of the backend. |
 | `JAVV_PAST_TIME_KEEP_SECONDS` | `120` | How long the backend keeps a copy of a read of present rows, in seconds, after the read ends. |
 | `JAVV_PAST_TIME_KEEP_MAX_ROWS` | `300000` | The backend keeps no copy of a read with more rows than this number. It then writes the warning `past-time copy not kept`. |
-| `JAVV_PAST_TIME_PERIODS` | `true` | The findings page, its filter counts, the New findings strip and the top images at a past time read the period rows ([the index](runbooks/indices-and-data.md#the-current-state-and-the-settings)). OpenSearch filters and counts these rows, so such a read is fast and uses little memory in the backend. When the rows cannot give the answer, the read takes the scan history. The answer is the same, and it takes longer. With `false`, each read takes the scan history. One value can be different: after the retention deletes old scans, the period rows still know the first seen time of a finding from them. |
+| `JAVV_PAST_TIME_PERIODS` | `true` | The reads of the findings at a past time use the period rows ([the index](runbooks/indices-and-data.md#the-current-state-and-the-settings)). These reads are the findings page, its filter counts, the groups, the top images, the New findings strip and the findings trend. OpenSearch filters and counts these rows, so such a read is fast and uses little memory in the backend. When the rows cannot give the answer, the read takes the scan history, which takes longer. With `false`, each read takes the scan history. An export at a past time takes it too. The two answers can be different in three cases. After the retention deletes old scans, the period rows still know the first seen time of a finding from them. They also still know the findings that went away, so the findings trend and the reads of gone findings can show more. When the clock of a scanner was ahead, a gone finding can have a different resolved time. |
 | `JAVV_PAST_TIME_TRIAGE_LIMIT` | `50000` | The most findings with a state or an owner at the past time that a read of the period rows can use. The read sends their keys to OpenSearch. With more findings, the read takes the scan history, with the reason `too_much_triage`. The highest value is `65536`, the most keys that OpenSearch takes in one list. |
 | `JAVV_CLIENT_EVENTS_RATE_LIMIT_PER_MINUTE` | `60` | Batches of browser warnings and errors that one user can send in one minute. A batch holds 20 events at most. The browser never sends a batch again, so a 429 here loses those events without a sign. Thus the default is well above the rate of a normal session. This limit controls only the volume of the log. The shape limits of a batch are part of the API ([Fixed values](#fixed-values)). |
 

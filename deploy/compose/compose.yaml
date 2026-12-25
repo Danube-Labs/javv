@@ -191,7 +191,7 @@ services:
       JAVV_PAST_TIME_KEEP_SECONDS: ${JAVV_PAST_TIME_KEEP_SECONDS:-120}
       # the backend keeps no copy of a read with more rows
       JAVV_PAST_TIME_KEEP_MAX_ROWS: ${JAVV_PAST_TIME_KEEP_MAX_ROWS:-300000}
-      # the Findings screen at a past time reads the period rows (false = the scan history)
+      # the reads of the findings at a past time use the period rows (false = the scan history)
       JAVV_PAST_TIME_PERIODS: ${JAVV_PAST_TIME_PERIODS:-true}
       # with triage on more findings at that time, such a read takes the scan history
       JAVV_PAST_TIME_TRIAGE_LIMIT: ${JAVV_PAST_TIME_TRIAGE_LIMIT:-50000}

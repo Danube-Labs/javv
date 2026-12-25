@@ -14,7 +14,8 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   latest scans, not the whole scan history. PRs 1324, 1336, 1342, 1348 and 1351 hold its work.
   The Findings screen at a past time went from about 7 s to 2.6 to 3.0 s on the dev store.
   Comment 7567666558 on the issue has the full report.
-- Only two reads still rebuild the history: the gone findings and the findings trend (Q5).
+- After it, only two reads rebuilt the history: the gone findings and the findings trend (Q5). Issue
+  1429 changes this (see Next).
 - PR 1350 put the 20 design laws and the 20 practical tips into `frontend/DESIGN.md` §12.
 - Issue 1347 closed on 2026-12-11. `rulings.md` has each ruling of the issue. It was a full pass
   of the UI in three PRs:
@@ -104,8 +105,9 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - Slice 3 (PR 1434) added this job, `periods_sync` (comment 8043188267).
   - On 2026-12-25, a test compared the index with five more values on each history row. The operator
     keeps the index (comment 8062182393).
-  - Slice 4 makes the Findings screen read the index at a past time (comment 8059297082). The groups,
-    the gone findings, the trend and the exports follow in slices 5 and 6.
+  - Slice 4 (PR 1438) made the Findings screen read the index at a past time (comment 8059297082).
+  - Slice 5 does the same for the findings trend, the groups, the gone findings and the sort on the
+    last scan (comment 8066999588). Slice 6 has the exports and the docs of the memory.
   - After the last slice, a test compares the result with release 0.10.2. Then the operator decides
     if the index stays.
 

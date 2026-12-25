@@ -31,11 +31,11 @@ share one running rebuild, and a limit caps the rebuilds that run at one time (i
 The reads of present rows (the page, the facets, the groups, the top images and the new
 findings) do not rebuild: they read the rows of the latest runs (`query/as_of_rows.py`, issue
 1318), and the code below turns them into rows at T. An export of present rows reads them too.
-The gone rows, the findings trend and an export of gone rows keep the rebuild.
+The gone rows and the findings trend need the rebuild.
 
-The page, the facets, the top images and the new findings of present rows ask the period rows
-first (`query/as_of_periods.py`, issue 1429). There OpenSearch filters and counts, and no row of
-the cluster comes into memory. When the period rows cannot give the answer, the code here does.
+But each of these reads asks the period rows first (`query/as_of_periods.py`, issue 1429). There
+OpenSearch filters and counts, and no row of the cluster comes into memory. When the period rows
+cannot give the answer, the code here does. The exports do not ask them.
 """
 
 import asyncio
@@ -1332,8 +1332,6 @@ class AsOfTQuery:
                 facets, more = found
                 out = {"facets": {name: facets.get(name, []) for name in chosen}}
                 return out if contains is None else {**out, "more": more}
-            # the gone rows stay on the rebuild (issue 1318, ruling Q5): the counts of present
-            # rows come from the rows of the latest runs
             reconstructed = await self._rows(
                 client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
