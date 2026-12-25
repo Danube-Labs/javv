@@ -421,8 +421,9 @@ class PeriodsAt:
         scanner have the same one. So the page takes the images and scanners in the order of
         their last scan, and reads the rows of those that it shows. For present rows only."""
         came_after = None if after is None else _cursor_time(after[0])
+        body = await self._count_body(f)  # it can read the triage, which is a step of its own
         with self.step("last_scans"):
-            counts = await self._count_pairs(f)
+            counts = await self._count_pairs(body)
             scans = await self._last_scans(counts)
         groups: dict[datetime, list[Pair]] = {}
         for pair, scan in scans.items():
@@ -454,9 +455,8 @@ class PeriodsAt:
             next_value=own[-1]["@timestamp"] if len(rows) > size else None,
         )
 
-    async def _count_pairs(self, f: SearchFilters) -> dict[Pair, int]:
+    async def _count_pairs(self, body: dict[str, Any]) -> dict[Pair, int]:
         """The number of rows of each image and scanner."""
-        body = await self._count_body(f)
         sources = [{name: {"terms": {"field": name}}} for name in ("image_digest", "scanner")]
         composite: dict[str, Any] = {"size": _PAGE, "sources": sources}
         body["aggs"] = {"pairs": {"composite": composite}}

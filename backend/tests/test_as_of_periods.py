@@ -904,3 +904,21 @@ async def test_a_read_from_the_period_rows_logs_its_steps(checked: Image, lines:
     assert (page["path"], page["log_level"]) == ("periods", "info")
     assert page["rows"] == len((await _page(checked))["data"]) > 0
     assert "history_reason" not in page
+
+
+@requires_opensearch
+async def test_each_step_has_its_own_time(
+    checked: Image, lines: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = as_of_periods.read_triage
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(1)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(as_of_periods, "read_triage", slow)
+    for sort in ("severity_rank", "last_scan_at"):
+        await _page(checked, sort=sort, filters=_of(checked, state=["open"]))
+        end = lines[-1]
+        assert end["path"] == "periods" and end["triage_ms"] >= 1000, sort
+        assert end["search_ms"] < 1000 > end["last_scans_ms"], sort
