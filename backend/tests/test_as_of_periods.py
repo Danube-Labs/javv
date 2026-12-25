@@ -287,6 +287,8 @@ async def test_a_late_scan_and_an_image_that_waits(checked: Image, lines: list[A
     # a read of another image does not depend on it, and a read of the cluster does
     await _page(checked)
     assert lines[-1]["path"] == "periods"
+    assert await all_rows(_export(checked)) != []
+    assert (lines[-1]["read"], lines[-1]["path"]) == ("findings_snapshot", "periods")
     await _page(checked, filters=SearchFilters())
     assert lines[-1]["history_reason"] == "image_waits"
 
@@ -829,6 +831,8 @@ async def test_a_gone_finding_stays_after_the_retention_dropped_its_scans(
     # also with no index of the scan records
     await one.client.indices.delete(index=f"{one.prefix}javv-scan-events-{one.cluster}-*")
     assert (await _page(one, **args))["data"] == [row]
+    assert await all_rows(_export(one, **args)) == [row]
+    assert lines[-1]["path"] == "periods"
 
     base: dict[str, Any] = {"cluster_id": one.cluster, "t": T, "prefix": one.prefix, "days": 30}
     trend = await AsOfTQuery().trends_findings(one.client, **base)
@@ -1134,6 +1138,20 @@ async def test_an_export_that_stops_early_closes_its_view(
         assert seen == {"open": 1, "closed": 0}
     assert seen == {"open": 1, "closed": 1}
     assert [e["event"] for e in lines] == ["past-time read started"]
+
+
+@requires_opensearch
+async def test_an_export_of_gone_findings_by_the_last_scan_reads_the_history(
+    checked: Image, lines: list[Any]
+) -> None:
+    one = checked.new()
+    await one.push(_scan(1, 1, _f("1-a"), _f("2-a")))
+    await one.push(_scan(2, 7, _f("1-a")))
+    await _refresh(one)
+    gone: dict[str, Any] = {"filters": _of(one, present=False), "sort": "last_scan_at"}
+    want = await all_rows(_export(one, reader=RebuildReader(), **gone))
+    assert await all_rows(_export(one, **gone)) == want != []
+    assert lines[-1]["path"] == "full_rebuild" and "history_reason" not in lines[-1]
 
 
 @requires_opensearch

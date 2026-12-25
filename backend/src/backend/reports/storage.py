@@ -15,7 +15,7 @@ from opensearchpy import AsyncOpenSearch
 from backend.reports.models import REPORT_CHUNKS_INDEX
 
 CHUNK_BYTES = 5 * 1024 * 1024  # frozen internal constant (bolt README §settings)
-_READ_PAGE = 500  # chunks per read page — 500 × 5 MiB ≫ the per-export byte ceiling
+_READ_PAGE = 4  # chunks per read page: a download holds one page (20 MiB) in memory
 
 
 class ExportTooLarge(Exception):

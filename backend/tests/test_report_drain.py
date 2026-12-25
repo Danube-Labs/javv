@@ -169,7 +169,7 @@ async def test_a_large_vex_export_has_more_than_one_chunk(client, monkeypatch) -
     for module in (report_drain, storage):
         monkeypatch.setattr(module, "CHUNK_BYTES", 1_000)
     cluster_id = f"c-drainvex-{uuid.uuid4().hex[:8]}"
-    await _seed_findings(client, cluster_id, 10)
+    await _seed_findings(client, cluster_id, 20)
     report_id = await _enqueue(
         client, cluster_id, params=ExportParams(format="cyclonedx", scanner="trivy").model_dump()
     )
@@ -177,10 +177,38 @@ async def test_a_large_vex_export_has_more_than_one_chunk(client, monkeypatch) -
     assert job is not None and await run_job(client, job) is True
 
     doc = await _report(client, report_id)
+    real, pages = client.search, []
+
+    async def search(**kwargs: Any) -> Any:
+        answer = await real(**kwargs)
+        pages.append(len(answer["hits"]["hits"]))
+        return answer
+
+    monkeypatch.setattr(client, "search", search)
     chunks = [d async for d in stream_chunks(client, report_id, doc["attempt_id"])]
-    assert doc["chunk_count"] == len(chunks) > 2
+    # a download holds one page of parts in the backend, never the whole file
+    assert max(pages) == 4 < doc["chunk_count"] == len(chunks) == sum(pages)
     assert {len(c) for c in chunks[:-1]} == {1_000} and len(chunks[-1]) <= 1_000
-    assert len(json.loads("".join(chunks))["vulnerabilities"]) == 10
+    assert len(json.loads("".join(chunks))["vulnerabilities"]) == 20
+
+
+async def test_the_drain_pauses_after_each_500_rows(monkeypatch) -> None:
+    import backend.jobs.report_drain as report_drain
+
+    pauses: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        pauses.append(seconds)
+
+    async def rows():
+        for i in range(1_250):
+            yield str(i)
+
+    monkeypatch.setattr(report_drain.asyncio, "sleep", sleep)
+    for sleep_ms, want in ((200, [0.2, 0.2]), (0, [])):
+        pauses.clear()
+        assert len([p async for p in report_drain._throttled(rows(), sleep_ms)]) == 1_250
+        assert pauses == want
 
 
 async def test_over_the_byte_ceiling_fails_the_job(client, monkeypatch) -> None:

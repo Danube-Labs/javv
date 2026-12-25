@@ -109,7 +109,8 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - Slice 5 (PR 1439) did the same for the findings trend, the groups, the gone findings and the
     sort on the last scan (comment 8066999588).
   - Slice 6 (PR 1440), the last slice, made the exports read the index in pages (comment
-    8070750728). The CSV of 259,643 findings needs 154 MiB, against 1,153 MiB. `docs/DEPLOYING.md`
+    8070750728). The CSV of 259,643 findings needs 154 MiB and
+    43 s, against 1,279 MiB and 178 s before. `docs/DEPLOYING.md`
     has the new values of the memory. Before this slice, a VEX export of more than 50
     million characters always failed. Now it works.
   - Now a test compares the result with release 0.10.2. Then the operator decides

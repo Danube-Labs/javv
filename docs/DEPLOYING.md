@@ -425,8 +425,10 @@ The chart sets no memory request, no memory limit and no CPU request for the bac
 
 The findings at a past time come from one of two sources:
 
-- **The period rows** ([Settings](CONFIGURATION.md#triage-search-and-exports)). This is the normal source. OpenSearch filters and counts, and a read holds only one page and the triage of the cluster. The memory does not grow with the number of findings, except for a VEX export.
-- **The scan history.** A read uses it when the period rows cannot give the answer. It then holds all the rows of the cluster. This occurs after each start of the backend, for 10 minutes at most with the default schedule. It also occurs with `JAVV_PAST_TIME_PERIODS=false`. [The lines of a read at a past time](CONFIGURATION.md#the-lines-of-a-read-at-a-past-time) gives each cause.
+- **The period rows** ([Settings](CONFIGURATION.md#triage-search-and-exports)). This is the normal source. OpenSearch filters and counts, and a read holds only one page and the triage of the cluster. The memory of such a read does not grow with the number of findings, except for a VEX export.
+- **The scan history.** A read uses it when the period rows cannot give the answer. It then holds all the rows of the cluster. [The lines of a read at a past time](CONFIGURATION.md#the-lines-of-a-read-at-a-past-time) gives each cause. These are the usual ones:
+    - The backend started, and the first run of the job `periods_sync` did not end yet. With the default schedule, this is 10 minutes at most. It is longer when exports wait, because the backend runs one job at a time and the exports go first.
+    - The setting `JAVV_PAST_TIME_PERIODS` is `false`.
 
 Thus a memory limit must have room for the reads of the scan history.
 
@@ -436,15 +438,18 @@ These are the values of a test on 2026-12-25, with the code after release 0.10.2
 
 | Read at a past time | Peak memory | Time | Peak memory with the scan history | Time with the scan history |
 |---|---|---|---|---|
-| One Findings screen | 138 MiB | 0.2 to 0.3 s | 1,153 MiB | 23.0 to 23.4 s |
+| One Findings screen | 138 MiB | 0.2 to 0.3 s | 1,153 MiB | 23.0 to 24.9 s |
 | Three Findings screens at one time, each at a different past time | 137 to 138 MiB | 0.5 to 0.7 s | Not measured | Not measured |
 | One Findings screen, with triage on 50,000 findings | 190 to 196 MiB | 1.5 to 3.2 s | Not measured | Not measured |
-| A CSV export of 259,643 findings (92 MiB) | 154 MiB | 41.6 to 43.2 s | 1,153 MiB | 38.5 s |
+| A CSV export of 259,643 findings (92 MiB) | 154 MiB | 41.6 to 43.2 s, and 51.9 s in the first run after a start of the store | 1,153 MiB | 38.5 to 41.4 s |
+| The same export, with triage on 50,000 findings | 154 MiB | 52.7 s | 1,165 MiB | 49.1 s |
+| The open findings of the same cluster, 216,083 findings in a CSV export (77 MiB) | 187 MiB | 65.6 s | 1,165 MiB | 49.0 s |
 | A CSV export of 18,565 gone findings (7 MiB) | 180 MiB | 51.2 s | 1,178 MiB | 24.3 s |
 | An OpenVEX export of 135,291 findings (39 MiB) | 591 MiB | 21.7 to 22.0 s | 1,208 MiB | 32.3 s |
-| A CycloneDX export of 135,291 findings (60 MiB) | 680 MiB | 24.6 s | 1,218 MiB | 35.0 s |
+| A CycloneDX export of 135,291 findings (60 MiB) | 680 to 681 MiB | 24.6 to 25.7 s | 1,218 MiB | 35.0 to 39.8 s |
 
 - A CSV export holds one page of 1,000 findings and at most 5 MiB of its file.
+- A download of a complete export holds at most 20 MiB of the file at one time. After a CSV export in the same process, the download of its 92 MiB gave a peak of 218 MiB.
 - A VEX file is one JSON document. Thus a VEX export holds all its findings until it ends: 3.5 to 4.2 MiB for each 1,000 findings. A VEX export with no past time also holds them.
 - An export makes its pauses in addition to these times (`JAVV_REPORT_DRAIN_SLEEP_MS`). With the default pause, the CSV export of 259,643 findings took 147 s.
 
@@ -452,7 +457,7 @@ These are the values of a test on 2026-12-25, with the code after release 0.10.2
 
 - A read of present rows holds the present rows of the cluster without their paths. It also holds the first time of each finding. These reads are the page, the facets, the groups, the top images, the new findings and the exports. One Findings screen makes one such read.
 - The gone findings and the findings trend rebuild all the rows of the cluster. A page of gone findings with the sort on the last scan always does this, also when the period rows are there. The rebuild holds these rows in memory until it ends.
-- An export also holds the paths of its rows until it ends.
+- An export also holds its rows and their paths until its file is complete. But it gives its place in `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` back when its read ends. Thus the next read can start while the export still holds its rows. The backend makes one export at a time.
 - Reads with the same inputs at the same past time share one read.
 - A read with a Digest filter holds only the rows of that image. It shares them only with reads of the same image. Thus one Image page makes one small read. The page of one finding makes two reads: one of its image, and one of its cluster.
 - `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` (default 3) is the most rebuilds and reads of present rows at one time ([Settings](CONFIGURATION.md#triage-search-and-exports)). Each read that runs holds its own rows. Thus the peak memory grows with this number.
@@ -506,13 +511,21 @@ To find a memory limit, use this rule:
 2. Calculate the memory of one read of its scan history: 4 MiB for each 1,000 present rows.
 3. Multiply it by the value of `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS`.
 4. For each kept copy (`JAVV_PAST_TIME_KEEP_COPIES`), add 2.5 MiB for each 1,000 present rows.
-5. If you use VEX exports, add 4.2 MiB for each 1,000 findings of the largest export.
+5. If you use exports at a past time, add 2.5 MiB for each 1,000 findings of the largest CSV export. For VEX exports, add 4.2 MiB for each 1,000 findings.
 6. Add 140 MiB.
 7. Set the limit higher than the result.
 
-For example, a cluster of 259,931 rows and no VEX exports needs about 1.2 GiB with the value 1 and no kept copy. With the value 2 and no kept copy, it needs about 2.2 GiB. With the default values, 3 and one kept copy, it needs about 3.8 GiB.
+These are examples for a cluster of 259,931 rows:
 
-The period rows make the reads of the scan history rare. For a lower limit, set `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` to `1` and `JAVV_PAST_TIME_KEEP_COPIES` to `0`. The reads of the scan history then wait for each other. This occurs after each start of the backend, until the end of the first run of the job `periods_sync`.
+| `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` | Kept copies | With no exports at a past time | With a CSV export of all rows |
+|---|---|---|---|
+| 1 | 0 | 1.2 GiB | 1.8 GiB |
+| 2 | 0 | 2.2 GiB | 2.8 GiB |
+| 3 (default) | 1 (default) | 3.8 GiB | 4.5 GiB |
+
+A test with the value `1` and no kept copy opened a Findings screen while an export wrote its file. The two used the scan history, and the peak was 1,676 MiB.
+
+The period rows make the reads of the scan history rare. For a lower limit, set `JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS` to `1` and `JAVV_PAST_TIME_KEEP_COPIES` to `0`. The reads of the scan history then wait for each other, except for an export that already writes its file.
 
 After a read of the scan history, the process keeps a part of this memory. After one screen of 259,931 rows, the process held 651 to 806 MiB. Three screens of that cluster, one after the other in one process, gave the same peak as one screen: 1,160 to 1,164 MiB.
 
