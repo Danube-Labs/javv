@@ -1000,32 +1000,51 @@ def _hour(h: float) -> datetime:
     return START + timedelta(hours=h)
 
 
+_SERIES = ("javv-finding-occurrences", "javv-scan-events")
+
+
+async def _new_indices(image: Image) -> None:  # noqa: F811
+    for series in _SERIES:
+        await image.client.indices.rollover(alias=f"{image.prefix}{series}-{image.cluster}")
+
+
+async def _drop_indices(image: Image, *, records: bool) -> None:  # noqa: F811
+    """The retention, as the lifecycle job does it: the oldest index of a series goes."""
+    for series in _SERIES if records else _SERIES[:1]:
+        name = f"{image.prefix}{series}-{image.cluster}-000001"
+        await image.client.indices.delete(index=name)
+
+
 @pytest.mark.parametrize(
-    ("before", "records", "want"),
+    ("dropped", "records", "want"),
     [
-        (0, True, None),  # the retention dropped nothing
-        (3, True, 19),  # the scan 3 of the second image is its first one that is left
-        (3, False, 19),
-        (6, False, "never"),  # each scan lost its rows, and their records are still there
+        (None, True, None),  # the retention dropped nothing
+        (2, True, 19),  # the scan 3 of the second image is its first one that is left
+        (2, False, 19),
+        (5, False, "never"),  # each scan lost its rows, and their records are still there
     ],
 )
 async def test_the_time_from_which_the_history_is_complete(
     image: Image,  # noqa: F811
     sync: Sync,
-    before: int,
+    dropped: int | None,
     records: bool,
     want: Any,
 ) -> None:
     second, young = image.new(), image.new()
-    for env in _FIVE:
+    for n, env in enumerate(_FIVE, 1):
         await image.push(env)
         later = env.last_seen_at + timedelta(hours=1)
         await second.push(env.model_copy(update={"last_seen_at": later}))
-    await young.push(_scan(7, 40, _f("1-a")))  # it lost nothing, so its first scan does not count
+        if n == dropped:
+            await _new_indices(image)
+    # an image that lost nothing, so its first scan does not count. Its scan is the oldest one:
+    # a time cannot tell the job that the retention dropped scans
+    await young.push(_scan(7, 0.5, _f("1-a")))
     await sync()
     assert await _history_from(image) is None
-    if before:
-        await _drop_history(image, before, records=records)
+    if dropped:
+        await _drop_indices(image, records=records)
     await sync()
 
     got = await _history_from(image)
@@ -1044,8 +1063,9 @@ async def test_the_time_from_which_the_history_is_complete(
 async def test_a_new_scan_makes_the_history_complete_again(image: Image, sync: Sync) -> None:  # noqa: F811
     for env in _FIVE:
         await image.push(env)
+    await _new_indices(image)
     await sync()
-    await _drop_history(image, 6, records=False)
+    await _drop_indices(image, records=False)
     await sync()
     assert await _history_from(image) == OPEN_END
     await image.push(_scan(6, 36, _f("1-a")))
@@ -1059,10 +1079,12 @@ async def test_the_edge_stays_while_the_history_does_not_change(
     sync: Sync,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for env in _FIVE:
+    for n, env in enumerate(_FIVE):
+        if n == 2:
+            await _new_indices(image)
         await image.push(env)
     await sync()
-    await _drop_history(image, 3)
+    await _drop_indices(image, records=True)
     await sync()
     edge = await _history_from(image)
 

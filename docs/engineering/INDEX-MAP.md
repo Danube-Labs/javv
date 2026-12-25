@@ -421,7 +421,7 @@ in_work_from      date           from this time on, the rows can be wrong: the e
 -- the check row: one for each cluster, kind = check --
 checked_to        date           the job compared each scan record that arrived before this time. It reads 1 hour more at the next check
 oldest_scan       date           the oldest scan record at the last check. A later one tells that the retention deleted history
-oldest_row        date           the same for the history rows; null when there are none
+history_indices   keyword[]      the names of the history indices at the last check. When they change, the job writes `history_from` again
 history_from      date           from this time on, the history holds each scan that the rows know; null = at all times
 ```
 

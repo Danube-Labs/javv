@@ -185,7 +185,6 @@ async def _check(
     now = datetime.now(UTC)
     # first: it fails for a cluster that somebody deleted. The next line makes its index again
     await client.indices.refresh(index=events)
-    await client.indices.refresh(index=history, params={"ignore_unavailable": "true"})
     await ensure_write_alias(client, index)
     check: dict[str, Any] = {}
     with suppress(NotFoundError):
@@ -199,15 +198,16 @@ async def _check(
 
     await client.indices.refresh(index=index)
     images |= await _in_work(client, index, cluster_id, now)
-    oldest, deleted = await _oldest(client, events, cluster_id), 0
-    oldest_row = await _oldest(client, history, cluster_id)
+    oldest, deleted = await _oldest_scan(client, events, cluster_id), 0
     fewer_scans = oldest is None or not check or time_of(oldest) > time_of(check["oldest_scan"])
     if fewer_scans:
         if oldest is not None:
             deleted = await _delete_old_rows(client, index, cluster_id, oldest)
         images |= await _without_scans(client, index, events, cluster_id)
     history_from = check.get("history_from")
-    if fewer_scans or oldest_row != check.get("oldest_row") or history_from == OPEN_END:
+    # the retention drops whole indices, so their names tell when the history lost scans
+    indices = sorted(await client.indices.get_alias(index=f"{events}-*,{history}-*"))
+    if fewer_scans or indices != check.get("history_indices") or history_from == OPEN_END:
         history_from = await _history_from(client, index, events, history, cluster_id)
 
     for image in images:
@@ -217,7 +217,7 @@ async def _check(
         "cluster_id": cluster_id,
         "checked_to": now.isoformat(),
         "oldest_scan": oldest or now.isoformat(),
-        "oldest_row": oldest_row,
+        "history_indices": indices,
         "history_from": history_from,
     }
     await client.index(index=index, id=CHECK_ID, body=row, params={"require_alias": "true"})
@@ -315,19 +315,17 @@ async def _ask_for_build(
     raise RuntimeError("period state: retries exhausted")
 
 
-async def _oldest(client: AsyncOpenSearch, index: str, cluster_id: str) -> str | None:
-    """The oldest scan time in the scan records or in the history rows."""
+async def _oldest_scan(client: AsyncOpenSearch, events: str, cluster_id: str) -> str | None:
     resp = await client.search(
-        index=index,
+        index=events,
         body={
             "size": 0,
             "query": {"term": {"cluster_id": cluster_id}},
             "aggs": {"oldest": {"min": {"field": "@timestamp"}}},
         },
-        # a cluster with clean scans only has no history index
-        params=ALL_SHARDS | {"ignore_unavailable": "true"},
+        params=ALL_SHARDS,
     )
-    value = resp.get("aggregations", {}).get("oldest", {}).get("value")
+    value = resp["aggregations"]["oldest"]["value"]
     return None if value is None else datetime.fromtimestamp(value / 1000, tz=UTC).isoformat()
 
 
@@ -372,6 +370,7 @@ async def _buckets(
                 "query": {"bool": {"filter": filters}},
                 "aggs": {"all": {"composite": composite, "aggs": aggs or {}}},
             },
+            # a cluster with clean scans only has no history index
             params=ALL_SHARDS | {"ignore_unavailable": "true"},
         )
         page = resp.get("aggregations", {}).get("all", {"buckets": []})

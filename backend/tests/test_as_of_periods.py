@@ -237,6 +237,21 @@ async def test_a_read_during_a_push_gives_the_answer_before_or_after_the_scan(
 
 
 @requires_opensearch
+async def test_a_scan_counts_from_its_own_millisecond_on(checked: Image, lines: list[Any]) -> None:
+    await checked.push(_PLAIN)
+    await _refresh(checked)
+    answers = []
+    for ms in (-1, 0, 1):
+        t = _PLAIN.last_seen_at + timedelta(milliseconds=ms)
+        answers.append(await _all_reads(checked, t, AsOfTQuery()))
+        assert {e["path"] for e in lines if e["event"] == "past-time read"} == {"periods"}
+        lines.clear()
+        assert answers[-1] == await _all_reads(checked, t, RebuildReader()), ms
+        lines.clear()
+    assert answers[0] != answers[1] == answers[2]
+
+
+@requires_opensearch
 @pytest.mark.usefixtures("no_cache")
 async def test_a_read_waits_for_the_end_of_a_scan_that_moves_the_clocks(
     checked: Image, lines: list[Any], monkeypatch: pytest.MonkeyPatch
@@ -445,8 +460,18 @@ async def test_a_walk_that_changes_its_reader(
 
         return _History()
 
+    # all pages from the rows. The last page is full, and it has no next page
+    for size, count in ((1, 7), (7, 1)):
+        keys, cursor, pages = [], None, 0
+        while cursor is not None or not pages:
+            page = await _page(many, sort=sort, order=order, size=size, cursor=cursor)
+            assert lines[-1]["path"] == "periods" and page["total"]["value"] == 7
+            keys, cursor, pages = keys + page["data"], page["next_cursor"], pages + 1
+        assert pages == count
+        full = await _page(many, reader=RebuildReader(), sort=sort, order=order)
+        assert _canonical(keys) == _canonical(full["data"])
+
     walk: dict[str, Any] = {"sort": sort, "order": order, "size": 1}
-    full = await _page(many, reader=RebuildReader(), sort=sort, order=order)
     want = [r["finding_key"] for r in full["data"]]
     assert len(want) == 7
     for first in (True, False):

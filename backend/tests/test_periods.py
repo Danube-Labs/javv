@@ -602,7 +602,7 @@ def test_the_mapping_holds_each_field_of_a_row() -> None:
     rows = Rows()
     rows.scan(_run(1, _at(1)), _finding("a"))
     of_a_state_row = {"applied_orders", "scans_in_work", "in_work_from"}
-    of_a_check_row = {"checked_to", "oldest_scan", "oldest_row", "history_from"}
+    of_a_check_row = {"checked_to", "oldest_scan", "history_indices", "history_from"}
     assert set(mapped) == set(rows.last("a")) | of_a_state_row | of_a_check_row
 
 
