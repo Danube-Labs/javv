@@ -913,6 +913,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="The memory of the backend">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#with-the-period-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        With the period rows
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#with-the-scan-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        With the scan history
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-memory-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The memory limit
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
       </ul>
@@ -2010,6 +2049,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="The memory of the backend">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#with-the-period-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        With the period rows
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#with-the-scan-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        With the scan history
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-memory-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The memory limit
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
       </ul>
@@ -2713,13 +2791,107 @@ to the backend.</p>
 </ul>
 <h4 id="the-memory-of-the-backend">The memory of the backend<a class="headerlink" href="#the-memory-of-the-backend" title="Permanent link">&para;</a></h4>
 <p>The chart sets no memory request, no memory limit and no CPU request for the backend. If you set a memory limit, give room for the reads at a past time.</p>
+<p>The findings at a past time come from one of two sources:</p>
 <ul>
-<li>The page, the facets, the groups, the top images, the new findings and the findings trend use the period rows (<a href="../CONFIGURATION/#triage-search-and-exports">Settings</a>). Such a read holds only its page and the triage of the cluster. When the period rows cannot give the answer, the read uses the scan history. Then the other lines of this list apply. This occurs after each start of the backend, for 10 minutes at most with the default schedule. Thus keep room for these reads in a memory limit.</li>
-<li>An export of gone findings at a past time rebuilds all the rows of the cluster. A page of gone findings with the sort on the last scan does the same. So do the gone findings and the findings trend when the period rows cannot give the answer. The rebuild holds these rows in memory until it ends.</li>
-<li>Reads with the same inputs at the same past time share one rebuild.</li>
+<li><strong>The period rows</strong> (<a href="../CONFIGURATION/#triage-search-and-exports">Settings</a>). This is the normal source. OpenSearch filters and counts, and a read holds only one page and the triage of the cluster. The memory of such a read does not grow with the number of findings, except for a VEX export.</li>
+<li><strong>The scan history.</strong> A read uses it when the period rows cannot give the answer. It then holds all the rows of the cluster. <a href="../CONFIGURATION/#the-lines-of-a-read-at-a-past-time">The lines of a read at a past time</a> gives each cause. These are the usual ones:<ul>
+<li>The backend started, and the first run of the job <code>periods_sync</code> did not end yet. With the default schedule, this is 10 minutes at most. It is longer when exports wait, because the backend runs one job at a time and the exports go first.</li>
+<li>The setting <code>JAVV_PAST_TIME_PERIODS</code> is <code>false</code>.</li>
+</ul>
+</li>
+</ul>
+<p>Thus a memory limit must have room for the reads of the scan history.</p>
+<h5 id="with-the-period-rows">With the period rows<a class="headerlink" href="#with-the-period-rows" title="Permanent link">&para;</a></h5>
+<p>These are the values of a test on 2026-12-25, with the code after release 0.10.2, on a cluster with 259,643 findings. Each case started a new process with the modules of the backend, which used 119 MiB before its first read. The exports had no pause between their pages.</p>
+<table>
+<thead>
+<tr>
+<th>Read at a past time</th>
+<th>Peak memory</th>
+<th>Time</th>
+<th>Peak memory with the scan history</th>
+<th>Time with the scan history</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One Findings screen</td>
+<td>138 MiB</td>
+<td>0.2 to 0.3 s</td>
+<td>1,153 MiB</td>
+<td>23.0 to 24.9 s</td>
+</tr>
+<tr>
+<td>Three Findings screens at one time, each at a different past time</td>
+<td>137 to 138 MiB</td>
+<td>0.5 to 0.7 s</td>
+<td>Not measured</td>
+<td>Not measured</td>
+</tr>
+<tr>
+<td>One Findings screen, with triage on 50,000 findings</td>
+<td>190 to 196 MiB</td>
+<td>1.5 to 3.2 s</td>
+<td>Not measured</td>
+<td>Not measured</td>
+</tr>
+<tr>
+<td>A CSV export of 259,643 findings (92 MiB)</td>
+<td>154 MiB</td>
+<td>41.6 to 43.2 s, and 51.9 s in the first run after a start of the store</td>
+<td>1,153 MiB</td>
+<td>38.5 to 41.4 s</td>
+</tr>
+<tr>
+<td>The same export, with triage on 50,000 findings</td>
+<td>154 MiB</td>
+<td>52.7 s</td>
+<td>1,165 MiB</td>
+<td>49.1 s</td>
+</tr>
+<tr>
+<td>The open findings of the same cluster, 216,083 findings in a CSV export (77 MiB)</td>
+<td>187 MiB</td>
+<td>65.6 s</td>
+<td>1,165 MiB</td>
+<td>49.0 s</td>
+</tr>
+<tr>
+<td>A CSV export of 18,565 gone findings (7 MiB)</td>
+<td>180 MiB</td>
+<td>51.2 s</td>
+<td>1,178 MiB</td>
+<td>24.3 s</td>
+</tr>
+<tr>
+<td>An OpenVEX export of 135,291 findings (39 MiB)</td>
+<td>591 MiB</td>
+<td>21.7 to 22.0 s</td>
+<td>1,208 MiB</td>
+<td>32.3 s</td>
+</tr>
+<tr>
+<td>A CycloneDX export of 135,291 findings (60 MiB)</td>
+<td>680 to 681 MiB</td>
+<td>24.6 to 25.7 s</td>
+<td>1,218 MiB</td>
+<td>35.0 to 39.8 s</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A CSV export holds one page of 1,000 findings and at most 5 MiB of its file.</li>
+<li>A download of a complete export holds at most 20 MiB of the file at one time. After a CSV export in the same process, the download of its 92 MiB gave a peak of 218 MiB.</li>
+<li>A VEX file is one JSON document. Thus a VEX export holds all its findings until it ends: 3.5 to 4.2 MiB for each 1,000 findings. A VEX export with no past time also holds them.</li>
+<li>An export makes its pauses in addition to these times (<code>JAVV_REPORT_DRAIN_SLEEP_MS</code>). With the default pause, the CSV export of 259,643 findings took 147 s.</li>
+</ul>
+<h5 id="with-the-scan-history">With the scan history<a class="headerlink" href="#with-the-scan-history" title="Permanent link">&para;</a></h5>
+<ul>
+<li>A read of present rows holds the present rows of the cluster without their paths. It also holds the first time of each finding. These reads are the page, the facets, the groups, the top images, the new findings and the exports. One Findings screen makes one such read.</li>
+<li>The gone findings and the findings trend rebuild all the rows of the cluster. A page of gone findings with the sort on the last scan always does this, also when the period rows are there. The rebuild holds these rows in memory until it ends.</li>
+<li>An export also holds its rows and their paths until its file is complete. But it gives its place in <code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code> back when its read ends. Thus the next read can start while the export still holds its rows. The backend makes one export at a time.</li>
+<li>Reads with the same inputs at the same past time share one read.</li>
 <li>A read with a Digest filter holds only the rows of that image. It shares them only with reads of the same image. Thus one Image page makes one small read. The page of one finding makes two reads: one of its image, and one of its cluster.</li>
-<li>A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read holds the present rows of the cluster without their paths, and the first time of each finding at that time. The page reads the paths of its own rows only. Thus one Findings screen makes one read of the present rows and no rebuild.</li>
-<li>An export of present rows at a past time reads the present rows too. It then reads the paths of the rows of the export that have paths, and holds these rows with their paths until the export ends.</li>
 <li><code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code> (default 3) is the most rebuilds and reads of present rows at one time (<a href="../CONFIGURATION/#triage-search-and-exports">Settings</a>). Each read that runs holds its own rows. Thus the peak memory grows with this number.</li>
 <li>After a read of present rows, the backend keeps a copy of its rows. It keeps no copy of a read with a Digest filter. A later read with the same inputs takes the copy (<a href="../CONFIGURATION/#triage-search-and-exports">Settings</a>). A copy holds memory until the backend deletes it.</li>
 <li><code>JAVV_PAST_TIME_KEEP_COPIES</code> (default 1) is the most copies. <code>JAVV_PAST_TIME_KEEP_SECONDS</code> (default 120) is how long the backend keeps a copy. The backend keeps no copy of a read with more than <code>JAVV_PAST_TIME_KEEP_MAX_ROWS</code> rows (default 300,000).</li>
@@ -2730,7 +2902,7 @@ to the backend.</p>
 </ul>
 </li>
 </ul>
-<p>The next tables give the values of a test on 2026-12-20, with the code after release 0.10.1. A test store held four clusters. Each case started a new backend process with the default settings, and ran three times. Each value is the peak memory of the whole process. The Findings screen showed the Paths column.</p>
+<p>The next tables give the values of a test on 2026-12-20, with the code after release 0.10.1. That code had no period rows. A test store held four clusters. Each case started a new backend process with the default settings, and ran three times. Each value is the peak memory of the whole process. The Findings screen showed the Paths column.</p>
 <p>One Findings screen at a past time:</p>
 <table>
 <thead>
@@ -2836,73 +3008,53 @@ to the backend.</p>
 </tbody>
 </table>
 <p>Thus one kept copy added 1.9 to 2.5 MiB for each 1,000 present rows. The test also read 40 screens at 10 past times, with 130 s with no reads after the first 20. From the third screen to the last, the peak memory stayed at 1,658 to 1,660 MiB.</p>
+<h5 id="the-memory-limit">The memory limit<a class="headerlink" href="#the-memory-limit" title="Permanent link">&para;</a></h5>
 <p>To find a memory limit, use this rule:</p>
 <ol>
 <li>Find the cluster with the most present rows.</li>
-<li>Calculate the memory of one read of that cluster: 4 MiB for each 1,000 present rows.</li>
+<li>Calculate the memory of one read of its scan history: 4 MiB for each 1,000 present rows.</li>
 <li>Multiply it by the value of <code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code>.</li>
 <li>For each kept copy (<code>JAVV_PAST_TIME_KEEP_COPIES</code>), add 2.5 MiB for each 1,000 present rows.</li>
+<li>If you use exports at a past time, add 2.5 MiB for each 1,000 findings of the largest CSV export. For VEX exports, add 4.2 MiB for each 1,000 findings.</li>
 <li>Add 140 MiB.</li>
 <li>Set the limit higher than the result.</li>
 </ol>
-<p>For example, a cluster of 259,931 rows needs about 1.2 GiB with the value 1 and no kept copy. With the value 2 and no kept copy, it needs about 2.2 GiB. With the default values, 3 and one kept copy, it needs about 3.8 GiB.</p>
-<p>After a read, the process keeps a part of this memory. After one screen of 259,931 rows, the process held 651 to 806 MiB. Three screens of that cluster, one after the other in one process, gave the same peak as one screen: 1,160 to 1,164 MiB.</p>
-<p>A read uses less than one CPU. One screen of 259,931 rows used 12.3 to 15.2 s of CPU in 20.5 to 22.8 s. With no CPU request, Kubernetes can give the CPU to other pods during a read. For clusters of this size, set <code>backend.resources.requests.cpu</code> to <code>1</code>. A read on a node where other pods use all the CPUs is not tested.</p>
-<p>The next tables give the values of earlier tests. Each value is the peak memory of the whole backend process, during the three reads of the Findings screen at one past time.</p>
-<p>The Findings screen shows the Paths column by default. Then its page asks for the paths:</p>
+<p>These are examples for a cluster of 259,931 rows:</p>
 <table>
 <thead>
 <tr>
-<th>Cluster</th>
-<th>With the shared rebuild</th>
-<th>With the reads of present rows</th>
+<th><code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code></th>
+<th>Kept copies</th>
+<th>With no exports at a past time</th>
+<th>With a CSV export of all rows</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>45,972 rows, test store</td>
-<td>452 to 453 MiB, 4.9 to 5.5 s</td>
-<td>351 to 352 MiB, 2.6 to 2.8 s</td>
+<td>1</td>
+<td>0</td>
+<td>1.2 GiB</td>
+<td>1.8 GiB</td>
 </tr>
 <tr>
-<td>42,533 rows and 1,285,742 history rows, test store</td>
-<td>383 to 387 MiB, 5.6 to 6.5 s</td>
-<td>313 to 314 MiB, 2.6 to 3.0 s</td>
+<td>2</td>
+<td>0</td>
+<td>2.2 GiB</td>
+<td>2.8 GiB</td>
+</tr>
+<tr>
+<td>3 (default)</td>
+<td>1 (default)</td>
+<td>3.8 GiB</td>
+<td>4.5 GiB</td>
 </tr>
 </tbody>
 </table>
-<p>With the Paths column hidden:</p>
-<table>
-<thead>
-<tr>
-<th>Cluster</th>
-<th>Before the shared rebuild</th>
-<th>With the shared rebuild</th>
-<th>With the reads of present rows</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>45,972 rows, test store</td>
-<td>676 to 734 MiB, 6.7 to 6.9 s</td>
-<td>333 to 337 MiB, 3.2 to 3.4 s</td>
-<td>350 to 351 MiB, 2.7 to 2.8 s</td>
-</tr>
-<tr>
-<td>42,533 rows and 1,285,742 history rows, test store</td>
-<td>579 to 636 MiB, 7.0 to 7.2 s</td>
-<td>299 to 302 MiB, 3.9 to 4.1 s</td>
-<td>313 MiB, 2.6 to 2.9 s</td>
-</tr>
-<tr>
-<td>113,607 rows, a deployment</td>
-<td>904Mi or more, 18 to 27 s, and an OOM kill at a limit of 1Gi</td>
-<td>Not measured</td>
-<td>Not measured</td>
-</tr>
-</tbody>
-</table>
-<p>The memory grows with the rows of a cluster. To find the value for your clusters, read the <code>past-time read</code> lines of the backend log. They give <code>rows</code>, and the memory of the process in <code>rss_start_mib</code> and <code>rss_end_mib</code> (<a href="../CONFIGURATION/#the-lines-of-a-read-at-a-past-time">The lines of a read at a past time</a>).</p>
+<p>A test with the value <code>1</code> and no kept copy opened a Findings screen while an export wrote its file. The two used the scan history, and the peak was 1,676 MiB.</p>
+<p>The period rows make the reads of the scan history rare. For a lower limit, set <code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code> to <code>1</code> and <code>JAVV_PAST_TIME_KEEP_COPIES</code> to <code>0</code>. The reads of the scan history then wait for each other, except for an export that already writes its file.</p>
+<p>After a read of the scan history, the process keeps a part of this memory. After one screen of 259,931 rows, the process held 651 to 806 MiB. Three screens of that cluster, one after the other in one process, gave the same peak as one screen: 1,160 to 1,164 MiB.</p>
+<p>A read of the scan history uses less than one CPU. One screen of 259,931 rows used 12.3 to 15.2 s of CPU in 20.5 to 22.8 s. With no CPU request, Kubernetes can give the CPU to other pods during a read. For clusters of this size, set <code>backend.resources.requests.cpu</code> to <code>1</code>. A read on a node where other pods use all the CPUs is not tested.</p>
+<p>The memory of these reads grows with the rows of a cluster. To find the value for your clusters, read the <code>past-time read</code> lines of the backend log. They give <code>rows</code>, and the memory of the process in <code>rss_start_mib</code> and <code>rss_end_mib</code> (<a href="../CONFIGURATION/#the-lines-of-a-read-at-a-past-time">The lines of a read at a past time</a>).</p>
 <h3 id="steps_1">Steps<a class="headerlink" href="#steps_1" title="Permanent link">&para;</a></h3>
 <p>Install <code>javv-opensearch</code> and <code>javv</code> in the same namespace, in this sequence.</p>
 <ol>

@@ -2718,7 +2718,7 @@ description.</p>
 </tr>
 <tr>
 <td><code>path</code></td>
-<td><code>periods</code> when the read used the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). <code>present_rows</code> when the read used the rows of the latest scan of each image. <code>full_rebuild</code> when the read rebuilt the scan history. An export of gone findings does this, and a page of gone findings with the sort on the last scan. The gone findings and the findings trend do it only when the period rows cannot give the answer.</td>
+<td><code>periods</code> when the read used the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). <code>present_rows</code> when the read used the rows of the latest scan of each image. <code>full_rebuild</code> when the read rebuilt the scan history. A page of gone findings with the sort on the last scan always does this. The other reads of gone findings and the findings trend do it only when the period rows cannot give the answer.</td>
 </tr>
 <tr>
 <td><code>history_reason</code></td>
@@ -2738,7 +2738,7 @@ description.</p>
 </tr>
 <tr>
 <td><code>last_scans_ms</code></td>
-<td>Only for a page from the period rows: the step of the last scan of each row. With the sort on the last scan, the step also counts the findings of each scanner and image.</td>
+<td>Only for a page or an export from the period rows: the step of the last scan of each row. With the sort on the last scan, the step also counts the findings of each scanner and image.</td>
 </tr>
 <tr>
 <td><code>rows_ms</code></td>
@@ -2774,7 +2774,11 @@ description.</p>
 </tr>
 <tr>
 <td><code>paths_ms</code></td>
-<td>The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time. A read that rebuilds the scan history has no such step.</td>
+<td>The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read asks for the paths and has rows. These reads are a page that shows the paths, and an export. A read that rebuilds the scan history has no such step.</td>
+</tr>
+<tr>
+<td><code>write_ms</code></td>
+<td>Only for an export: the time in which the report drain used the rows. For a CSV, this is the time to make and store the file, with the pauses of <code>JAVV_REPORT_DRAIN_SLEEP_MS</code>. For a VEX file, it is near zero, because the drain makes that file after the read.</td>
 </tr>
 <tr>
 <td><code>loop_block_max_ms</code></td>
@@ -2845,9 +2849,11 @@ description.</p>
 </tr>
 </tbody>
 </table>
-<p>An export at a past time writes these lines with the read <code>findings_snapshot</code> and the <code>report_id</code> of the export. An export of present rows reads the present rows. An export of gone rows rebuilds the history, and has no step <code>paths</code>.</p>
+<p>An export at a past time writes these lines with the read <code>findings_snapshot</code> and the <code>report_id</code> of the export. The drain makes a CSV while it reads the rows, so <code>total_ms</code> includes the read and the file. It makes a VEX file after the read, so <code>total_ms</code> includes the read only. The <a href="#the-end-line-of-an-export">end line of the export</a> gives the time of the whole export. An export that stops early writes no <code>past-time read</code> line. The end line of the export then gives the reason.</p>
+<p>An export uses the period rows, in pages of 1,000 rows. When the period rows cannot give the answer, it uses the scan history. It decides this before its first page, so one file never mixes the two. If the store has a fault after the first page, the export fails.</p>
+<p>A report drain that you start from the command line always uses the scan history. It is a process of its own. It cannot know if a push of the backend failed to write its period rows.</p>
 <h4 id="where-the-two-answers-are-different">Where the two answers are different<a class="headerlink" href="#where-the-two-answers-are-different" title="Permanent link">&para;</a></h4>
-<p>A read at a past time uses the period rows. When the rows cannot give the answer, it uses the scan history. The two answers are equal, except in these cases:</p>
+<p>A read at a past time uses the period rows. When the rows cannot give the answer, it uses the scan history. This is also true for the file of an export. The two answers are equal, except in these cases:</p>
 <ul>
 <li><strong>Old scans that the retention deleted:</strong> the period rows still know the first seen time of a finding from them. They also still know the findings that went away. So the findings trend and the reads of gone findings can show more than the scan history. After a start of the backend, these reads use the scan history until the job <code>periods_sync</code> runs. Then the findings trend can change.</li>
 <li><strong>A scanner with a clock that was ahead:</strong> a scan can have a later time than the scan after it. No past time shows such a scan as the latest one. But the scan history uses it for a gone finding: for its last scan, its values and its resolved time. The period rows use only the scans that a past time shows.</li>
@@ -3017,7 +3023,7 @@ description.</p>
 <tr>
 <td><code>JAVV_MAX_CONCURRENT_PAST_TIME_REBUILDS</code></td>
 <td><code>3</code></td>
-<td>The most full rebuilds of the scan history that run at one time in one backend. Each read of the findings at a past time holds all the rows of its cluster in memory while it runs. A read with a Digest filter holds only the rows of that image. Reads with the same inputs at the same past time share one rebuild. A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read reads the rows of the latest scan of each image, and this read also takes a place. Thus one Findings screen takes one place, and so does one Image page. The page of one finding takes two places: one for its image, and one for its cluster. Above this number, a read waits for a free place. A scheduled export at a past time also takes a place. A read that takes a kept copy takes no place (<code>JAVV_PAST_TIME_KEEP_COPIES</code>). A lower number uses less memory, but a read can wait longer. <a href="../DEPLOYING/#the-memory-of-the-backend">The memory of the backend</a> gives the measured peaks and a rule for a memory limit.</td>
+<td>The most full rebuilds of the scan history that run at one time in one backend. Each read of the scan history holds all the rows of its cluster in memory while it runs. A read with a Digest filter holds only the rows of that image. Reads with the same inputs at the same past time share one rebuild. A read of present rows does not rebuild the history: the page, the facets, the groups, the top images and the new findings. Such a read reads the rows of the latest scan of each image, and this read also takes a place. Thus one Findings screen takes one place, and so does one Image page. The page of one finding takes two places: one for its image, and one for its cluster. Above this number, a read waits for a free place. A scheduled export at a past time also takes a place when it uses the scan history. A read that takes a kept copy takes no place (<code>JAVV_PAST_TIME_KEEP_COPIES</code>). A lower number uses less memory, but a read can wait longer. <a href="../DEPLOYING/#the-memory-of-the-backend">The memory of the backend</a> gives the measured peaks and a rule for a memory limit.</td>
 </tr>
 <tr>
 <td><code>JAVV_MAX_CONCURRENT_PAST_TIME_HISTORY_SEARCHES</code></td>
@@ -3047,7 +3053,7 @@ description.</p>
 <tr>
 <td><code>JAVV_PAST_TIME_PERIODS</code></td>
 <td><code>true</code></td>
-<td>The reads of the findings at a past time use the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). These reads are the findings page, its filter counts, the groups, the top images, the New findings strip and the findings trend. OpenSearch filters and counts these rows, so such a read is fast and uses little memory in the backend. When the rows cannot give the answer, the read takes the scan history, which takes longer. With <code>false</code>, each read takes the scan history. An export at a past time takes it too. The two answers can be different, see <a href="#where-the-two-answers-are-different">Where the two answers are different</a>.</td>
+<td>The reads of the findings at a past time use the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). These reads are the findings page, its filter counts, the groups, the top images, the New findings strip, the findings trend and the exports. OpenSearch filters and counts these rows, so such a read is fast and uses little memory in the backend. When the rows cannot give the answer, the read takes the scan history, which takes longer. With <code>false</code>, each read takes the scan history. The two answers can be different, see <a href="#where-the-two-answers-are-different">Where the two answers are different</a>.</td>
 </tr>
 <tr>
 <td><code>JAVV_PAST_TIME_TRIAGE_LIMIT</code></td>
@@ -3084,7 +3090,7 @@ description.</p>
 <tr>
 <td><code>JAVV_REPORT_DRAIN_SLEEP_MS</code></td>
 <td><code>200</code></td>
-<td>The pause between two pages of an export, in milliseconds. Thus a large export does not slow the scanner pushes.</td>
+<td>The pause after each 500 rows of an export, in milliseconds. Thus a large export does not slow the scanner pushes. Keep it below <code>20000</code>. An export at a past time keeps its view of the store open for 1 minute between two pages, and one page has two pauses. With a longer pause, the export fails.</td>
 </tr>
 <tr>
 <td><code>JAVV_REPORT_LEASE_TTL_SECONDS</code></td>
@@ -4378,7 +4384,7 @@ workload?</p>
 </tr>
 <tr>
 <td><strong>Read page size:</strong> the reader reads in pages, so this value is a batch size, not a limit on results</td>
-<td><code>decisions/reproject._PAGE</code> (10k), <code>triage/bulk._FREEZE_PAGE</code> (10k), <code>services/disagreement._SEARCH_PAGE</code> (10k), <code>snapshots/period_sync._PAGE</code> (10k), <code>snapshots/period_build._PAGE</code> (10k), <code>jobs/periods_sync._PAGE</code> (10k), <code>jobs/rebuild_state._PAGE</code> (1k), <code>export/sweep._PAGE_SIZE</code> (500), <code>routers/findings._GROUP_CLOCK_PAGE</code> (1k), <code>routers/contributors._ROWS_PAGE_SIZE</code> (10k), <code>query/pit._ROW_PAGE</code> (10k), <code>query/human_at._ROW_PAGE</code> (10k), and the row walks of <code>jobs/rebuild_state</code> and <code>jobs/staleness</code> (10k). Also <code>query/pit._PAGE</code> (1k), <code>query/as_of_t._PAGE</code> (1k), <code>services/sla_clock._SEARCH_PAGE</code> (10k), <code>routers/scanners._RUNS_PAGE</code> (1k), <code>export/approvals_csv._PAGE_SIZE</code> (500), <code>export/audit_csv._PAGE_SIZE</code> (500), <code>jobs/findings_cleanup._PAGE</code> (500), <code>jobs/report_sweep._PAGE</code> (500) and <code>reports/storage._READ_PAGE</code> (500). Some <code>search_after</code> walks use <code>query/paging.search_to_exhaustion</code>. The others have their own loop.</td>
+<td><code>decisions/reproject._PAGE</code> (10k), <code>triage/bulk._FREEZE_PAGE</code> (10k), <code>services/disagreement._SEARCH_PAGE</code> (10k), <code>snapshots/period_sync._PAGE</code> (10k), <code>snapshots/period_build._PAGE</code> (10k), <code>jobs/periods_sync._PAGE</code> (10k), <code>jobs/rebuild_state._PAGE</code> (1k), <code>export/sweep._PAGE_SIZE</code> (500), <code>routers/findings._GROUP_CLOCK_PAGE</code> (1k), <code>routers/contributors._ROWS_PAGE_SIZE</code> (10k), <code>query/pit._ROW_PAGE</code> (10k), <code>query/human_at._ROW_PAGE</code> (10k), and the row walks of <code>jobs/rebuild_state</code> and <code>jobs/staleness</code> (10k). Also <code>query/pit._PAGE</code> (1k), <code>query/as_of_t._PAGE</code> (1k), <code>query/as_of_t._EXPORT_PAGE</code> (1k), <code>services/sla_clock._SEARCH_PAGE</code> (10k), <code>routers/scanners._RUNS_PAGE</code> (1k), <code>export/approvals_csv._PAGE_SIZE</code> (500), <code>export/audit_csv._PAGE_SIZE</code> (500), <code>jobs/findings_cleanup._PAGE</code> (500), <code>jobs/report_sweep._PAGE</code> (500) and <code>reports/storage._READ_PAGE</code> (4 parts of 5 MiB). Some <code>search_after</code> walks use <code>query/paging.search_to_exhaustion</code>. The others have their own loop.</td>
 <td>Each value is at or below the <code>from</code>/<code>size</code> limit of OpenSearch, 10k. A sweep uses a smaller value to keep its memory constant. The caller reads pages until there are no more, so each value gives complete results. A value changes only the number of round trips and the memory.</td>
 </tr>
 <tr>
