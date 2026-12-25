@@ -269,6 +269,7 @@ class PeriodsAt:
     pit_id: str = ""
     in_work: list[ScanInWork] = field(default_factory=list)
     _triage: TriageAt | None = None
+    _scans: dict[Pair, dict[str, Any]] = field(default_factory=dict)
 
     async def _search(self, body: dict[str, Any]) -> dict[str, Any]:
         body = tenant_query(self.cluster_id, body)  # the only cluster filter: a PIT has no index
@@ -423,6 +424,24 @@ class PeriodsAt:
             next_value=next_value,
         )
 
+    async def walk(
+        self, f: SearchFilters, *, sort: str, order: str, size: int
+    ) -> AsyncIterator[Page]:
+        """All rows in pages of `size`, from this one view of the rows."""
+        if f.present:
+            body = await self._count_body(f)
+            with self.step("last_scans"):
+                # all of them now: the retention can delete a scan record during the walk, and the
+                # read can go to the history only before its first page
+                await self._last_scans(await self._count_pairs(body))
+        after = None
+        while True:
+            page = await self.page(f, sort=sort, order=order, size=size, after=after)
+            yield page
+            if page.next_value is None:
+                return
+            after = [page.next_value, page.raws[-1]["occurrence"]["finding_key"]]
+
     async def _page_by_last_scan(
         self, f: SearchFilters, *, order: str, size: int, after: list[Any] | None
     ) -> Page:
@@ -523,8 +542,12 @@ class PeriodsAt:
 
     async def _last_scans(self, pairs: Collection[Pair]) -> dict[Pair, dict[str, Any]]:
         """The scan record of the latest scan at T of each image and scanner in `pairs`."""
-        if not pairs:
-            return {}
+        new = [pair for pair in pairs if pair not in self._scans]
+        if new:
+            self._scans |= await self._read_last_scans(new)
+        return {pair: self._scans[pair] for pair in pairs}
+
+    async def _read_last_scans(self, pairs: Collection[Pair]) -> dict[Pair, dict[str, Any]]:
         images = sorted({image for image, _ in pairs})
         applied: dict[Pair, int] = {}
         for some in batched(images, _PAGE, strict=False):

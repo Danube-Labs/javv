@@ -25,6 +25,7 @@ from backend.core.settings import get_settings
 from backend.query.as_of_t import AsOfTQuery, _encode
 from backend.query.search import SearchFilters
 from os_env import requires_opensearch
+from test_as_of_t_parity import all_rows
 from test_as_of_t_reader import CLUSTER, DIGEST, _seed
 
 _WORK_S = 0.03  # above the default turn of 20 ms: each pause gives a turn
@@ -141,8 +142,10 @@ async def test_each_cpu_step_of_a_past_read_gives_the_event_loop_turns(
         await reader.findings_top_images(client, filters=present, digests=[DIGEST], **base)
         await reader.trends_findings(client, days=30, **base)
         await reader.trends_new_findings(client, days=30, filters=present, **base)
-        await reader.findings_snapshot(
-            client, filters=present, sort="severity_rank", order="desc", **base
+        await all_rows(
+            reader.findings_snapshot(
+                client, filters=present, sort="severity_rank", order="desc", **base
+            )
         )
     finally:
         stop.set()

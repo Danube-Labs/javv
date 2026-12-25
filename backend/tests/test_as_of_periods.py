@@ -8,8 +8,8 @@ import asyncio
 import base64
 import json
 from collections import Counter
-from collections.abc import AsyncIterator
-from contextlib import nullcontext
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing, nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -29,7 +29,7 @@ from backend.snapshots.period_build import build_image
 from backend.snapshots.periods import ALL_TIMES, PERIODS_SERIES
 from backend.triage.service import TriagePatch, apply_triage
 from os_env import requires_opensearch
-from test_as_of_t_parity import RebuildReader, _canonical, _decide
+from test_as_of_t_parity import RebuildReader, _canonical, _decide, all_rows
 from test_periods_sync import (  # noqa: F401 - the fixtures
     _FIRST,
     _MOVES,
@@ -177,6 +177,17 @@ async def _page(image: Image, t: datetime = T, reader: Any = None, **kw: Any) ->
     )
 
 
+def _export(image: Image, t: datetime = T, reader: Any = None, **kw: Any) -> AsyncGenerator[Any]:  # noqa: F811
+    args = {"sort": "severity_rank", "order": "desc", "locations": True}
+    return (reader or AsOfTQuery()).findings_snapshot(
+        image.client,
+        cluster_id=image.cluster,
+        t=t,
+        prefix=image.prefix,
+        **{"filters": _of(image), **args, **kw},
+    )
+
+
 async def _all_reads(image: Image, t: datetime, reader: AsOfTQuery) -> list[str]:  # noqa: F811
     base: dict[str, Any] = {"cluster_id": image.cluster, "t": t, "prefix": image.prefix}
     f = _of(image)
@@ -189,6 +200,7 @@ async def _all_reads(image: Image, t: datetime, reader: AsOfTQuery) -> list[str]
         reader.trends_findings(image.client, days=30, **base),
         _page(image, t, reader, filters=_of(image, present=False)),
         _page(image, t, reader, sort="last_scan_at"),
+        all_rows(_export(image, t, reader)),
     ]
     return [_canonical(await read) for read in reads]
 
@@ -426,10 +438,10 @@ async def test_each_read_closes_what_it_opened(
 
     monkeypatch.setattr(transport, "perform_request", request)
     await _all_reads(checked, T, AsOfTQuery())
-    assert seen == {"open": 8, "closed": 8}
+    assert seen == {"open": 9, "closed": 9}
     period_sync.distrust(checked.cluster)
     assert await _reason(checked, lines) == ("present_rows", "not_checked")
-    assert seen == {"open": 9, "closed": 9}
+    assert seen == {"open": 10, "closed": 10}
 
     async def fail(*_: Any, **__: Any) -> Any:
         raise RuntimeError("a fault in the read")
@@ -438,7 +450,7 @@ async def test_each_read_closes_what_it_opened(
     monkeypatch.setattr(as_of_periods.PeriodsAt, "_last_scans", fail)
     with pytest.raises(RuntimeError):
         await _page(checked)
-    assert seen == {"open": 10, "closed": 10}
+    assert seen == {"open": 11, "closed": 11}
 
 
 @requires_opensearch
@@ -990,6 +1002,7 @@ async def test_a_read_from_the_period_rows_logs_its_steps(checked: Image, lines:
         "findings_top_images": common,
         "findings_groups": common,
         "trends_findings": common,
+        "findings_snapshot": common | of_rows | {"paths_ms", "write_ms"},
     }
     page = ends["findings_page"]
     assert (page["path"], page["log_level"]) == ("periods", "info")
@@ -1013,3 +1026,126 @@ async def test_each_step_has_its_own_time(
         end = lines[-1]
         assert end["path"] == "periods" and end["triage_ms"] >= 1000, sort
         assert end["search_ms"] < 1000 > end["last_scans_ms"], sort
+
+
+# --- the exports ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def small_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(as_of_t, "_EXPORT_PAGE", 2)
+
+
+@requires_opensearch
+@pytest.mark.usefixtures("small_pages")
+async def test_an_export_gives_its_rows_in_pages(many: Image, lines: list[Any]) -> None:
+    pages = []
+    async for rows in _export(many):
+        pages.append(rows)
+        await asyncio.sleep(0.1)  # the work of the caller
+    assert [len(rows) for rows in pages] == [2, 2, 2, 1]
+    whole = [r async for rows in _export(many, reader=RebuildReader()) for r in rows]
+    assert _canonical([r for rows in pages for r in rows]) == _canonical(whole)
+    end = next(e for e in lines if e["event"] == "past-time read")
+    assert (end["read"], end["path"], end["rows"]) == ("findings_snapshot", "periods", 7)
+    assert 400 <= end["write_ms"] <= end["total_ms"]
+
+
+@requires_opensearch
+@pytest.mark.usefixtures("small_pages")
+async def test_an_export_with_no_rows_does_not_read_the_history(
+    many: Image, lines: list[Any]
+) -> None:
+    pages = [rows async for rows in _export(many, filters=_of(many, cve_id=["CVE-0000-0000"]))]
+    assert pages == [[]]
+    assert (lines[-1]["path"], lines[-1]["rows"]) == ("periods", 0)
+
+
+@requires_opensearch
+async def test_the_scan_records_go_during_an_export(
+    many: Image, lines: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The retention can delete a scan record while the export runs. The last scans of all rows
+    are there before the first page, so each page has them, also of an image that starts later."""
+    monkeypatch.setattr(as_of_t, "_EXPORT_PAGE", 1)
+    want = _canonical(await all_rows(_export(many, filters=SearchFilters())))
+    pages = []
+    async for rows in _export(many, filters=SearchFilters()):
+        if not pages:
+            await many.client.delete_by_query(
+                index=f"{many.prefix}javv-scan-events-{many.cluster}",
+                body={"query": {"match_all": {}}},
+                params={"refresh": "true"},
+            )
+        pages.append(rows)
+    assert len({r["image_digest"] for rows in pages for r in rows}) == 2 < len(pages)
+    assert _canonical([r for rows in pages for r in rows]) == want
+    assert lines[-1]["path"] == "periods"
+
+
+@requires_opensearch
+@pytest.mark.usefixtures("small_pages")
+@pytest.mark.parametrize("failed_page", [1, 2])
+async def test_an_export_reads_the_history_only_before_its_first_page(
+    many: Image, lines: list[Any], monkeypatch: pytest.MonkeyPatch, failed_page: int
+) -> None:
+    want = _canonical(await all_rows(_export(many)))
+    real, asked = as_of_periods.PeriodsAt.page, 0
+
+    async def page(self: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal asked
+        asked += 1
+        if asked == failed_page:
+            raise TransportError(503, "search_phase_execution_exception", {})
+        return await real(self, *args, **kwargs)
+
+    monkeypatch.setattr(as_of_periods.PeriodsAt, "page", page)
+    lines.clear()
+    pages = []
+    if failed_page == 1:
+        pages = [rows async for rows in _export(many)]
+        assert _canonical([r for rows in pages for r in rows]) == want
+        assert (lines[-1]["path"], lines[-1]["history_reason"]) == ("present_rows", "no_index")
+        return
+    # the rows of the history can be other rows, so a file never mixes the two
+    with pytest.raises(TransportError) as failed:
+        async for rows in _export(many):
+            pages.append(rows)
+    assert (failed.value.status_code, len(pages)) == (503, 1)
+    assert [e["event"] for e in lines] == ["past-time read started"]
+
+
+@requires_opensearch
+@pytest.mark.usefixtures("small_pages")
+async def test_an_export_that_stops_early_closes_its_view(
+    many: Image, lines: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport = many.client.transport
+    real, seen = transport.perform_request, {"open": 0, "closed": 0}
+
+    async def request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        if "point_in_time" in url:
+            seen["closed" if method == "DELETE" else "open"] += 1
+        return await real(method, url, *args, **kwargs)
+
+    monkeypatch.setattr(transport, "perform_request", request)
+    async with aclosing(_export(many)) as pages:
+        assert len(await anext(pages)) == 2
+        assert seen == {"open": 1, "closed": 0}
+    assert seen == {"open": 1, "closed": 1}
+    assert [e["event"] for e in lines] == ["past-time read started"]
+
+
+@requires_opensearch
+async def test_an_export_refuses_a_wrong_order_before_any_work(
+    checked: Image, lines: list[Any]
+) -> None:
+    wrongs: list[dict[str, Any]] = [
+        {"sort": "epss"},
+        {"order": "up"},
+        {"filters": SearchFilters(kev=True)},
+    ]
+    for wrong in wrongs:
+        with pytest.raises(ValueError):
+            await all_rows(_export(checked, **wrong))
+    assert lines == []

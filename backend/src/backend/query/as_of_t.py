@@ -34,8 +34,8 @@ findings) do not rebuild: they read the rows of the latest runs (`query/as_of_ro
 The gone rows and the findings trend need the rebuild.
 
 But each of these reads asks the period rows first (`query/as_of_periods.py`, issue 1429). There
-OpenSearch filters and counts, and no row of the cluster comes into memory. When the period rows
-cannot give the answer, the code here does. The exports do not ask them.
+OpenSearch filters and counts, and only the rows of one page come into memory. When the period
+rows cannot give the answer, the code here does.
 """
 
 import asyncio
@@ -43,8 +43,8 @@ import base64
 import json
 import os
 import time
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
+from contextlib import aclosing, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Self, cast
@@ -91,6 +91,9 @@ from backend.sla.policy import SlaPolicy, read_sla_policy
 log = structlog.get_logger()
 
 _PAGE = 1_000
+# the rows of an export that are in memory at one time. The export pauses for each 500 rows, and
+# the view of the period rows ends 1 minute after its last search
+_EXPORT_PAGE = 1_000
 # how often a read checks that the event loop still runs. A stop can look this much shorter than
 # it was, so it stays far below the 1 s that a Kubernetes probe waits by default. The served
 # backend runs on uvloop. On the plain asyncio loop (a job from the command line), two stops with
@@ -374,6 +377,12 @@ async def _each_limited[T](works: list[Callable[[], Awaitable[T]]], limit: int) 
     except ExceptionGroup as failed:
         raise failed.exceptions[0] from None
     return [task.result() for task in tasks]
+
+
+def _periods_sort(sort: str, filters: SearchFilters) -> bool:
+    """If the period rows have this order. The gone rows of one image and scanner went away at
+    different scans, so they have no order by the last scan."""
+    return sort in SORTS and (filters.present or sort != "last_scan_at")
 
 
 def _unrecorded(name: str) -> ValueError:
@@ -967,12 +976,16 @@ class AsOfTQuery:
             ) as periods:
                 answer = await read(periods)
         except NotFromPeriods as no:
-            if no.reason is not None:
-                steps.history_reason = no.reason
-                PAST_TIME_HISTORY_READS.labels(reason=no.reason).inc()
+            self._to_history(no, steps)
             return None
         steps.path = "periods"
         return answer
+
+    @staticmethod
+    def _to_history(no: NotFromPeriods, steps: _Steps) -> None:
+        if no.reason is not None:
+            steps.history_reason = no.reason
+            PAST_TIME_HISTORY_READS.labels(reason=no.reason).inc()
 
     # --- the protocol surface ------------------------------------------------
 
@@ -1078,14 +1091,39 @@ class AsOfTQuery:
         order: str,
         prefix: str = "",
         locations: bool = False,
-    ) -> list[dict[str, Any]]:
-        """Every filtered row at T in walk order, from ONE reconstruction — the export
-        path's source (audit F-09: paging findings_page re-reconstructed the whole cluster
-        per page; a sweep holds the same list one page already materialized, once). The present
-        rows come from the latest runs, without their paths, and the read then reads the paths of
-        the filtered rows in batches (issue 1318, slice 6). A read of the gone rows rebuilds the
-        history, with the paths (ruling Q5)."""
+    ) -> AsyncGenerator[list[dict[str, Any]]]:
+        """Every filtered row at T in walk order, in pages: the source of an export. The period
+        rows give pages of `_EXPORT_PAGE` rows from one view, so the read holds one page. The
+        history gives all rows as one page, from one read (audit F-09).
+
+        The caller closes the read (`aclosing`), also when it stops before the last page. The
+        step `write` is the time that the caller uses for its pages."""
         with _Steps("findings_snapshot", cluster_id, t) as steps:
+            self._check_order(sort, order)
+            self._apply_filters([], filters)  # filter re-validation, before any work
+            try:
+                pages = self._pages_from_periods(
+                    client,
+                    cluster_id,
+                    t,
+                    filters,
+                    sort=sort,
+                    order=order,
+                    steps=steps,
+                    prefix=prefix,
+                    locations=locations,
+                )
+                async with aclosing(pages):
+                    async for rows in pages:
+                        steps.path = "periods"
+                        steps.rows += len(rows)
+                        with steps.step("write"):
+                            yield rows
+                return
+            except NotFromPeriods as no:
+                if steps.path == "periods":  # the caller has rows, so the history is too late
+                    raise no.__cause__ or no from None
+                self._to_history(no, steps)
             rows = await self._sorted(
                 client,
                 cluster_id=cluster_id,
@@ -1100,7 +1138,46 @@ class AsOfTQuery:
             rows = await self._with_paths(
                 client, cluster_id, rows, locations=locations, steps=steps, prefix=prefix
             )
-        return rows
+            with steps.step("write"):
+                yield rows
+
+    async def _pages_from_periods(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        filters: SearchFilters,
+        *,
+        sort: str,
+        order: str,
+        steps: _Steps,
+        prefix: str,
+        locations: bool,
+    ) -> AsyncGenerator[list[dict[str, Any]]]:
+        if not (get_settings().past_time_periods and _periods_sort(sort, filters)):
+            raise NotFromPeriods(None)
+        async with periods_at(
+            client,
+            cluster_id,
+            t,
+            step=steps.step,
+            image_digest=filters.image_digest,
+            prefix=prefix,
+        ) as periods:
+            async for found in periods.walk(filters, sort=sort, order=order, size=_EXPORT_PAGE):
+                rows = await self._finish(
+                    client, cluster_id, t, found.raws, steps=steps, prefix=prefix, clock=found.clock
+                )
+                yield await self._with_paths(
+                    client, cluster_id, rows, locations=locations, steps=steps, prefix=prefix
+                )
+
+    @staticmethod
+    def _check_order(sort: str, order: str) -> None:
+        if sort not in _SORT_FIELDS:
+            raise ValueError(f"sort must be one of {_SORT_FIELDS} for a past as_of")
+        if order not in ("asc", "desc"):
+            raise ValueError("order must be asc or desc")
 
     async def _sorted(
         self,
@@ -1117,10 +1194,7 @@ class AsOfTQuery:
     ) -> list[dict[str, Any]]:
         # re-validate EVERYTHING before reconstructing — a bad input must cost a 422, not a
         # cluster-wide reconstruction (and never reach an evaluation, per the seam contract)
-        if sort not in _SORT_FIELDS:
-            raise ValueError(f"sort must be one of {_SORT_FIELDS} for a past as_of")
-        if order not in ("asc", "desc"):
-            raise ValueError("order must be asc or desc")
+        self._check_order(sort, order)
         self._apply_filters([], filters)  # filter re-validation, before any work
         reconstructed = await self._rows(
             client, cluster_id, t, filters, steps=steps, prefix=prefix, locations=locations
@@ -1226,10 +1300,8 @@ class AsOfTQuery:
         """The rows of the page, the next cursor and the total. The cursor holds the sort value of
         its row (`v`) for the search after it. A cursor of a history read has none, so its walk
         stays on the history. The history read finds its place by `k` in each cursor."""
-        if sort not in SORTS or order not in ("asc", "desc"):
+        if order not in ("asc", "desc") or not _periods_sort(sort, filters):
             return None
-        if sort == "last_scan_at" and not filters.present:
-            return None  # the rows of one image and scanner went away at different scans
         search_after = None
         if after is not None:
             if after.get("s") != sort or after.get("o") != order:

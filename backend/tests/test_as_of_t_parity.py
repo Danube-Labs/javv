@@ -3,8 +3,8 @@
 A reference reader and a candidate reader answer the same cases, and the SHA-256 of the
 canonical JSON of each answer must be equal. The reference is the rebuild for each read
 (`RebuildReader`). The candidate is `AsOfTQuery`: from slice 3 on, its reads of present rows
-come from the rows of the latest runs. With the period rows (issue 1429), each read but the export
-comes from them, and the test compares these too (`PeriodsReader`).
+come from the rows of the latest runs. With the period rows (issue 1429), each read comes from
+them, and the test compares these too (`PeriodsReader`).
 The planted-error tests prove that the compare finds a difference.
 
 Each seed is an edge case of the scan history, written by the real writers into a store of its
@@ -19,7 +19,7 @@ import dataclasses
 import difflib
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -36,7 +36,9 @@ from backend.decisions.lifecycle import (
 )
 from backend.jobs import periods_sync
 from backend.models.envelope import IngestEnvelope
+from backend.query import as_of_t
 from backend.query.aggs import SEARCHABLE_FACETS
+from backend.query.as_of_periods import NotFromPeriods
 from backend.query.as_of_t import (
     _FACET_FIELDS,
     _GROUP_FIELDS,
@@ -59,6 +61,11 @@ DIGEST_2 = "sha256:" + "bb22" * 16
 DAYS = 30
 # small pages, so that each walk has several pages on a seed of 29 findings
 PAGE = 7
+
+
+async def all_rows(pages: AsyncIterator[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """The rows of an export (`findings_snapshot`) as one list."""
+    return [row async for rows in pages for row in rows]
 
 
 class RebuildReader(AsOfTQuery):
@@ -94,13 +101,17 @@ class RebuildReader(AsOfTQuery):
     ) -> list[dict[str, Any]]:
         return page
 
+    async def _pages_from_periods(self, *_: Any, **__: Any) -> AsyncGenerator[Any]:
+        raise NotFromPeriods(None)
+        yield
+
     async def findings_snapshot(
         self, client: AsyncOpenSearch, *, locations: bool = False, **kw: Any
-    ) -> list[dict[str, Any]]:
-        rows = await super().findings_snapshot(client, locations=locations, **kw)
-        # the rebuild above always holds the paths; the rebuild before slice 3 read them only on
-        # request, so a snapshot without them gave null
-        return rows if locations else [dict(r, locations=None) for r in rows]
+    ) -> AsyncGenerator[list[dict[str, Any]]]:
+        async for rows in super().findings_snapshot(client, locations=locations, **kw):
+            # the rebuild above always holds the paths; the rebuild before slice 3 read them only
+            # on request, so a snapshot without them gave null
+            yield rows if locations else [dict(r, locations=None) for r in rows]
 
 
 class PeriodsReader(AsOfTQuery):
@@ -121,6 +132,17 @@ class PeriodsReader(AsOfTQuery):
         answer = await super()._from_periods(client, cluster_id, t, filters, read, **kw)
         self.asked.append((t, answer is not None))
         return answer
+
+    async def _pages_from_periods(
+        self, client: AsyncOpenSearch, cluster_id: str, t: datetime, *a: Any, **kw: Any
+    ) -> AsyncGenerator[Any]:
+        pages = 0
+        try:
+            async for rows in super()._pages_from_periods(client, cluster_id, t, *a, **kw):
+                pages += 1
+                yield rows
+        finally:
+            self.asked.append((t, pages > 0))
 
 
 # --- the seeds ----------------------------------------------------------------------------
@@ -600,17 +622,19 @@ def _page(filters: SearchFilters) -> Read:
     return run
 
 
-def _snapshot(sort: str, order: str, *, locations: bool = False) -> Read:
+def _snapshot(sort: str, order: str, *, locations: bool = False, present: bool = True) -> Read:
     async def run(client: AsyncOpenSearch, reader: AsOfTQuery, t: datetime, prefix: str) -> Any:
-        return await reader.findings_snapshot(
-            client,
-            cluster_id=CLUSTER,
-            t=t,
-            filters=SearchFilters(),
-            sort=sort,
-            order=order,
-            prefix=prefix,
-            locations=locations,
+        return await all_rows(
+            reader.findings_snapshot(
+                client,
+                cluster_id=CLUSTER,
+                t=t,
+                filters=SearchFilters(present=present),
+                sort=sort,
+                order=order,
+                prefix=prefix,
+                locations=locations,
+            )
         )
 
     return run
@@ -702,6 +726,7 @@ def core_cases(t: datetime) -> list[Case]:
         Case(t, "findings trend", _findings_trend),
         # the rows of a background export, with the paths of each row (issue 1318, slice 6)
         Case(t, "export rows", _snapshot("severity_rank", "desc", locations=True)),
+        Case(t, "export gone", _snapshot("severity_rank", "desc", locations=True, present=False)),
     ]
 
 
@@ -817,14 +842,16 @@ async def full_cases(
     cases += [Case(t, f"facets {f}", _facets(now, [f])) for f in _FACET_FIELDS]
     cases.append(Case(t, "facets all_filters", _facets(now, all_filters=True)))
     cases += [Case(t, f"groups {by}", _groups(by, now)) for by in _GROUP_FIELDS]
-    rows = await reference.findings_snapshot(
-        client,
-        cluster_id=CLUSTER,
-        t=t,
-        filters=now,
-        sort="severity_rank",
-        order="desc",
-        prefix=prefix,
+    rows = await all_rows(
+        reference.findings_snapshot(
+            client,
+            cluster_id=CLUSTER,
+            t=t,
+            filters=now,
+            sort="severity_rank",
+            order="desc",
+            prefix=prefix,
+        )
     )
     for field in SEARCHABLE_FACETS:
         values = _values(rows, field)
@@ -929,15 +956,17 @@ async def test_each_reader_answers_the_edge_case_of_each_seed(
     for reader in (RebuildReader(), AsOfTQuery()):
         name = type(reader).__name__
         for fact in facts:
-            listed = await reader.findings_snapshot(
-                client,
-                cluster_id=CLUSTER,
-                t=fact.t,
-                filters=SearchFilters(),
-                sort="severity_rank",
-                order="desc",
-                prefix=prefix,
-                locations=True,
+            listed = await all_rows(
+                reader.findings_snapshot(
+                    client,
+                    cluster_id=CLUSTER,
+                    t=fact.t,
+                    filters=SearchFilters(),
+                    sort="severity_rank",
+                    order="desc",
+                    prefix=prefix,
+                    locations=True,
+                )
             )
             rows = {r["finding_key"]: r for r in listed}
             at = f"{seed} at {fact.t.isoformat()}, {name}"
@@ -975,8 +1004,7 @@ async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
     # (issue 1429). It is one test, because the answers of the rebuild take the most time
     monkeypatch.setattr(periods_sync, "WRITERS_GONE_S", 0)
     assert (await periods_sync.run_periods_sync(client, prefix=prefix))["failed"] == 0
-    of_periods = [i for i, c in enumerate(cases) if not c.read.startswith(("snapshot", "export"))]
-    cases, want = [cases[i] for i in of_periods], [want[i] for i in of_periods]
+    monkeypatch.setattr(as_of_t, "_EXPORT_PAGE", PAGE)
     periods = PeriodsReader()
     diffs = _differences(cases, want, await _answers(periods, client, prefix, cases))
     from_history = {t for t, used in periods.asked if not used}
@@ -993,7 +1021,7 @@ async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
         diffs = [
             d
             for d in diffs
-            if not d.read.startswith("page walk first_seen_at")
+            if not d.read.startswith(("page walk first_seen_at", "snapshot first_seen_at"))
             and not _reads_gone(d.read)
             and _without(d.reference, *of_first_seen) != _without(d.candidate, *of_first_seen)
         ]
@@ -1014,7 +1042,9 @@ async def test_the_candidate_reader_answers_each_case_as_the_rebuild(
 
 
 def _reads_gone(read: str) -> bool:
-    return read in ("page walk gone", "findings trend") or read.endswith("present=False")
+    return read in ("page walk gone", "export gone", "findings trend") or read.endswith(
+        "present=False"
+    )
 
 
 def _without(answer: str, *fields: str) -> Any:
