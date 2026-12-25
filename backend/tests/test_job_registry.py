@@ -49,8 +49,8 @@ def test_only_the_three_repair_actions_can_be_started_from_the_ui() -> None:
 
 def test_only_the_repair_actions_write_a_job_trigger_audit_row() -> None:
     # findings_cleanup and session_sweep journal their own row with counts, cluster_retirement one
-    # per cluster it retires or brings back; the report jobs and periods_sync run
-    # many times a day and would bury the audit log
+    # per cluster it retires or brings back. The report jobs and periods_sync run
+    # many times a day, so their rows bury the audit log
     assert {k for k, job in JOBS.items() if job.journal} == STARTABLE
 
 

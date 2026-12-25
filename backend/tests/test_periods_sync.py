@@ -1,6 +1,6 @@
 """The ingest writes the period rows of a scan (issue 1429, `snapshots/period_sync.py`).
 
-One rule holds after each case: the rows of the image are equal to a full build from its history,
+One rule holds after each case. The rows of the image are equal to a full build from its history,
 or the state row says that they are not (a scan in work, or a build that a job must do). Rows that
 differ with no such sign are the error that these tests look for (`Image.check`).
 
@@ -51,8 +51,8 @@ _names = count(1)
 
 
 def _until(rows: list[dict[str, Any]], end: str) -> list[dict[str, Any]]:
-    """What a reader sees at the times before `end`: the rows that start before it, and an end
-    time only when it is before it too."""
+    """What a reader sees at the times before `end`. These are the rows that start before it. A
+    row shows its end time only when that is before `end` too."""
     at = datetime.fromisoformat(end)
     seen = [r for r in _plain(rows).values() if r["valid_from"] < at]
     return sorted(
@@ -175,7 +175,7 @@ class Image:
 
     async def build(self) -> None:
         """What the job does for one image, with nobody else at work on it."""
-        later = datetime.now(UTC) + 2 * periods_sync.MARK_OLD  # each push has stopped
+        later = datetime.now(UTC) + 2 * periods_sync.MARK_OLD  # no push runs any more
         await periods_sync._ask_for_build(
             self.client, self.cluster, self.digest, later, self.prefix
         )
@@ -668,7 +668,7 @@ async def test_a_store_that_does_not_answer_does_not_hold_the_push(
     image.client.transport.perform_request = request
     before = _failures()
     async with asyncio.timeout(10):
-        assert await image.push(_scan(2, 7, _f("1-a"))) == 1  # the findings cache is written
+        assert await image.push(_scan(2, 7, _f("1-a"))) == 1  # the findings cache has its row
     warned = [(e["step"], e["error"]) for e in logs if e["log_level"] == "warning"]
     assert warned == [("mark", "TimeoutError: "), ("rows", "TimeoutError: ")]
     assert _failures() == before + 2
@@ -697,7 +697,7 @@ async def test_a_write_after_a_cluster_delete_makes_no_index(image: Image) -> No
     before = _failures()
     await write_scan(image.client, run, [], marked=True, prefix=image.prefix)
     assert _failures() == before + 1
-    # an index with the name of the alias would stop each later push of the cluster
+    # an index with the name of the alias stops each later push of the cluster
     assert not await image.client.indices.exists(index=image.index)
 
 
