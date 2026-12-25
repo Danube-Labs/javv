@@ -80,13 +80,15 @@ schema_version    short
 ```
 *(No `severity_rank` here - OE-5/D38; as-of-T severity sort uses a fixed order map
 `crit>high>med>low>negligible>unknown`. No `status` field - absence in a later snapshot = resolved.)*
-**Read `kev` from `_source` (issue 1344):** do not filter, sort or count on `kev` in OpenSearch here. An
+
+**Read `kev` from `_source` (issue 1344).** Do not filter, sort or count on `kev` in OpenSearch here. An
 upgrade changes only the template, not the mapping of a backing index. Thus an index from before mapping
 v20 keeps `kev` in `_source` but does not index it. A filter on `kev` finds no rows there, and OpenSearch
 gives no error. The rows from before mapping v20 have no `kev` value at all.
-**Read via the catalog (R-CATALOG, D37/D40):** never `sort @timestamp desc, size 1` on occurrences - resolve
-the **max-`scan_order`** committed `scan_run_id` from `javv-scan-events` first (order by `scan_order`, not
-`@timestamp` - D40/C-r3), then read occurrences for **that exact run** (zero rows = clean image; a clean
+
+**Read via the catalog (R-CATALOG, D37/D40).** Never `sort @timestamp desc, size 1` on occurrences. First get
+the **max-`scan_order`** committed `scan_run_id` from `javv-scan-events` (order by `scan_order`, not
+`@timestamp` - D40/C-r3). Then read occurrences for **that exact run** (zero rows = clean image; a clean
 rescan writes no rows here). **Symmetric "which images had CVE-Y at T" (D39):** Step 1 pages the
 `javv-scan-events` catalog for the **max-`scan_order`** committed `commit_key` per digest ≤ T; Step 2 =
 `commit_key IN {…} AND vuln_id=Y` here - **not** a composite "latest snapshot per digest" over occurrences.
@@ -312,6 +314,7 @@ schema_version          short
 ```
 
 ### `javv-finding-periods-<cluster_id>` - one row for each time in which a finding stays the same (issue 1429)
+
 A **period row** holds the values of a finding from `valid_from` until `valid_to`. The state of a cluster at T is
 the rows with `valid_from <= T < valid_to`, so a read at a past time needs no rebuild of the history. The history
 stays the source: `snapshots/periods.py` builds these rows from it.

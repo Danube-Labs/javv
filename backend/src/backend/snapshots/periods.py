@@ -2,13 +2,13 @@
 
 The history (`snapshots/occurrences.py`) holds one row for each finding in each scan. Most scans
 find the same as the scan before them. So a period row holds the values of a finding from
-`valid_from` until `valid_to`, and the state of a cluster at T is the rows with
+`valid_from` until `valid_to`. The state of a cluster at T is the rows with
 `valid_from <= T < valid_to`. A finding that a scan does not report gets a row with
 `present: false`, which keeps the values of its last scan. The history stays the source: these
 rows can be built again from it.
 
-`compare_scan` compares one scan with the open rows of its image, and `ImageBuild` builds all rows
-of one image, one scan after the other, with that comparison. No I/O.
+`compare_scan` compares one scan with the open rows of its image. `ImageBuild` builds all rows of
+one image with that comparison, one scan after the other. No I/O.
 """
 
 from collections import deque
@@ -31,10 +31,12 @@ ALL_TIMES = "1970-01-01T00:00:00+00:00"
 
 @dataclass(frozen=True)
 class PeriodChange:
-    """What one scan changes in the rows of its image. Write `new` first: a write that stops
-    after it leaves two open rows for a finding, and the next comparison ends the older one.
-    Write `clocks` last, and in the open rows after the ended ones: the comparison sees only open
-    rows, so one with the old clock shows that the write stopped."""
+    """What one scan changes in the rows of its image.
+
+    Write `new` first. A write that stops after it leaves two open rows for a finding, and the
+    next comparison ends the older one. Write `clocks` last, and in the open rows after the ended
+    ones. The comparison sees only open rows, so one with the old clock shows that the write
+    stopped."""
 
     new: list[dict[str, Any]]
     ended: dict[str, str]  # the id of a row -> its `valid_to`
@@ -70,8 +72,8 @@ def _values(run: Mapping[str, Any], finding: Mapping[str, Any]) -> dict[str, Any
         "fixable": finding.get("fixable"),
         "fixed_version": finding.get("fixed_version"),
         "ptype": finding.get("ptype"),
-        # the rows from before mapping v20 have no value. It counts as false, or the first scan
-        # after that upgrade would start a new row for each finding
+        # the rows from before mapping v20 have no value. It counts as false. If not, the first
+        # scan after that upgrade starts a new row for each finding
         "kev": bool(finding.get("kev")),
         "locations_total": finding.get("locations_total"),
     }
@@ -84,7 +86,7 @@ def compare_scan(
     known_first: Mapping[str, str] = MappingProxyType({}),
 ) -> PeriodChange:
     """What the scan `run` (its scan record) changes. `findings` are its history rows, and
-    `open_rows` the open rows of its image, of both scanners: the SLA clock counts the two.
+    `open_rows` the open rows of its image, of the two scanners: the SLA clock counts them all.
     `known_first` has first seen times from scans that the history lost, by `finding_key`.
 
     The scan must be newer than each scan of the same scanner in the rows, and those scans must

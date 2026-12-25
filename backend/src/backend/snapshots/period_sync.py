@@ -5,13 +5,13 @@ its scanner in the rows. For each other scan it writes no rows, and the state ro
 asks for a build. A job builds an image from its history, never the ingest: a long history takes
 longer than the push of a scanner can wait.
 
-The state row says when the rows cannot be trusted, so a reader never takes wrong rows for good
+The state row says when the rows can be wrong, so a reader never takes wrong rows for good
 ones. It is in the same shard as the rows and changes before and after them, so no search sees
 new rows without their mark:
 
 1. `mark_scan`, before the commit record: the scan is in work.
 2. `write_scan`, after the commit record: the rows, then the scan counts as applied and its mark
-   goes. Two writers of one image: the state row changes only when nobody changed it since the
+   goes. Two writers of one image: the state row changes only when nobody changed it after the
    read (compare-and-swap), and the slower writer compares again.
 
 A stop leaves the mark. The same scan again completes its rows, and a newer scan of the scanner
@@ -143,7 +143,7 @@ async def write_state(
     build: bool = False,
     refresh: bool = False,
 ) -> bool:
-    """False when another writer changed the state row since the read."""
+    """False when another writer changed the state row after the read."""
     if build or wants_build(state):
         state["in_work_from"] = ALL_TIMES
     else:
@@ -178,8 +178,8 @@ def _not_written(run: Mapping[str, Any], step: str, exc: Exception) -> None:
 
 
 async def mark_scan(client: AsyncOpenSearch, run: Mapping[str, Any], *, prefix: str = "") -> bool:
-    """Call it before the commit record of `run` (its scan record). False when the mark could not
-    be written. Never raises."""
+    """Call it before the commit record of `run` (its scan record). False when it did not write
+    the mark. Never raises."""
     try:
         async with asyncio.timeout(MARK_LIMIT_S):
             await ensure_write_alias(client, periods_index(run, prefix))
@@ -255,12 +255,12 @@ async def _try_write(
     open_rows = await _open_rows(client, index, run)
     if (await read_state(client, run, prefix))[1] != cas:
         # another writer changed the image between the two reads, so the rows can be newer than the
-        # state: a slow repeat of this scan would end the rows of the next one
+        # state. Without this return, a slow repeat of this scan ends the rows of the next one
         return False
     change = compare_scan(run, findings, open_rows)
     if change.clocks and not state["scans_in_work"][key].get("moves_clocks"):
         # this scan changes rows of the other scanner too, so a reader cannot take the rows as
-        # they were before it: the mark says so first
+        # they were before it. The mark says so first
         state["scans_in_work"][key]["moves_clocks"] = True
         await write_state(client, run, state, cas, prefix)
         return False
