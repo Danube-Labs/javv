@@ -24,6 +24,8 @@ from backend.jobs import periods_sync, registry
 from backend.jobs.lease import run_under_lease
 from backend.jobs.periods_sync import CHECK_ID, run_periods_sync
 from backend.models.envelope import IngestEnvelope
+from backend.query.as_of_rows import present_raws
+from backend.query.pit import latest_committed_runs
 from backend.repositories.bulk import BulkError
 from backend.services.ingest import build_docs
 from backend.snapshots import period_build, period_sync
@@ -659,10 +661,10 @@ async def test_a_scan_with_a_part_of_its_rows_is_not_a_smaller_scan(
 def test_an_old_scan_record_counts_the_entries_of_its_report() -> None:
     # before `report_entries`, the number can be larger than the number of rows
     old = {"commit_key": "k", "total": 9}
-    assert period_build._is_held(old, {"k": 7}) and not period_build._is_held(old, {})
+    assert period_build.is_held(old, {"k": 7}) and not period_build.is_held(old, {})
     new = old | {"report_entries": 12}
-    assert period_build._is_held(new, {"k": 9}) and not period_build._is_held(new, {"k": 7})
-    assert period_build._is_held(old | {"total": 0}, {})
+    assert period_build.is_held(new, {"k": 9}) and not period_build.is_held(new, {"k": 7})
+    assert period_build.is_held(old | {"total": 0}, {})
 
 
 async def test_two_scanners_that_lose_their_history_at_other_times(
@@ -963,11 +965,296 @@ async def test_a_run_writes_one_line_and_the_check_row(
     assert counts.items() <= line.items()
     steps = [line[k] for k in ("check_ms", "wait_ms", "build_ms")]
     assert all(ms >= 0 for ms in steps) and abs(sum(steps) - line["total_ms"]) <= 2
-    check = (await image.client.get(index=image.index, id=CHECK_ID))["_source"]
+    # a search, not a `get`: the next read at a past time must see the row
+    found = await image.client.search(
+        index=image.index, body={"query": {"term": {"kind": "check"}}}
+    )
+    (check,) = [h["_source"] for h in found["hits"]["hits"]]
     assert (check["kind"], check["cluster_id"]) == ("check", image.cluster)
     # a scan that arrives while the job reads the records is in the next check
     assert began <= datetime.fromisoformat(check["checked_to"]) <= looked[0]
     assert check["oldest_scan"] == (START + timedelta(hours=1)).isoformat()
+
+
+# --- from which time on the rows and the history give one answer -------------------------------
+
+
+async def _history_from(image: Image) -> str | None:  # noqa: F811
+    return (await image.client.get(index=image.index, id=CHECK_ID))["_source"]["history_from"]
+
+
+async def _found_at(image: Image, t: datetime) -> tuple[set[str], set[str]]:  # noqa: F811
+    """The findings of the cluster at T: from the period rows, and from the reader of today."""
+    iso = t.isoformat()
+    at = [{"range": {"valid_from": {"lte": iso}}}, {"range": {"valid_to": {"gt": iso}}}]
+    resp = await image.client.search(
+        index=image.index,
+        body={
+            "size": 100,
+            "query": {"bool": {"filter": [{"term": {"present": True}}, *at]}},
+        },
+    )
+    rows = {h["_source"]["finding_key"] for h in resp["hits"]["hits"]}
+    runs = await latest_committed_runs(image.client, image.cluster, t, prefix=image.prefix)
+    raws = await present_raws(image.client, image.cluster, runs, prefix=image.prefix)
+    return rows, {r["occurrence"]["finding_key"] for r in raws}
+
+
+def _hour(h: float) -> datetime:
+    return START + timedelta(hours=h)
+
+
+_SERIES = ("javv-finding-occurrences", "javv-scan-events")
+
+
+async def _new_indices(image: Image) -> None:  # noqa: F811
+    for series in _SERIES:
+        await image.client.indices.rollover(alias=f"{image.prefix}{series}-{image.cluster}")
+
+
+async def _drop_indices(image: Image, *, records: bool) -> None:  # noqa: F811
+    """The retention, as the lifecycle job does it: the oldest index of a series goes."""
+    for series in _SERIES if records else _SERIES[:1]:
+        name = f"{image.prefix}{series}-{image.cluster}-000001"
+        await image.client.indices.delete(index=name)
+
+
+@pytest.mark.parametrize(
+    ("dropped", "records", "want"),
+    [
+        (None, True, None),  # the retention dropped nothing
+        (2, True, 19),  # the scan 3 of the second image is its first one that is left
+        (2, False, 19),
+        (5, False, None),  # each scan lost its rows, so the images lose their rows here too
+    ],
+)
+async def test_the_time_from_which_the_history_is_complete(
+    image: Image,  # noqa: F811
+    sync: Sync,
+    dropped: int | None,
+    records: bool,
+    want: Any,
+) -> None:
+    second, young = image.new(), image.new()
+    for n, env in enumerate(_FIVE, 1):
+        await image.push(env)
+        later = env.last_seen_at + timedelta(hours=1)
+        await second.push(env.model_copy(update={"last_seen_at": later}))
+        if n == dropped:
+            await _new_indices(image)
+    # an image that lost nothing, so its first scan does not count. Its scan is the oldest one:
+    # a time cannot tell the job that the retention dropped scans
+    await young.push(_scan(7, 0.5, _f("1-a")))
+    await sync()
+    assert await _history_from(image) is None
+    if dropped:
+        await _drop_indices(image, records=records)
+    await sync()
+
+    got = await _history_from(image)
+    if not isinstance(want, int):
+        assert got is None
+        assert bool(await image.rows()) == bool(await second.rows()) == (dropped is None)
+        want = 0
+        got = _hour(0).isoformat()
+    assert got is not None and datetime.fromisoformat(got) == _hour(want)
+    for hour in range(want, 45):
+        rows, today = await _found_at(image, _hour(hour))
+        assert rows == today, hour
+    if not want:
+        return
+    # one millisecond before it, the rows know more. So the time is not too late
+    rows, today = await _found_at(image, _hour(want) - timedelta(milliseconds=1))
+    assert rows > today
+
+
+async def test_an_image_with_no_scan_left_goes_although_the_oldest_time_stays(
+    image: Image,  # noqa: F811
+    sync: Sync,
+) -> None:
+    kept = image.new()
+    await image.push(_scan(1, 6, _f("1-a")))
+    await _new_indices(image)
+    await kept.push(_scan(1, 1, _f("2-a")))  # it arrives later, with an older time
+    await sync()
+    await _drop_indices(image, records=True)
+    await sync()
+    assert (await image.rows(), await image.state()) == ([], {})
+    rows, today = await _found_at(image, _hour(12))
+    assert rows == today and len(rows) == 1
+
+
+async def test_a_lost_scan_between_two_scans_that_are_left(image: Image, sync: Sync) -> None:  # noqa: F811
+    await image.push(_scan(1, 4, _f("1-a")))
+    await image.push(_scan(3, 10, _f("2-a")))
+    await _new_indices(image)
+    await image.push(_scan(2, 9, _f("3-a")))  # a late one: it goes into the new index
+    await image.push(_scan(4, 16, _f("4-a")))
+    await sync()
+    await _drop_indices(image, records=True)
+    await sync()
+    # the scan 2 is there at 9:00. But at 12:00 the rows show the scan 3, which the history lost
+    got = await _history_from(image)
+    assert got is not None and datetime.fromisoformat(got) == _hour(16)
+    for hour in (16, 20):
+        rows, today = await _found_at(image, _hour(hour))
+        assert rows == today, hour
+    rows, today = await _found_at(image, _hour(12))
+    assert rows != today
+
+
+async def test_an_image_that_comes_back_after_its_history_went(
+    image: Image,  # noqa: F811
+    sync: Sync,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the job looks again at the scans of the last hour. Scans that the retention drops are older
+    monkeypatch.setattr(periods_sync, "OVERLAP", timedelta(0))
+    for env in _FIVE:
+        await image.push(env)
+    await image.push(_scan(1, 6, _f("1-a"), scanner="grype"))
+    await _new_indices(image)
+    await image.push(_scan(2, 31, _f("1-a"), scanner="grype"))
+    await sync()
+    await _drop_indices(image, records=False)
+    assert (await sync())["built"] == 1
+    # only the scanner that lost each of its scans, and the job does not build it again
+    assert {r["scanner"] for r in await image.rows()} == {"grype"}
+    assert set((await image.state())["applied_orders"]) == {"grype"}
+    await _new_indices(image)  # the job looks at the history again
+    assert (await sync())["images"] == 0
+    await image.push(_scan(6, 36, _f("1-a")))
+    assert (await sync())["built"] == 1
+    for hour in (20, 31, 35, 36, 40):
+        rows, today = await _found_at(image, _hour(hour))
+        if _hour(hour) >= datetime.fromisoformat(await _history_from(image) or ""):
+            assert rows == today, hour
+    assert {r["scanner"] for r in await image.rows()} == {"grype", "trivy"}
+
+
+async def test_a_clean_scan_after_the_lost_ones_keeps_the_rows(
+    image: Image,  # noqa: F811
+    sync: Sync,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(periods_sync, "OVERLAP", timedelta(0))
+    for env in _FIVE:
+        await image.push(env)
+    await _new_indices(image)
+    await image.push(_scan(6, 36))
+    await sync()
+    await _drop_indices(image, records=False)
+    assert (await sync())["images"] == 0
+    assert await _history_from(image) == _hour(36).isoformat()
+    # the next scan follows the clean one, so the image does not wait for a build
+    await image.push(_scan(7, 42, _f("1-a")))
+    assert (await image.state())["in_work_from"] is None
+    for hour in (36, 41, 42, 45):
+        rows, today = await _found_at(image, _hour(hour))
+        assert rows == today, hour
+
+
+async def test_a_scanner_with_clean_scans_only_stays_in_the_state_row(
+    image: Image,  # noqa: F811
+    sync: Sync,
+) -> None:
+    await image.push(_scan(1, 6))
+    await image.push(_scan(1, 6, _f("1-a"), scanner="grype"))
+    await _new_indices(image)
+    await image.push(_scan(2, 31, _f("1-a"), scanner="grype"))
+    await sync()
+    await _drop_indices(image, records=False)
+    await _ask(image)
+    assert (await sync())["built"] == 1
+    # so the next scan of this scanner follows, and does not wait for a build
+    assert set((await image.state())["applied_orders"]) == {"grype", "trivy"}
+
+
+async def test_a_history_index_that_is_closed_deletes_no_row(image: Image, sync: Sync) -> None:  # noqa: F811
+    for env in _FIVE:
+        await image.push(env)
+    await _new_indices(image)
+    await image.new().push(_scan(6, 36, _f("9-a")))
+    await sync()
+    before = await image.rows()
+    old = f"{image.prefix}{_SERIES[0]}-{image.cluster}-000001"
+    await image.client.indices.close(index=old)
+    await _new_indices(image)  # so the names of the indices change, and the job looks again
+    await _ask(image)
+    await sync()
+    assert await image.rows() == before
+    await image.client.indices.open(index=old, params={"wait_for_active_shards": "1"})
+
+
+async def test_a_new_scan_makes_the_history_complete_again(image: Image, sync: Sync) -> None:  # noqa: F811
+    for env in _FIVE:
+        await image.push(env)
+    await sync()
+    # the rows are gone, and their index is there: the job cannot tell why, so it deletes nothing
+    await _drop_history(image, 6, records=False)
+    await _new_indices(image)
+    await sync()
+    assert await _history_from(image) == OPEN_END
+    assert await image.rows()
+    await image.push(_scan(6, 36, _f("1-a")))
+    await sync()
+    got = await _history_from(image)
+    assert got is not None and datetime.fromisoformat(got) == _hour(36)
+
+
+@pytest.mark.parametrize("seed", range(6))
+async def test_from_the_edge_on_the_rows_and_the_history_are_equal(
+    image: Image,  # noqa: F811
+    sync: Sync,
+    seed: int,
+) -> None:
+    """Late scans, clocks that are ahead, clean scans and images that stop, over a retention."""
+    rng = random.Random(seed)
+    images, orders = [image, image.new(), image.new()], Counter[str]()
+    ends = [rng.randrange(6, 30) for _ in images]
+    hours: list[float] = []
+    for n in range(30):
+        if n in (10, 20):
+            await _new_indices(image)
+        which = rng.choice([i for i, end in enumerate(ends) if n < end] or [0])
+        scanner = rng.choice(["trivy", "grype"])
+        orders[scanner] += 1
+        hours.append(max(0.5, n + rng.choice([0, 0, 0, 0.4, -3.3, 4.7])))
+        found = [_f(f"{k}-a") for k in range(4) if rng.random() < 0.6]
+        await images[which].push(_scan(orders[scanner], hours[-1], *found, scanner=scanner))
+    await sync()
+    await _drop_indices(image, records=seed % 2 == 0)
+    await sync()
+    edge = datetime.fromisoformat(await _history_from(image) or _hour(0).isoformat())
+    compared = 0
+    for hour in sorted({*hours, *(h + 0.01 for h in hours)}):
+        if _hour(hour) >= edge:
+            rows, today = await _found_at(image, _hour(hour))
+            assert rows == today, hour
+            compared += 1
+    assert compared or edge == datetime.fromisoformat(OPEN_END)
+
+
+async def test_the_edge_stays_while_the_history_does_not_change(
+    image: Image,  # noqa: F811
+    sync: Sync,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for n, env in enumerate(_FIVE):
+        if n == 2:
+            await _new_indices(image)
+        await image.push(env)
+    await sync()
+    await _drop_indices(image, records=True)
+    await sync()
+    edge = await _history_from(image)
+
+    async def refuse(*_: Any) -> None:
+        raise AssertionError("the history did not change, so the job must not read all of it")
+
+    monkeypatch.setattr(periods_sync, "_history_from", refuse)
+    assert (await sync())["failed"] == 0
+    assert edge is not None and await _history_from(image) == edge
 
 
 async def test_the_clusters_of_a_run_are_the_ones_with_scans(image: Image) -> None:  # noqa: F811

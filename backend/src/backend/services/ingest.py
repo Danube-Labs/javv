@@ -177,9 +177,14 @@ async def _drop_kept_rows(client: AsyncOpenSearch, cluster_id: str, prefix: str)
     """Drop the kept copies of the past-time reads of the cluster (issue 1404). A read takes a scan
     by its start time, so a commit can change the rows of a copy at a T after that start. The
     commit and its rows are not searchable until a refresh: a read that starts after the drop
-    and before the refresh would keep the rows without them. So the refresh comes first. With
-    the copies off, no read keeps rows, and the ingest sends no refresh."""
-    if get_settings().past_time_keep_copies:
+    and before the refresh would keep the rows without them. So the refresh comes first.
+
+    A read of the period rows takes the last scan of a row from the scan records (issue 1429). The
+    period rows of this scan become searchable at once, so its record must be there before them.
+
+    With the copies and the period rows off, the ingest sends no refresh."""
+    s = get_settings()
+    if s.past_time_keep_copies or s.past_time_periods:
         await client.indices.refresh(
             index=f"{prefix}javv-scan-events-{cluster_id},{prefix}{OCCURRENCES_SERIES}-{cluster_id}",
             params={"ignore_unavailable": "true"},

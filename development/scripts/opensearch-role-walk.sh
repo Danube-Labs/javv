@@ -187,6 +187,15 @@ for kind in report_sweep findings_cleanup session_sweep periods_sync; do
   run_module "backend.jobs.$kind" >/dev/null
 done
 
+step "findings at a past time, from the period rows that the job above looked at"
+as_of=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+sleep 1  # a past time, not now
+page=$(api GET "/api/v1/findings?cluster_id=$C1&size=5&as_of=$as_of")
+cursor=$(jq -r '.next_cursor // empty' <<<"$page" | jq -sRr '@uri "\(rtrimstr("\n"))"')
+[ -n "$cursor" ] || fail "the first page at a past time carried no cursor"
+api GET "/api/v1/findings?cluster_id=$C1&size=5&as_of=$as_of&cursor=$cursor" >/dev/null
+api GET "/api/v1/findings/facets?cluster_id=$C1&as_of=$as_of" >/dev/null
+
 step "bootstrap upgrades an index on an older mapping version, as after an upgrade"
 os_as "$OS_ADMIN_LOGIN" -sf -X PUT "$OS_URL/system-config/_mapping" -H 'content-type: application/json' \
   -d '{"_meta":{"version":0}}' >/dev/null || fail "lowering the mapping version"

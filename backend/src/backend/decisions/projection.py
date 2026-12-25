@@ -83,6 +83,11 @@ def _rank(decision: dict[str, Any]) -> tuple[int, bool, bool, str]:
     )
 
 
+def ranked(decisions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The highest rank first. Of two equal ranks the first one stays first, as in `project`."""
+    return sorted(decisions, key=_rank, reverse=True)
+
+
 def project(
     finding: dict[str, Any], decisions: list[dict[str, Any]], *, at: str
 ) -> Projected | None:

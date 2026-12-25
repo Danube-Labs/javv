@@ -459,12 +459,15 @@ async def test_sweep_logs_rollover_and_drop_at_info(real_os) -> None:
 async def test_a_retention_drop_drops_the_kept_past_time_rows_of_its_cluster(
     real_os, monkeypatch
 ) -> None:
-    """A kept copy of a past-time read can hold rows of the dropped index (issue 1404)."""
+    """A kept copy of a past-time read can hold rows of the dropped index (issue 1404). The period
+    rows can know its scans, so the job must check them again (issue 1429)."""
     from backend.jobs import lifecycle as lifecycle_job
 
     client, prefix = real_os
     dropped: list[str | None] = []
+    distrusted: list[str] = []
     monkeypatch.setattr(lifecycle_job, "drop_kept", dropped.append)
+    monkeypatch.setattr(lifecycle_job, "distrust", distrusted.append)
     alias = f"{prefix}javv-scan-events-{CLUSTER}"
     await ensure_write_alias(client, alias)
     await _seed_event(client, alias, at=NOW - timedelta(days=200))
@@ -473,4 +476,4 @@ async def test_a_retention_drop_drops_the_kept_past_time_rows_of_its_cluster(
     result = await run_lifecycle_sweep(client, now=NOW, prefix=prefix)
 
     assert result["dropped"] == 1
-    assert dropped == [CLUSTER]
+    assert dropped == distrusted == [CLUSTER]

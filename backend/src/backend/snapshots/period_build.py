@@ -9,8 +9,9 @@ the image changes it, also one that writes no rows. So a scan that arrives durin
 the build start again.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from itertools import batched
 from typing import Any
 
@@ -30,7 +31,7 @@ from backend.snapshots.period_sync import (
     wants_build,
     write_state,
 )
-from backend.snapshots.periods import ImageBuild, period_id, scan_rank, visible_runs
+from backend.snapshots.periods import ImageBuild, build_order, period_id, scan_rank, time_of
 
 _PAGE = 10_000
 # after this many changes of the state row during a build, the next run of the job tries again
@@ -100,9 +101,12 @@ async def build_image(
         # see the rows of each record that the build saw
         await client.indices.refresh(index=history, params={"ignore_unavailable": "true"})
         held = await _rows_of_each_scan(client, history, image, scans)
-        rows, read = await _build(client, history, image, scans, held, known)
+        lost = scanners_with_no_history(scans, held, await oldest_history_index(client, history))
+        kept = [s for s in scans if s["scanner"] not in lost]
+        rows, read = await _build(client, history, image, kept, held, known)
         if await _rows_of_each_scan(client, history, image, scans) != held:
             continue  # the retention dropped history during the reads: some scans looked clean
+        scans = kept
         written, deleted = await _replace(client, index, known, rows)
         if not scans:
             try:
@@ -142,7 +146,7 @@ async def _rows_of_each_scan(
     return {b["key"]: b["doc_count"] for b in buckets}
 
 
-def _is_held(scan: Mapping[str, Any], held: Mapping[str, int]) -> bool:
+def is_held(scan: Mapping[str, Any], held: Mapping[str, int]) -> bool:
     """False when the retention dropped the findings of the scan. The history rows and the scan
     records are in two series that roll at different times, so a record can stay longer than its
     rows. Such a scan looks clean, and a build from it ends each finding."""
@@ -151,6 +155,42 @@ def _is_held(scan: Mapping[str, Any], held: Mapping[str, int]) -> bool:
     # before the field `report_entries`, `total` counted the entries of the report, not the rows
     want = scan["total"] if scan.get("report_entries") is not None else 1
     return held.get(scan["commit_key"], 0) >= want
+
+
+async def oldest_history_index(client: AsyncOpenSearch, history: str) -> datetime | None:
+    """When OpenSearch made the oldest history index that is still there, also a closed one."""
+    got = await client.indices.get_settings(
+        index=f"{history}-*", name="index.creation_date", params={"expand_wildcards": "all"}
+    )
+    made = [int(i["settings"]["index"]["creation_date"]) for i in got.values()]
+    return datetime.fromtimestamp(min(made) / 1000, tz=UTC) if made else None
+
+
+def scanners_with_no_history(
+    scans: Iterable[Mapping[str, Any]], held: Mapping[str, int], oldest_index: datetime | None
+) -> set[str]:
+    """The scanners whose findings of one image the retention dropped, from each scan. The history
+    then shows no finding at any time, although a scan record is still there.
+
+    The job deletes rows for this, so no rows of a scan is not enough: an index can be closed. A
+    scan that arrived before each index that is there wrote its rows into one that is gone. A
+    newer clean scan keeps the scanner here: the rows are right from that scan on, and without
+    it each next scan of the image waits for a build."""
+    of_scanner: dict[str, list[Mapping[str, Any]]] = {}
+    for scan in scans:
+        of_scanner.setdefault(scan["scanner"], []).append(scan)
+    return {
+        scanner
+        for scanner, own in of_scanner.items()
+        if oldest_index is not None
+        and any(s["total"] for s in own)
+        and all(
+            not held.get(s["commit_key"])
+            and s.get("ingested_at")
+            and time_of(s["ingested_at"]) < oldest_index
+            for s in own
+        )
+    }
 
 
 async def _build(
@@ -163,10 +203,10 @@ async def _build(
 ) -> tuple[list[dict[str, Any]], int]:
     """The rows of the image, and the number of scans that it read."""
     scanners = {s["scanner"] for s in scans}
-    scans = [s for s in scans if _is_held(s, held)]
+    scans = [s for s in scans if is_held(s, held)]
     build = ImageBuild([r for r in known if r["scanner"] in scanners], scans)
-    runs = visible_runs(scans)
-    for run in runs:  # one scan at a time: an image can have hundreds of scans
+    runs = build_order(scans)
+    for run, shown in runs:  # one scan at a time: an image can have hundreds of scans
         findings: list[dict[str, Any]] = []
         if run["total"]:
             of_scan = [*of_image(image), {"term": {"commit_key": run["commit_key"]}}]
@@ -181,7 +221,7 @@ async def _build(
                 },
                 params=ALL_SHARDS,
             )
-        build.add(run, findings)
+        (build.add if shown else build.add_hidden)(run, findings)
     return build.rows(), len(runs)
 
 
@@ -195,6 +235,7 @@ def _applied(scans: list[dict[str, Any]]) -> dict[str, Any]:
         applied[scanner] = {
             "scan_order": newest["scan_order"],
             "commit_key": newest["commit_key"],
+            "at": newest["@timestamp"],
             "scans": [s["commit_key"] for s in last],
         }
     return applied

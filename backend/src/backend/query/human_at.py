@@ -83,7 +83,7 @@ async def _direct_rows(
     return rows
 
 
-async def _bulk_rows(
+async def bulk_rows(
     client: AsyncOpenSearch, cluster_id: str, t: datetime, prefix: str
 ) -> list[dict[str, Any]]:
     try:
@@ -188,7 +188,7 @@ async def finding_states_at(
 ) -> dict[str, dict[str, Any]]:
     """finding_key → the human fields as they stood at T (defaults for untouched findings)."""
     direct = await _direct_rows(client, cluster_id, t, finding_keys, prefix)
-    bulk = await _bulk_rows(client, cluster_id, t, prefix)
+    bulk = await bulk_rows(client, cluster_id, t, prefix)
     # one state for each finding of a cluster: a step that gives the event loop turns, so the
     # backend answers other requests in the meantime (issue 1371)
     return await run_cpu(states_of(direct, bulk, finding_keys))

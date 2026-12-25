@@ -8,7 +8,7 @@ call-to-action, not a report on settled work. `due_at == now` is due, not past-d
 """
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
 from backend.query.cpu import PAUSE_EVERY, Step, run_all
@@ -87,10 +87,17 @@ def overdue_cutoffs(policy: SlaPolicy, *, now: datetime) -> dict[str, str]:
     `clock < cutoff ⟺ overdue`. Strict `lt` mirrors compute_overdue's strict `now > due`
     (`due == now` is due, not past-due). Derived from the LIVE policy at query-build time — the
     doc stores the clock, never the verdict, so a policy edit moves every cutoff instantly."""
+
+    def before(days: float) -> str:
+        try:
+            return (now - timedelta(days=days)).isoformat()
+        except OverflowError:  # a time near year 1 or a very long limit: nothing is overdue
+            return datetime.min.replace(tzinfo=UTC).isoformat()
+
     return {
-        "kev": (now - timedelta(days=policy.kev_days)).isoformat(),
-        "critical": (now - timedelta(days=policy.critical_days)).isoformat(),
-        "high": (now - timedelta(days=policy.high_days)).isoformat(),
-        "medium": (now - timedelta(days=policy.medium_days)).isoformat(),
-        "low": (now - timedelta(days=policy.low_days)).isoformat(),
+        "kev": before(policy.kev_days),
+        "critical": before(policy.critical_days),
+        "high": before(policy.high_days),
+        "medium": before(policy.medium_days),
+        "low": before(policy.low_days),
     }

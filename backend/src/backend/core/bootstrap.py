@@ -75,7 +75,9 @@ from opensearchpy import AsyncOpenSearch, RequestError
 #             finding stays the same. The history gives the rows)
 #          v25 + checked_to, oldest_scan on javv-finding-periods (issue 1429: the check row of a
 #             cluster tells how far the job looked)
-MAPPING_VERSION = 25
+#          v26 + history_indices, history_from on javv-finding-periods (issue 1429: the check row
+#             tells from which time on the history holds each scan that the rows know)
+MAPPING_VERSION = 26
 
 _KW = {"type": "keyword"}
 _DATE = {"type": "date"}
@@ -609,7 +611,9 @@ _PERIODS_PROPERTIES: dict[str, Any] = {
     "in_work_from": _DATE,  # the earliest time of a scan in work: the rows can be wrong from it
     # the check row (`jobs/periods_sync.py`)
     "checked_to": _DATE,  # the job compared each scan record that arrived before this time
-    "oldest_scan": _DATE,  # of the history, at the last check
+    "oldest_scan": _DATE,  # of the scan records, at the last check
+    "history_indices": _KW,  # their names at the last check: a missing one tells of a drop
+    "history_from": _DATE,  # from here on, the history holds each scan that the rows know
 }
 
 INDEX_TEMPLATES: dict[str, dict[str, Any]] = {

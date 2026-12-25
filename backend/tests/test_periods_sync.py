@@ -147,6 +147,7 @@ class Image:
             r["scanner"]: {
                 "scan_order": r["scan_order"],
                 "commit_key": r["commit_key"],
+                "at": r["@timestamp"],
                 "scans": {o["commit_key"] for o in runs if o["scanner"] == r["scanner"]},
             }
             for r in sorted(runs, key=lambda r: r["scan_order"])
@@ -577,6 +578,23 @@ async def test_the_same_scan_completes_a_write_that_stopped(
     assert set(results) == {"in work", "equal"}
 
 
+@pytest.mark.usefixtures("no_cache")
+async def test_a_repeated_mark_still_tells_that_the_scan_moves_the_clocks(image: Image) -> None:
+    # the first push changed some clocks and stopped. While the scan comes again, a reader must not
+    # take it for a scan that it can leave out
+    for push in _FIRST:
+        await image.push(push)
+    with _stop(image.client, 12, after=True), pytest.raises(Killed):
+        await image.push(_MOVES)
+    (mark,) = (await image.state())["scans_in_work"].values()
+    assert mark["moves_clocks"] is True
+    with _stop(image.client, 3, after=True) as sent, pytest.raises(Killed):
+        await image.push(_MOVES)
+    assert "_doc/state" in sent[-1]  # the mark is there again, and nothing after it
+    (again,) = (await image.state())["scans_in_work"].values()
+    assert again["moves_clocks"] is True and again["marked_at"] > mark["marked_at"]
+
+
 @pytest.mark.parametrize("first", ["trivy", "grype"])
 async def test_the_rows_can_be_wrong_from_the_earliest_scan_in_work(
     image: Image, first: str
@@ -613,16 +631,25 @@ async def test_a_newer_scan_after_a_write_that_stopped(image: Image) -> None:
 _AWAY = ConnectionError("store away")
 
 
-async def test_an_error_never_stops_the_push(image: Image, logs: list[Any]) -> None:
+async def test_an_error_never_stops_the_push(
+    image: Image, logs: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(period_sync, "_distrusted", {})
     await image.push(_scan(1, 1, _f("1-a")))
     for n in range(1, 11):
-        order, before = n + 1, _failures()
+        order, before, started = n + 1, _failures(), datetime.now(UTC)
         env = _scan(order, 6 * order, _f("1-a", cvss=float(n)))
         logs.clear()
         with _stop(image.client, n, error=_AWAY):
             assert await image.push(env) == 1
         (warned,) = [e for e in logs if e["event"] == "period rows not written"]
         assert _failures() - before == 1
+        # no check of the job from before the failure counts any more. With no mark, the scan is
+        # hidden from its commit record on, so a check must begin after the end of the push
+        wait = period_sync.MARK_OLD if n <= 3 else timedelta(0)
+        now = datetime.now(UTC)
+        assert started + wait < period_sync.trusted_from(image.cluster) <= now + wait
+        monkeypatch.setattr(period_sync, "_distrusted", {})
         want = {
             "log_level": "warning",
             "step": "mark" if n <= 3 else "rows",
@@ -635,6 +662,16 @@ async def test_an_error_never_stops_the_push(image: Image, logs: list[Any]) -> N
         assert want.items() <= warned.items()
         assert await image.check() == ("build" if n <= 3 else "in work")
         await image.build()
+
+
+def test_a_later_reason_does_not_make_the_wait_shorter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(period_sync, "_distrusted", {})
+    assert period_sync.trusted_from("c-1") == period_sync._started
+    period_sync.distrust("c-1", timedelta(minutes=5))
+    long = period_sync.trusted_from("c-1")
+    period_sync.distrust("c-1")
+    assert period_sync.trusted_from("c-1") == long > datetime.now(UTC)
+    assert period_sync.trusted_from("c-2") == period_sync._started
 
 
 @pytest.mark.parametrize("at", [2, 4, 7])

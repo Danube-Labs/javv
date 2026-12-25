@@ -59,6 +59,8 @@ RECONSTRUCTABLE = (
     "tag",
 )
 
+pytestmark = pytest.mark.usefixtures("history_reads")
+
 
 def _envelope(keep: int, scan_order: int, run_id: str, seen_at: str) -> IngestEnvelope:
     e = dict(GOLDEN)

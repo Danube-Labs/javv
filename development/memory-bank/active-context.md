@@ -1,6 +1,6 @@
 # Active context
 
-As of: 2026-12-24
+As of: 2026-12-25
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
@@ -101,7 +101,11 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - Slice 1 (PR 1432) added the mapping and the functions that compare a scan with the rows.
   - Slice 2 (PR 1433) writes the rows of each scan in the ingest. A review changed its design
     (comment 8037839839): the ingest only compares, and the job of slice 3 does each build.
-  - Slice 3 adds this job, `periods_sync` (comment 8043188267). No screen reads the index yet.
+  - Slice 3 (PR 1434) added this job, `periods_sync` (comment 8043188267).
+  - On 2026-12-25, a test compared the index with five more values on each history row. The operator
+    keeps the index (comment 8062182393).
+  - Slice 4 makes the Findings screen read the index at a past time (comment 8059297082). The groups,
+    the gone findings, the trend and the exports follow in slices 5 and 6.
   - After the last slice, a test compares the result with release 0.10.2. Then the operator decides
     if the index stays.
 

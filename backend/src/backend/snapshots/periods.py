@@ -27,6 +27,8 @@ PERIODS_SERIES = "javv-finding-periods"
 OPEN_END = "9999-12-31T00:00:00+00:00"
 # before each scan. As `in_work_from` of a state row: the rows can be wrong at each time
 ALL_TIMES = "1970-01-01T00:00:00+00:00"
+# the `_id` of the check row of a cluster
+CHECK_ID = "check"
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,26 @@ def _values(run: Mapping[str, Any], finding: Mapping[str, Any]) -> dict[str, Any
     }
 
 
+def _row(
+    run: Mapping[str, Any], finding: Mapping[str, Any], *, present: bool, first_seen_at: str
+) -> dict[str, Any]:
+    return {
+        "kind": "period",
+        "cluster_id": run["cluster_id"],
+        "scanner": run["scanner"],
+        "image_digest": run["image_digest"],
+        "finding_key": finding["finding_key"],
+        "cve_id": finding["vuln_id"],
+        "package_name": finding["package_name"],
+        "installed_version": finding["package_version"],
+        **_values(run, finding),
+        "present": present,
+        "first_seen_at": first_seen_at,
+        "valid_from": run["@timestamp"],
+        "valid_to": OPEN_END,
+    }
+
+
 def compare_scan(
     run: Mapping[str, Any],
     findings: Iterable[Mapping[str, Any]],
@@ -106,27 +128,12 @@ def compare_scan(
     for finding in findings:
         key = finding["finding_key"]
         seen.add(key)
-        values = _values(run, finding)
         row = current.get(key)
+        values = _values(run, finding)
         if row is not None and row["present"] and all(row[f] == v for f, v in values.items()):
             continue
-        new[key] = {
-            "kind": "period",
-            "cluster_id": run["cluster_id"],
-            "scanner": run["scanner"],
-            "image_digest": run["image_digest"],
-            "finding_key": key,
-            "cve_id": finding["vuln_id"],
-            "package_name": finding["package_name"],
-            "installed_version": finding["package_version"],
-            **values,
-            "present": True,
-            "first_seen_at": min(known_first.get(key, at), at, key=time_of)
-            if row is None
-            else row["first_seen_at"],
-            "valid_from": at,
-            "valid_to": OPEN_END,
-        }
+        first = row["first_seen_at"] if row else min(known_first.get(key, at), at, key=time_of)
+        new[key] = _row(run, finding, present=True, first_seen_at=first)
     for key, row in current.items():
         if row["scanner"] == run["scanner"] and row["present"] and key not in seen:
             new[key] = row | {"present": False, "valid_from": at}
@@ -173,6 +180,16 @@ def visible_runs(runs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return sorted(kept, key=lambda r: time_of(r["@timestamp"]))
 
 
+def build_order(runs: Iterable[Mapping[str, Any]]) -> list[tuple[Mapping[str, Any], bool]]:
+    """Each scan of one image one time, in the order of time, and if some T shows it as the latest
+    one. At one time, such a scan comes first."""
+    runs = list(runs)
+    shown = {run["commit_key"] for run in visible_runs(runs)}
+    each = {run["commit_key"]: run for run in runs}  # a retry can store a scan record two times
+    order = [(run, key in shown) for key, run in each.items()]
+    return sorted(order, key=lambda r: (time_of(r[0]["@timestamp"]), not r[1]))
+
+
 def _content(row: Mapping[str, Any]) -> dict[str, Any]:
     """What a row tells about its finding, without the times."""
     times = ("first_seen_at", "sla_clock_at", "valid_from", "valid_to")
@@ -181,7 +198,7 @@ def _content(row: Mapping[str, Any]) -> dict[str, Any]:
 
 class ImageBuild:
     """Builds the period rows of one image: its scans come in one after the other, in the order of
-    `visible_runs`.
+    `build_order`.
 
     `known` are the rows that the image has already. `scans` are the scans that the history holds.
     With the full history, no known row counts.
@@ -228,6 +245,19 @@ class ImageBuild:
                 )
             self._rows[period_id(row)] = self._current[row["finding_key"]] = row
 
+    def add_hidden(self, run: Mapping[str, Any], findings: Iterable[Mapping[str, Any]]) -> None:
+        """A scan that no T shows as the latest one. It changes no finding of the rows. But the
+        history knows its findings from its time on, as gone ones, and their first seen times and
+        clocks count. So a finding with no row yet gets one."""
+        self._put_lost(run["@timestamp"])
+        for finding in findings:
+            key, at = finding["finding_key"], run["@timestamp"]
+            if key not in self._current:
+                first: str = min(self._first.get(key, at), at, key=time_of)
+                row = _row(run, finding, present=False, first_seen_at=first)
+                row["sla_clock_at"] = first  # `rows` sets the one of the CVE
+                self._rows[period_id(row)] = self._current[key] = row
+
     def add(self, run: Mapping[str, Any], findings: Iterable[Mapping[str, Any]]) -> None:
         self._put_lost(run["@timestamp"])
         change = compare_scan(run, findings, self._current.values(), self._first)
@@ -253,6 +283,6 @@ def build_periods(
     """All period rows of one image with its full history. `runs` are its scan records, and
     `findings` holds the history rows of each scan by its `commit_key`."""
     build = ImageBuild()
-    for run in visible_runs(runs):
-        build.add(run, findings.get(run["commit_key"], ()))
+    for run, shown in build_order(runs):
+        (build.add if shown else build.add_hidden)(run, findings.get(run["commit_key"], ()))
     return build.rows()

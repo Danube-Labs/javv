@@ -423,6 +423,7 @@ to the backend.
 
 The chart sets no memory request, no memory limit and no CPU request for the backend. If you set a memory limit, give room for the reads at a past time.
 
+- The page, the facets, the top images and the new findings use the period rows ([Settings](CONFIGURATION.md#triage-search-and-exports)). Such a read holds only its page and the triage of the cluster. When the period rows cannot give the answer, the read uses the scan history. Then the other lines of this list apply. This occurs after each start of the backend, for 10 minutes at most with the default schedule. Thus keep room for these reads in a memory limit.
 - Two reads at a past time rebuild all the rows of the cluster: the gone findings and the findings trend. A page and an export of gone findings do the same. The rebuild holds these rows in memory until it ends.
 - Reads with the same inputs at the same past time share one rebuild.
 - A read with a Digest filter holds only the rows of that image. It shares them only with reads of the same image. Thus one Image page makes one small read. The page of one finding makes two reads: one of its image, and one of its cluster.

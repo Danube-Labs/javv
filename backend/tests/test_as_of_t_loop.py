@@ -48,6 +48,8 @@ _FUNCTIONS: tuple[tuple[Any, str], ...] = (
     (AsOfTQuery, "_count_new"),
 )
 
+pytestmark = pytest.mark.usefixtures("history_reads")
+
 
 @dataclass
 class _Call:

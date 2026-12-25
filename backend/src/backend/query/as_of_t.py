@@ -32,13 +32,16 @@ The reads of present rows (the page, the facets, the groups, the top images and 
 findings) do not rebuild: they read the rows of the latest runs (`query/as_of_rows.py`, issue
 1318), and the code below turns them into rows at T. An export of present rows reads them too.
 The gone rows, the findings trend and an export of gone rows keep the rebuild.
+
+The page, the facets, the top images and the new findings of present rows ask the period rows
+first (`query/as_of_periods.py`, issue 1429). There OpenSearch filters and counts, and no row of
+the cluster comes into memory. When the period rows cannot give the answer, the code here does.
 """
 
 import asyncio
 import base64
 import json
 import os
-import string
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
@@ -49,7 +52,7 @@ from typing import Any, Self, cast
 import structlog
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
-from backend.core.metrics import PAST_TIME_COPIES_NOT_KEPT
+from backend.core.metrics import PAST_TIME_COPIES_NOT_KEPT, PAST_TIME_HISTORY_READS
 from backend.core.settings import get_settings
 from backend.decisions.projection import project
 from backend.models.envelope import SEVERITY_RANK, canonical_severity
@@ -63,6 +66,12 @@ from backend.query.aggs import (
     top_images_rank,
 )
 from backend.query.as_of_keep import kept
+from backend.query.as_of_periods import (
+    SORTS,
+    NotFromPeriods,
+    PeriodsAt,
+    periods_at,
+)
 from backend.query.as_of_rows import (
     first_seen_by_finding,
     page_paths,
@@ -74,7 +83,7 @@ from backend.query.cpu import PAUSE_EVERY, Step, run_cpu
 from backend.query.human_at import decisions_active_at, finding_states_at
 from backend.query.paging import search_to_exhaustion
 from backend.query.pit import latest_committed_runs
-from backend.query.search import SearchFilters
+from backend.query.search import ASCII_LOWER, SearchFilters
 from backend.query.trends import ScanFilters
 from backend.sla.overdue import overdue_steps
 from backend.sla.policy import SlaPolicy, read_sla_policy
@@ -120,9 +129,6 @@ _GROUP_FIELDS = (
 )  # no app
 # the fields of the live `q` (query/search.py): a contains match, in any case
 _Q_FIELDS = ("cve_id", "image_repo", "assignee", "package_name")
-# the live `case_insensitive` wildcard folds ASCII letters only (measured on OpenSearch: "ärger"
-# does not find "Ärger"), so the reader folds the same letters and no others
-_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
 
 def _day_axis(
@@ -178,7 +184,8 @@ class _Steps:
         self.wait_ms: float | None = None  # only a read that ran the rebuild waited for a place
         self.rss_start: float | None = None
         self.announced = False
-        self.path: str | None = None  # "present_rows" or "full_rebuild"
+        self.path: str | None = None  # "periods", "present_rows" or "full_rebuild"
+        self.history_reason: str | None = None  # why the period rows did not give the answer
         self.loop_block_max_ms = 0.0  # other work of the backend can also cause a stop
         self._next_check = 0.0
         self._timer: asyncio.TimerHandle | None = None
@@ -240,6 +247,7 @@ class _Steps:
             shared=self.shared,
             kept=self.kept_age_s is not None,
             path=self.path,
+            **({} if self.history_reason is None else {"history_reason": self.history_reason}),
             loop_block_max_ms=round(self.loop_block_max_ms, 1),
             rss_start_mib=self.rss_start,
             rss_end_mib=_rss_mib(),
@@ -934,6 +942,39 @@ class AsOfTQuery:
         policy = await read_sla_policy(client, prefix=prefix)
         await run_cpu(_judge_rows(rows, policy=policy, now=t, kev=kev, clock=clock))
 
+    async def _from_periods[T](
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        filters: SearchFilters,
+        read: Callable[[PeriodsAt], Awaitable[T]],
+        *,
+        steps: _Steps,
+        prefix: str,
+    ) -> T | None:
+        """The answer of the period rows (issue 1429). With None, the read takes the history."""
+        if not filters.present or not get_settings().past_time_periods:
+            return None
+        self._apply_filters([], filters)  # an unrecorded filter is a 422, as in the history reads
+        try:
+            async with periods_at(
+                client,
+                cluster_id,
+                t,
+                step=steps.step,
+                image_digest=filters.image_digest,
+                prefix=prefix,
+            ) as periods:
+                answer = await read(periods)
+        except NotFromPeriods as no:
+            if no.reason is not None:
+                steps.history_reason = no.reason
+                PAST_TIME_HISTORY_READS.labels(reason=no.reason).inc()
+            return None
+        steps.path = "periods"
+        return answer
+
     # --- the protocol surface ------------------------------------------------
 
     @staticmethod
@@ -950,7 +991,7 @@ class AsOfTQuery:
         sev = set(f.severity) if f.severity else None
         # the live `q` is `*text*` with `case_insensitive`, and its `*`/`?` are escaped, so it
         # is a literal contains match, in any case of the ASCII letters
-        needle = f.q.translate(_ASCII_LOWER) if f.q is not None else None
+        needle = f.q.translate(ASCII_LOWER) if f.q is not None else None
         out = []
         for r in rows:
             if r["present"] != f.present:
@@ -969,7 +1010,7 @@ class AsOfTQuery:
             if f.untagged is not None and bool(r.get("tag")) == f.untagged:
                 continue
             if needle is not None and not any(
-                needle in str(v).translate(_ASCII_LOWER)
+                needle in str(v).translate(ASCII_LOWER)
                 for v in (*(r.get(k) for k in _Q_FIELDS), *(r.get("namespaces") or []))
                 if v is not None
             ):
@@ -1128,9 +1169,29 @@ class AsOfTQuery:
         prefix: str = "",
         locations: bool = False,
     ) -> dict[str, Any]:
-        if cursor is not None:
-            _decode(cursor)  # shape check before any reconstruction work
+        after = _decode(cursor) if cursor is not None else None  # before any work
         with _Steps("findings_page", cluster_id, t) as steps:
+            fast = await self._page_from_periods(
+                client, cluster_id, t, filters, sort, order, size, after, steps=steps, prefix=prefix
+            )
+            if fast is not None:
+                page, next_cursor, total = fast
+                page = await self._with_paths(
+                    client,
+                    cluster_id,
+                    page,
+                    filters,
+                    locations=locations,
+                    steps=steps,
+                    prefix=prefix,
+                )
+                if not locations:  # the live rule, as in `_page_of`
+                    page = [{k: v for k, v in r.items() if k != "locations"} for r in page]
+                return {
+                    "data": page,
+                    "next_cursor": next_cursor,
+                    "total": {"value": total, "relation": "eq"},
+                }
             rows = await self._sorted(
                 client,
                 cluster_id=cluster_id,
@@ -1154,6 +1215,56 @@ class AsOfTQuery:
             "next_cursor": next_cursor,
             "total": {"value": len(rows), "relation": "eq"},
         }
+
+    async def _page_from_periods(
+        self,
+        client: AsyncOpenSearch,
+        cluster_id: str,
+        t: datetime,
+        filters: SearchFilters,
+        sort: str,
+        order: str,
+        size: int,
+        after: dict[str, Any] | None,
+        *,
+        steps: _Steps,
+        prefix: str,
+    ) -> tuple[list[dict[str, Any]], str | None, int] | None:
+        """The rows of the page, the next cursor and the total. The cursor holds the sort value of
+        its row (`v`) for the search after it. A cursor of a history read has none, so its walk
+        stays on the history. The history read finds its place by `k` in each cursor."""
+        if sort not in SORTS or order not in ("asc", "desc"):
+            return None
+        search_after = None
+        if after is not None:
+            if after.get("s") != sort or after.get("o") != order:
+                raise ValueError("invalid cursor")
+            if "v" not in after:
+                return None
+            # OpenSearch refuses other wrong values with a 400, but an empty one stops it (a 500)
+            if not isinstance(after.get("k"), str) or after["v"] is None:
+                raise ValueError("invalid cursor")
+            search_after = [after["v"], after["k"]]
+        found = await self._from_periods(
+            client,
+            cluster_id,
+            t,
+            filters,
+            lambda p: p.page(filters, sort=sort, order=order, size=size, after=search_after),
+            steps=steps,
+            prefix=prefix,
+        )
+        if found is None:
+            return None
+        steps.rows = len(found.raws)
+        rows = await self._finish(
+            client, cluster_id, t, found.raws, steps=steps, prefix=prefix, clock=found.clock
+        )
+        next_cursor = None
+        if found.next_value is not None:
+            last = rows[-1]["finding_key"]
+            next_cursor = _encode({"k": last, "s": sort, "o": order, "v": found.next_value})
+        return rows, next_cursor, found.total
 
     def _page_of(
         self,
@@ -1212,6 +1323,20 @@ class AsOfTQuery:
         if contains is not None and (len(chosen) != 1 or chosen[0] not in SEARCHABLE_FACETS):
             raise ValueError(f"contains needs exactly one field of {SEARCHABLE_FACETS}")
         with _Steps("findings_facets", cluster_id, t) as steps:
+            counted = [name for name in chosen if name not in _EMPTY_FACETS]
+            found = await self._from_periods(
+                client,
+                cluster_id,
+                t,
+                filters,
+                lambda p: p.facets(filters, counted, all_filters=all_filters, contains=contains),
+                steps=steps,
+                prefix=prefix,
+            )
+            if found is not None:
+                facets, more = found
+                out = {"facets": {name: facets.get(name, []) for name in chosen}}
+                return out if contains is None else {**out, "more": more}
             # the gone rows stay on the rebuild (issue 1318, ruling Q5): the counts of present
             # rows come from the rows of the latest runs
             reconstructed = await self._rows(
@@ -1357,6 +1482,17 @@ class AsOfTQuery:
         if not digests:
             return {"images": []}
         with _Steps("findings_top_images", cluster_id, t) as steps:
+            images = await self._from_periods(
+                client,
+                cluster_id,
+                t,
+                filters,
+                lambda p: p.top_images(filters, digests),
+                steps=steps,
+                prefix=prefix,
+            )
+            if images is not None:
+                return {"images": images}
             reconstructed = await self._rows(
                 client, cluster_id, t, filters, steps=steps, prefix=prefix
             )
@@ -1496,14 +1632,25 @@ class AsOfTQuery:
         if not 1 <= days <= 365:
             raise ValueError("days must be 1..365")
         self._apply_filters([], filters)  # filter re-validation, before any work
+        start, end = t.date() - timedelta(days=days), t.date()
         with _Steps("trends_new_findings", cluster_id, t) as steps:
-            reconstructed = await self._rows(
-                client, cluster_id, t, filters, steps=steps, prefix=prefix
+            per_severity = await self._from_periods(
+                client,
+                cluster_id,
+                t,
+                filters,
+                lambda p: p.new_by_day(filters, start, end),
+                steps=steps,
+                prefix=prefix,
             )
-            start = t.date() - timedelta(days=days)
-            end = t.date()
-            with steps.step("filter"):
-                per_severity = await run_cpu(self._count_new(reconstructed, filters, start, end))
+            if per_severity is None:
+                reconstructed = await self._rows(
+                    client, cluster_id, t, filters, steps=steps, prefix=prefix
+                )
+                with steps.step("filter"):
+                    per_severity = await run_cpu(
+                        self._count_new(reconstructed, filters, start, end)
+                    )
         return {"series": _day_axis(per_severity, start, end), "days": days, "interval": "day"}
 
     def _count_new(
