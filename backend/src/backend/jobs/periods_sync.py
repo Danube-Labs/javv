@@ -220,7 +220,10 @@ async def _check(
         "history_indices": indices,
         "history_from": history_from,
     }
-    await client.index(index=index, id=CHECK_ID, body=row, params={"require_alias": "true"})
+    # the refresh: the next read at a past time must see this row
+    await client.index(
+        index=index, id=CHECK_ID, body=row, params={"require_alias": "true", "refresh": "true"}
+    )
     return sorted(images), deleted
 
 

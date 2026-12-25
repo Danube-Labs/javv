@@ -965,7 +965,11 @@ async def test_a_run_writes_one_line_and_the_check_row(
     assert counts.items() <= line.items()
     steps = [line[k] for k in ("check_ms", "wait_ms", "build_ms")]
     assert all(ms >= 0 for ms in steps) and abs(sum(steps) - line["total_ms"]) <= 2
-    check = (await image.client.get(index=image.index, id=CHECK_ID))["_source"]
+    # a search, not a `get`: the next read at a past time must see the row
+    found = await image.client.search(
+        index=image.index, body={"query": {"term": {"kind": "check"}}}
+    )
+    (check,) = [h["_source"] for h in found["hits"]["hits"]]
     assert (check["kind"], check["cluster_id"]) == ("check", image.cluster)
     # a scan that arrives while the job reads the records is in the next check
     assert began <= datetime.fromisoformat(check["checked_to"]) <= looked[0]

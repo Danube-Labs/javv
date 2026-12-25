@@ -32,6 +32,7 @@ _PAGE = 10_000
 # the audit log is one shard, so the parts of one read run side by side. An event id is random,
 # so the parts have about the same size. An id that is not hexadecimal goes in a part too
 _PARTS = (None, "4", "8", "c", None)
+BY_SCANNER = {"by_scanner": {"terms": {"field": "scanner", "size": 4}}}
 # OpenSearch refuses a query with more than 1,024 clauses. A read uses the clauses of the
 # decisions two times at most: in the filter on the state, and in the one on "overdue"
 MAX_DECISION_CLAUSES = 450
@@ -82,6 +83,27 @@ class TriageAt:
         if "open" in states:  # each finding that is in no other state
             return _not(self._closed(STATES - set(states)))
         return self._closed(states)
+
+    def state_counts(self) -> dict[str, Any]:
+        """The aggregation of the closed states, for `state_buckets`. Each list of keys is in it
+        one time: with `in_states` for each state, 50,000 keys go to OpenSearch several times."""
+        closed = sorted(STATES - {"open"})
+        by_person = {s: _keys(self.by_state.get(s, [])) for s in closed}
+        by_decision = {s: _one_of(clauses) for s, clauses in self.by_decision.items()}
+        touched = _keys(k for keys in self.by_state.values() for k in keys)
+        return {
+            "filter": {"match_all": {}},
+            "aggs": {
+                "person": {"filters": {"filters": by_person}, "aggs": BY_SCANNER},
+                "untouched": {
+                    "filter": _not(touched),
+                    # `filters` refuses an empty list
+                    "aggs": {"decision": {"filters": {"filters": by_decision}, "aggs": BY_SCANNER}}
+                    if by_decision
+                    else {},
+                },
+            },
+        }
 
     def owned_by(self, owners: Collection[str]) -> dict[str, Any]:
         return _keys(k for owner in owners for k in self.by_owner.get(owner, []))
@@ -233,9 +255,14 @@ async def _direct_changes(
                 index=f"{prefix}system-audit-log-*",
                 body=body,
                 # a shard that does not answer gives an error, not a triage with a part missing
-                params={"ignore_unavailable": "true", "allow_partial_search_results": "false"},
+                params={
+                    "ignore_unavailable": "true",
+                    "allow_partial_search_results": "false",
+                    # the reply has up to 50,000 rows: without the rest of each hit, it is smaller
+                    "filter_path": "hits.hits._source,hits.hits.sort",
+                },
             )
-            hits = resp["hits"]["hits"]
+            hits = resp.get("hits", {}).get("hits", [])  # with no hit, the reply is empty
             for hit in hits:
                 row = hit["_source"]
                 key, of_field = row["finding_key"], newest[row["field"]]

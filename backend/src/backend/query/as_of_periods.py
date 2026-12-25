@@ -38,11 +38,10 @@ from backend.query.aggs import (
 )
 from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters, build_search_body, untagged_clause
-from backend.query.triage_at import TooMuchTriage, TriageAt, read_triage
+from backend.query.triage_at import BY_SCANNER, TooMuchTriage, TriageAt, read_triage
 from backend.snapshots.period_sync import ALL_SHARDS, periods_index, state_id, trusted_from
 from backend.snapshots.periods import ALL_TIMES, CHECK_ID, time_of
 from backend.tenancy.read_path import tenant_query
-from backend.triage.state_machine import STATES
 
 # the last scan of a finding is not in the rows, so they cannot sort on it
 SORTS = ("severity_rank", "first_seen_at", "cvss")
@@ -58,6 +57,8 @@ _MOST_SCANS_IN_WORK = 10
 _EACH_VALUE = 50_000
 _KEEP_ALIVE = "1m"
 
+# a number of findings, and the same for each scanner
+type Count = tuple[int, dict[str, int]]
 type Step = Callable[[str], AbstractContextManager[None]]
 
 
@@ -175,14 +176,16 @@ class Page:
     next_value: Any = None  # the sort value of the last row, when there is a next page
 
 
-def _count(bucket: dict[str, Any]) -> tuple[int, dict[str, int]]:
+def _count(bucket: dict[str, Any]) -> Count:
     by_scanner = {b["key"]: b["doc_count"] for b in bucket["by_scanner"]["buckets"]}
     return bucket["doc_count"], by_scanner
 
 
-def _rest(
-    all_rows: tuple[int, dict[str, int]], parts: Iterable[tuple[int, dict[str, int]]]
-) -> tuple[int, dict[str, int]]:
+def _sum(a: Count, b: Count) -> Count:
+    return a[0] + b[0], {s: a[1].get(s, 0) + b[1].get(s, 0) for s in a[1].keys() | b[1].keys()}
+
+
+def _rest(all_rows: Count, parts: Iterable[Count]) -> Count:
     total, by_scanner = all_rows[0], dict(all_rows[1])
     for count, per in parts:
         total -= count
@@ -420,7 +423,7 @@ class PeriodsAt:
         bodies = []
         for filters, names in groups:
             aggs = {name: await self._facet(name, contains) for name in names}
-            aggs["all"] = {"filter": {"match_all": {}}, "aggs": _BY_SCANNER}
+            aggs["all"] = {"filter": {"match_all": {}}, "aggs": BY_SCANNER}
             bodies.append({**await self._count_body(filters), "aggs": aggs})
         with self.step("search"):
             answers = await asyncio.gather(*(self._search(body) for body in bodies))
@@ -443,17 +446,14 @@ class PeriodsAt:
 
     async def _facet(self, name: str, contains: str | None) -> dict[str, Any]:
         if name == "state":
-            triage = await self.triage()
-            closed = sorted(STATES - {"open"})
-            filters = {s: triage.in_states([s]) for s in closed}
-            return {"filters": {"filters": filters}, "aggs": _BY_SCANNER}
+            return (await self.triage()).state_counts()
         if name == "overdue":
-            return {"filter": (await self.triage()).overdue(), "aggs": _BY_SCANNER}
+            return {"filter": (await self.triage()).overdue(), "aggs": BY_SCANNER}
         if name == "unassigned":
             has_owner = (await self.triage()).has_owner()
-            return {"filter": {"bool": {"must_not": [has_owner]}}, "aggs": _BY_SCANNER}
+            return {"filter": {"bool": {"must_not": [has_owner]}}, "aggs": BY_SCANNER}
         if name == "untagged":
-            return {"filter": untagged_clause(), "aggs": _BY_SCANNER}
+            return {"filter": untagged_clause(), "aggs": BY_SCANNER}
         agg = build_facets_body(SearchFilters(), [name], contains=contains)["aggs"][name]
         agg["terms"]["shard_size"] = _EACH_VALUE
         if name not in CAPPED_FACETS and contains is None:
@@ -499,14 +499,13 @@ class PeriodsAt:
 
 
 CAPPED_FACETS = ("image_repo", "tag")
-_BY_SCANNER = {"by_scanner": {"terms": {"field": "scanner", "size": 4}}}
 
 
-def _facet_counts(
-    name: str, agg: dict[str, Any], all_rows: tuple[int, dict[str, int]]
-) -> dict[str, tuple[int, dict[str, int]]]:
+def _facet_counts(name: str, agg: dict[str, Any], all_rows: Count) -> dict[str, Count]:
     if name == "state":
-        closed = {state: _count(bucket) for state, bucket in agg["buckets"].items()}
+        closed = {state: _count(bucket) for state, bucket in agg["person"]["buckets"].items()}
+        for state, bucket in agg["untouched"].get("decision", {"buckets": {}})["buckets"].items():
+            closed[state] = _sum(closed[state], _count(bucket))
         return {**closed, "open": _rest(all_rows, closed.values())}
     if name in ("overdue", "unassigned", "untagged"):
         yes = _count(agg)
