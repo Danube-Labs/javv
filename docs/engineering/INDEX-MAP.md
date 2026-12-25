@@ -319,7 +319,8 @@ A **period row** holds the values of a finding from `valid_from` until `valid_to
 the rows with `valid_from <= T < valid_to`, so a read at a past time needs no rebuild of the history. The history
 stays the source: `snapshots/periods.py` builds these rows from it.
 
-**The ingest and the job `periods_sync` write it, and no screen reads it yet.** In the ingest
+**The ingest and the job `periods_sync` write it. `query/as_of_periods.py` reads it** for the page, the facets, the
+top images and the new findings of present rows at a past time (`JAVV_PAST_TIME_PERIODS`). In the ingest
 (`snapshots/period_sync.py`), each scan goes through these steps:
 
 1. Before the commit record: the scan puts its mark into the state row of the image.
@@ -333,6 +334,14 @@ stays the source: `snapshots/periods.py` builds these rows from it.
 - **How to read the state row:** at a T before `in_work_from`, the rows are right. The empty value means that they are
   right at each T. A mark tells the scanner and the time of its scan. With `moves_clocks`, the scan also changes the
   `sla_clock_at` of rows of the other scanner.
+- **How a reader uses it:** each read opens one PIT, and looks at the check row and at the state rows first. A plain
+  scan in work follows the newest applied scan in order and in time, and has no `moves_clocks`. For it, the reader
+  takes the rows of that image and scanner at 1 ms before the scan. In all other cases with a sign at T, the reader
+  uses the scan history. The end line gives the reason (`history_reason`).
+- **Which check counts:** a scan can leave no sign (see "A hidden scan" below). So a reader looks at `checked_to`. It
+  must be later than three times: the start of the backend, the last failed write and the last drop of history
+  (`trusted_from` in `snapshots/period_sync.py`). When a job from the command line drops history, the reader does not
+  see that until the next check.
 - **Two writers of one image:** each write of the state row is a compare-and-swap on its `_seq_no`. The slower writer
   reads and compares again.
 - **After a failed write**, the ingest accepts the push. The mark stays, the log has `period rows not written`, and
@@ -346,6 +355,10 @@ stays the source: `snapshots/periods.py` builds these rows from it.
   builds the images that wait, those with a mark older than 5 minutes, and those with a hidden scan. It asks for the
   build in the state row first. Then it waits 30 s, so that no push from before can write. The last step writes the
   state row, only when nobody changed it during the build (`snapshots/period_build.py`).
+- **From which time on the history is complete:** the retention can drop the last scan of an image before T. The rows
+  still know its findings, and the scan history shows nothing for that image. The two must give one answer. So the job
+  writes `history_from` into the check row, and a reader uses the rows only from that time on. A history row can go
+  before its scan record (see below). Then `history_from` is `9999-12-31`, until the record goes too.
 - **The check row (`_id` = `check`)** tells how far the job looked. With no check row, the job builds each image of
   the cluster. After a return to an older release and a new upgrade, the job finds the scans of the time between.
 - **A scan record can stay longer than its history rows**, because the two series roll at different times. Such a scan
@@ -402,12 +415,14 @@ sla_clock_at      date           the D21 group clock: min first_seen_at of the (
 valid_from        date           time of the scan that started the row
 valid_to          date           time of the scan that ended it; 9999-12-31 = open
 -- the state row: one for each image, kind = state --
-applied_orders    object (enabled:false)  scanner -> {scan_order, commit_key} of the newest scan in the rows, and `scans`, the keys of the last 30. The key names the scan: a sender can give one order to two runs
+applied_orders    object (enabled:false)  scanner -> {scan_order, commit_key, at (its @timestamp)} of the newest scan in the rows, and `scans`, the keys of the last 30. The key names the scan: a sender can give one order to two runs
 scans_in_work     object (enabled:false)  one mark for each scan whose rows are not complete yet: commit_key -> {scanner, scan_order, at (its @timestamp), marked_at (server time), moves_clocks}
 in_work_from      date           from this time on, the rows can be wrong: the earliest `at` of the marks, 1970-01-01 when the image waits for a build, null when the rows are right
 -- the check row: one for each cluster, kind = check --
 checked_to        date           the job compared each scan record that arrived before this time. It reads 1 hour more at the next check
-oldest_scan       date           the oldest scan of the history at the last check. A later one tells that the retention deleted history
+oldest_scan       date           the oldest scan record at the last check. A later one tells that the retention deleted history
+oldest_row        date           the same for the history rows; null when there are none
+history_from      date           from this time on, the history holds each scan that the rows know; null = at all times
 ```
 
 ### `javv-scan-orders` - the authoritative `scan_order` allocation counter (D45)
