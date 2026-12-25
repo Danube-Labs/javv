@@ -247,8 +247,8 @@ uv run python -m backend.jobs.periods_sync      # period rows (issue 1429); --re
 uv run python -m backend.jobs.rebuild_state     # crash self-heal: decisions/presence/SLA-clock arms
 ```
 
-**After each start of the backend, run `periods_sync` one time.** The Findings screen at a past time
-uses the period rows only after this job looked at them. With `JAVV_SCHEDULER_ENABLED=false`, no job
+**After each start of the backend, run `periods_sync` one time.** The Findings screen and the
+Overview at a past time use the period rows only after this job looked at them. With `JAVV_SCHEDULER_ENABLED=false`, no job
 runs by itself, so each such read then takes the scan history. It gives the same answer, and it takes
 longer. The end line `past-time read` then has `history_reason: not_checked`.
 

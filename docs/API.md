@@ -511,6 +511,9 @@ state. With a time in the past, JAVV builds the state at that time from the hist
 - The CSV and VEX exports of findings get 501. A report (`POST /api/v1/reports`) can use a past
   `as_of_t`.
 - The audit log and the failed pushes end their window at that time.
+- `present=false` can show a finding whose last scan the retention deleted. In such a row,
+  `last_seen_at` and the `last_scan_` fields are `null`. When the row has paths
+  (`locations_total` is not 0), `locations` is `null` too.
 
 #### Trends
 
