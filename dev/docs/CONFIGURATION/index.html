@@ -979,6 +979,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#where-the-two-answers-are-different" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Where the two answers are different
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-end-line-of-an-export" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2017,6 +2028,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#where-the-two-answers-are-different" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Where the two answers are different
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-end-line-of-an-export" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2696,7 +2718,7 @@ description.</p>
 </tr>
 <tr>
 <td><code>path</code></td>
-<td><code>periods</code> when the read used the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). <code>present_rows</code> when the read used the rows of the latest scan of each image. <code>full_rebuild</code> when the read rebuilt the scan history.</td>
+<td><code>periods</code> when the read used the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). <code>present_rows</code> when the read used the rows of the latest scan of each image. <code>full_rebuild</code> when the read rebuilt the scan history. An export of gone findings does this, and a page of gone findings with the sort on the last scan. The gone findings and the findings trend do it only when the period rows cannot give the answer.</td>
 </tr>
 <tr>
 <td><code>history_reason</code></td>
@@ -2716,7 +2738,7 @@ description.</p>
 </tr>
 <tr>
 <td><code>last_scans_ms</code></td>
-<td>Only for a page from the period rows: the step of the last scan of each row</td>
+<td>Only for a page from the period rows: the step of the last scan of each row. With the sort on the last scan, the step also counts the findings of each scanner and image.</td>
 </tr>
 <tr>
 <td><code>rows_ms</code></td>
@@ -2752,7 +2774,7 @@ description.</p>
 </tr>
 <tr>
 <td><code>paths_ms</code></td>
-<td>The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read of present rows asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time.</td>
+<td>The step of the paths of the rows. The step reads only the rows that have paths. It shows only when a read asks for the paths and has rows. These reads are a page that shows the paths, and an export of present rows at a past time. A read that rebuilds the scan history has no such step.</td>
 </tr>
 <tr>
 <td><code>loop_block_max_ms</code></td>
@@ -2823,7 +2845,14 @@ description.</p>
 </tr>
 </tbody>
 </table>
-<p>An export at a past time writes these lines with the read <code>findings_snapshot</code> and the <code>report_id</code> of the export. An export of present rows reads the present rows. An export of gone rows rebuilds the history, as the findings trend does, and has no step <code>paths</code>.</p>
+<p>An export at a past time writes these lines with the read <code>findings_snapshot</code> and the <code>report_id</code> of the export. An export of present rows reads the present rows. An export of gone rows rebuilds the history, and has no step <code>paths</code>.</p>
+<h4 id="where-the-two-answers-are-different">Where the two answers are different<a class="headerlink" href="#where-the-two-answers-are-different" title="Permanent link">&para;</a></h4>
+<p>A read at a past time uses the period rows. When the rows cannot give the answer, it uses the scan history. The two answers are equal, except in these cases:</p>
+<ul>
+<li><strong>Old scans that the retention deleted:</strong> the period rows still know the first seen time of a finding from them. They also still know the findings that went away. So the findings trend and the reads of gone findings can show more than the scan history. After a start of the backend, these reads use the scan history until the job <code>periods_sync</code> runs. Then the findings trend can change.</li>
+<li><strong>A scanner with a clock that was ahead:</strong> a scan can have a later time than the scan after it. No past time shows such a scan as the latest one. But the scan history uses it for a gone finding: for its last scan, its values and its resolved time. The period rows use only the scans that a past time shows.</li>
+<li><strong>Scan times in a zone other than UTC:</strong> the period rows count a resolved finding on its UTC day. The scan history counts it on the day of that zone. The JAVV scanners send UTC.</li>
+</ul>
 <h4 id="the-end-line-of-an-export">The end line of an export<a class="headerlink" href="#the-end-line-of-an-export" title="Permanent link">&para;</a></h4>
 <p>The report drain writes one line when an export ends. Each line gives <code>report_id</code>, <code>kind</code> and <code>total_ms</code>, the time of the whole export in milliseconds.</p>
 <ul>
@@ -3018,7 +3047,7 @@ description.</p>
 <tr>
 <td><code>JAVV_PAST_TIME_PERIODS</code></td>
 <td><code>true</code></td>
-<td>The findings page, its filter counts, the New findings strip and the top images at a past time read the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). OpenSearch filters and counts these rows, so such a read is fast and uses little memory in the backend. When the rows cannot give the answer, the read takes the scan history. The answer is the same, and it takes longer. With <code>false</code>, each read takes the scan history. One value can be different: after the retention deletes old scans, the period rows still know the first seen time of a finding from them.</td>
+<td>The reads of the findings at a past time use the period rows (<a href="../runbooks/indices-and-data/#the-current-state-and-the-settings">the index</a>). These reads are the findings page, its filter counts, the groups, the top images, the New findings strip and the findings trend. OpenSearch filters and counts these rows, so such a read is fast and uses little memory in the backend. When the rows cannot give the answer, the read takes the scan history, which takes longer. With <code>false</code>, each read takes the scan history. An export at a past time takes it too. The two answers can be different, see <a href="#where-the-two-answers-are-different">Where the two answers are different</a>.</td>
 </tr>
 <tr>
 <td><code>JAVV_PAST_TIME_TRIAGE_LIMIT</code></td>
@@ -4335,7 +4364,7 @@ workload?</p>
 <tr>
 <td><strong>Limits of a read of the period rows</strong></td>
 <td><code>query/as_of_periods.WAIT_S</code> (1 s), <code>MARK_LIMIT</code> (60 s), <code>_MOST_SCANS_IN_WORK</code> (10), <code>query/triage_at.MAX_DECISION_CLAUSES</code> (450)</td>
-<td>Above each of these values, the read takes the scan history, and the answer is the same. The first two are for a scan that writes its rows during the read. The last two keep the search below the 1,024 clauses that OpenSearch takes. A read uses the clauses of the decisions two times at most.</td>
+<td>Above each of these values, the read takes the scan history (<a href="#where-the-two-answers-are-different">Where the two answers are different</a>). The first two are for a scan that writes its rows during the read. The last two keep the search below the 1,024 clauses that OpenSearch takes. A read uses the clauses of the decisions two times at most.</td>
 </tr>
 <tr>
 <td><strong>Scans that the state row of an image names</strong></td>
