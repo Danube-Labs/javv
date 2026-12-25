@@ -4,6 +4,7 @@ uses for each row: `finding_states_at` for the triage of a person, `project` for
 
 import asyncio
 import random
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -13,6 +14,7 @@ from opensearchpy import AsyncOpenSearch
 import backend.query.triage_at as triage_at
 from backend.audit.writer import append_field_change
 from backend.decisions.projection import project
+from backend.query.as_of_periods import _count, _facet_counts
 from backend.query.human_at import finding_states_at
 from backend.query.search import SearchFilters
 from backend.query.triage_at import (
@@ -31,6 +33,7 @@ from os_env import requires_opensearch
 from test_decision_projection import decision
 
 CLUSTER = "cluster-triage-at"
+_ALL = {"filter": {"match_all": {}}, "aggs": triage_at.BY_SCANNER}
 T = datetime(2026, 7, 9, 12, 0, 0, 400, tzinfo=UTC)  # 400 microseconds: see the overdue cases
 POLICY = SlaPolicy()
 
@@ -158,7 +161,22 @@ async def test_the_clauses_find_the_findings_that_the_rules_of_today_find(
         SearchFilters(overdue=True, state=["open"], unassigned=True),
         lambda r: r["overdue"] and r["state"] == "open" and not r["owner"],
     )
+    resp = await client.search(
+        index=f"{prefix}javv-finding-periods-x",
+        body={"size": 0, "aggs": {"state": triage.state_counts(), "all": _ALL}},
+    )
+    found = resp["aggregations"]
+    counts = _facet_counts("state", found["state"], _count(found["all"]))
+    want = Counter((r["state"], r["scanner"]) for r in rows)
+    got = {(s, scanner): n for s, (_, per) in counts.items() for scanner, n in per.items()}
+    assert got == want
+    assert {s: n for s, (n, _) in counts.items() if n} == Counter(r["state"] for r in rows)
     # the test must see each kind of row, or it proves nothing
+    assert any(
+        states.get(k, "open") != "open" and project(f, decisions, at=T.isoformat())
+        for f in findings
+        if (k := f["finding_key"])
+    )
     assert {r["state"] for r in rows} == STATES - {"stale"}
     assert {r["overdue"] for r in rows} == {True, False}
 
