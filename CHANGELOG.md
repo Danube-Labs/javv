@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.10.3](https://github.com/Danube-Labs/javv/compare/v0.10.2...v0.10.3) (2026-12-25)
+
+
+### Features
+
+* a job builds the period rows of the images that wait ([#1434](https://github.com/Danube-Labs/javv/issues/1434)) ([68ac142](https://github.com/Danube-Labs/javv/commit/68ac142e1ecf64a9c4cbf45eb6c24024cab2c335))
+* the exports at a past time read the period rows in pages ([#1440](https://github.com/Danube-Labs/javv/issues/1440)) ([60b6ea5](https://github.com/Danube-Labs/javv/commit/60b6ea542acf4100b48e489b57609c4ab80c7808)), refs [#1429](https://github.com/Danube-Labs/javv/issues/1429)
+* the findings screen at a past time reads the period rows ([#1438](https://github.com/Danube-Labs/javv/issues/1438)) ([d2746cc](https://github.com/Danube-Labs/javv/commit/d2746cc5080cd761ca1eca0685574b6f58d514c5))
+* the ingest writes the period rows of each scan ([#1433](https://github.com/Danube-Labs/javv/issues/1433)) ([440d30e](https://github.com/Danube-Labs/javv/commit/440d30e1cb8088136d698e82ae4261f92c7f6b55)), refs [#1429](https://github.com/Danube-Labs/javv/issues/1429)
+* the period index has its mapping and the comparison of a scan ([#1432](https://github.com/Danube-Labs/javv/issues/1432)) ([7f2867b](https://github.com/Danube-Labs/javv/commit/7f2867b70a543cc00c606dbe17120cb581ba123b))
+* the trend, the groups and the gone findings read the period rows ([#1439](https://github.com/Danube-Labs/javv/issues/1439)) ([58aa0bf](https://github.com/Danube-Labs/javv/commit/58aa0bfbaaa55f8cba58b1e87fef21cbb99cece6))
+
+
+### Bug Fixes
+
+* a scheduled VEX export of more than 50 million characters works ([60b6ea5](https://github.com/Danube-Labs/javv/commit/60b6ea542acf4100b48e489b57609c4ab80c7808))
+* **deps:** update dependency zensical to v0.1.8 ([#1431](https://github.com/Danube-Labs/javv/issues/1431)) ([b63d9c8](https://github.com/Danube-Labs/javv/commit/b63d9c8094b932dcd17907f7f8ab736c7d0fd8c2))
+* the chart publish pushes a chart again when the registry shows it late ([#1423](https://github.com/Danube-Labs/javv/issues/1423)) ([ea3aee1](https://github.com/Danube-Labs/javv/commit/ea3aee165ef5dbb7af248d701b2e503fe08b49be)), refs [#725](https://github.com/Danube-Labs/javv/issues/725)
+* the download of an export holds 20 MiB of the file, not the whole file ([60b6ea5](https://github.com/Danube-Labs/javv/commit/60b6ea542acf4100b48e489b57609c4ab80c7808))
+
 ## [0.10.2](https://github.com/Danube-Labs/javv/compare/v0.10.1...v0.10.2) (2026-12-22)
 
 

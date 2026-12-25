@@ -83,7 +83,7 @@ This is safe, because each schema change until now only added fields:
     release. `VERSION` is the release that you upgrade to:
     <!-- x-release-please-start-version -->
     ```bash
-    VERSION=0.10.2
+    VERSION=0.10.3
     cp compose.yaml compose.yaml.old
     curl -fsSLO "https://raw.githubusercontent.com/Danube-Labs/javv/v$VERSION/deploy/compose/compose.yaml"
     ```
@@ -207,7 +207,7 @@ with the version of the release.
     upgrade to:
     <!-- x-release-please-start-version -->
     ```bash
-    VERSION=0.10.2
+    VERSION=0.10.3
     helm upgrade store oci://ghcr.io/danube-labs/charts/javv-opensearch --version "$VERSION" \
       -f my-store-values.yaml
     helm upgrade javv oci://ghcr.io/danube-labs/charts/javv --version "$VERSION" -f my-javv-values.yaml
@@ -222,7 +222,7 @@ with the version of the release.
     your values file (`backendUrl` and the token Secrets):
     <!-- x-release-please-start-version -->
     ```bash
-    VERSION=0.10.2
+    VERSION=0.10.3
     helm upgrade scanner oci://ghcr.io/danube-labs/charts/javv-scanner --version "$VERSION" \
       -n javv-scanner -f my-scanner-values.yaml
     ```
@@ -370,7 +370,7 @@ applied it automatically on the first start.
 
 | Release | Database schema | Report formats accepted | What to do |
 |---|---|---|---|
-| Unreleased | 26 | 3, 4 and 5 | Nothing. The backend adds a template for a new index on the first start. JAVV then makes one index `javv-finding-periods-<cluster_id>` for each cluster, which adds one shard for each cluster. A new job, each 10 minutes, fills it from the scan history. The first builds use more CPU in the backend and in OpenSearch, and can take some hours on a large installation. Until the job builds the rows of a cluster, the reads of the findings at a past time use the scan history, as before. After that, they use the index, except for a page of gone findings with the sort on the last scan. `JAVV_PAST_TIME_PERIODS=false` turns that off. `JAVV_JOB_PERIODS_SYNC_CRON` sets the schedule of the job. |
+| 0.10.3 | 26 | 3, 4 and 5 | Nothing. The backend adds a template for a new index on the first start. JAVV then makes one index `javv-finding-periods-<cluster_id>` for each cluster, which adds one shard for each cluster. A new job, each 10 minutes, fills it from the scan history. The first builds use more CPU in the backend and in OpenSearch, and can take some hours on a large installation. Until the job builds the rows of a cluster, the reads of the findings at a past time use the scan history, as before. After that, they use the index, except for a page of gone findings with the sort on the last scan. `JAVV_PAST_TIME_PERIODS=false` turns that off. `JAVV_JOB_PERIODS_SYNC_CRON` sets the schedule of the job. |
 | 0.10.0 | 23 | 3, 4 and 5 | The note **OpenSearch 3.10.1** below |
 | 0.9.14 | 23 | 3, 4 and 5 | The note **Image names with a tag and a digest** below |
 | 0.9.12 | 23 | 3, 4 and 5 | The note **A stricter check of TLS certificates** below |
