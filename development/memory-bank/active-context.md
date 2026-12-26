@@ -1,21 +1,22 @@
 # Active context
 
-As of: 2026-12-25
+As of: 2026-12-26
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
 
 ## Where the project is
 
-- The last release is 0.10.2 (2026-12-22). It holds the work of issues 1371, 1404 and 1409 below.
-  The release before it is 0.10.1 (2026-12-16), a security patch. Release 0.10.0 (2026-12-11) holds
-  the work of issues 1318 and 1347 below. The operator ruled it a minor release, not 0.9.16.
+- The last release is 0.10.3 (2026-12-25). It holds the work of issue 1429 below. The release
+  before it is 0.10.2 (2026-12-22), which holds the work of issues 1371, 1404 and 1409 below.
+  Release 0.10.1 (2026-12-16) is a security patch. Release 0.10.0 (2026-12-11) holds the work of
+  issues 1318 and 1347 below. The operator ruled it a minor release, not 0.9.16.
 - Issue 1318 closed on 2026-12-09. The reads at a past time now read the present rows of the
   latest scans, not the whole scan history. PRs 1324, 1336, 1342, 1348 and 1351 hold its work.
   The Findings screen at a past time went from about 7 s to 2.6 to 3.0 s on the dev store.
   Comment 7567666558 on the issue has the full report.
 - After it, only two reads rebuilt the history: the gone findings and the findings trend (Q5). Issue
-  1429 changes this (see Next).
+  1429 changed this (see below).
 - PR 1350 put the 20 design laws and the 20 practical tips into `frontend/DESIGN.md` §12.
 - Issue 1347 closed on 2026-12-11. `rulings.md` has each ruling of the issue. It was a full pass
   of the UI in three PRs:
@@ -86,35 +87,35 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 - Issue 1344 has its ruling (2026-12-23). The history indices from before mapping v20 do not index
   `kev`, and JAVV does not index their rows again. `docs/engineering/INDEX-MAP.md` tells how to
   read `kev`.
-- The release PR 1424 (0.10.3) is open. It holds PR 1423, which makes the release job push a Helm
-  chart again when the registry shows it late. It also holds the slices of issue 1429 that merged.
-  It merges only on the word of the operator.
+- Issue 1429 closed on 2026-12-25. The reads at a past time use an index with one row for each time
+  in which a finding stays the same. It replaced issue 1362, which closed on 2026-12-23. Comment
+  7991546105 has the plan in seven slices, and `rulings.md` has the rulings.
+  - Slice 0, a probe, ended on 2026-12-24 (comment 8030631670). The operator accepted three changes
+    to the plan, C1 to C3 (comment 8031960390).
+  - PR 1432 (slice 1): the mapping and the functions that compare a scan with the rows.
+  - PR 1433 (slice 2): the ingest writes the rows of each scan.
+  - PR 1434 (slice 3): the job `periods_sync` does each build of the rows.
+  - PR 1438 (slice 4): the Findings screen reads the index at a past time.
+  - PR 1439 (slice 5): the findings trend, the groups, the gone findings and the sort on the last
+    scan read the index too.
+  - PR 1440 (slice 6): the exports read the index in pages. Before this slice, a VEX export of more
+    than 50 million characters always failed. Now it works.
+
+  Then a test compared `main` with release 0.10.2 (comment 8077076180). `main` gave no wrong value
+  in about 15,500 comparisons. On the mock store with 30 days of history, a Findings screen took
+  0.5 s, against 23 s. The peak memory of the backend was 130 MiB, against 1,648 MiB. The operator
+  decided that the index stays. The test has these limits:
+  - It did not cover the three known differences in `docs/CONFIGURATION.md`, "Where the two answers
+    are different".
+  - It cannot find a fault that gives the same wrong number in the two versions.
+  - On the oldest of the four dev clusters, it used 54 of the 99 scan times.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
 
-- Issue 1429: the reads at a past time get an index with one row for each time in which a finding
-  stays the same. It replaces issue 1362, which closed on 2026-12-23. Comment 7991546105 has the
-  plan in seven slices, and comment 8029255723 has the rulings R1 to R6.
-  - Slice 0, a probe, ended on 2026-12-24 (comment 8030631670). On the mock store, a Findings
-    screen took 0.65 to 0.97 s with 50,000 touched findings. The operator accepted three changes
-    to the plan, C1 to C3 (comment 8031960390).
-  - Slice 1 (PR 1432) added the mapping and the functions that compare a scan with the rows.
-  - Slice 2 (PR 1433) writes the rows of each scan in the ingest. A review changed its design
-    (comment 8037839839): the ingest only compares, and the job of slice 3 does each build.
-  - Slice 3 (PR 1434) added this job, `periods_sync` (comment 8043188267).
-  - On 2026-12-25, a test compared the index with five more values on each history row. The operator
-    keeps the index (comment 8062182393).
-  - Slice 4 (PR 1438) made the Findings screen read the index at a past time (comment 8059297082).
-  - Slice 5 (PR 1439) did the same for the findings trend, the groups, the gone findings and the
-    sort on the last scan (comment 8066999588).
-  - Slice 6 (PR 1440), the last slice, made the exports read the index in pages (comment
-    8070750728). The CSV of 259,643 findings needs 154 MiB and
-    43 s, against 1,279 MiB and 178 s before. `docs/DEPLOYING.md`
-    has the new values of the memory. Before this slice, a VEX export of more than 50
-    million characters always failed. Now it works.
-  - Now a test compares the result with release 0.10.2. Then the operator decides
-    if the index stays.
+- Issue 1441: the panel Top components fails with error 500 when it has the filter SLA breached.
+  Release 0.10.2 has the same fault. The comparison of issue 1429 found it. The issue has the cause,
+  a possible fix and the tests.
 
 Apart from this, the operator chooses the next step from the tables below.
 
@@ -168,7 +169,7 @@ Small items that no issue tracks.
   (after issue 1275).
 - PR 1423 made the step "Push the charts" of the release job try again. The two steps after it,
   which sign and pull the charts, do not try again. It is not known if the registry can fail them
-  in the same way.
+  in the same way. In release 0.10.3, all steps passed on the first try.
 - In the compose file, an empty `JAVV_JOB_<KIND>_CRON` gives the default schedule, not "no schedule".
   `docs/CONFIGURATION.md` tells that an empty value stops the job. This applies to the chart and
   to the backend, but not to `${NAME:-default}` in compose. All jobs have this gap (review of PR
@@ -235,6 +236,7 @@ Small items that no issue tracks.
 
 | Issue | What | Note |
 |---|---|---|
+| 1441 | The panel Top components fails with the filter SLA breached | A bug, see Next |
 | 884 | A version stamp for the preferences that the browser keeps | Later |
 | 1177 | Research: what an app is, from Kubernetes labels, as a future triage column | Research |
 | 1239 | Research: host vulnerabilities, a Hosts page for the packages of each node | Research |
