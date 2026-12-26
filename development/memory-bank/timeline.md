@@ -267,6 +267,21 @@ On 2026-10-10 each open issue went into the 1.0.0 milestone (issue 555, phase 3)
     about 1 h 50 min after the release page. Six tries to push the charts failed, because the
     registry of GitHub showed a new chart too late. The seventh try passed. PR 1423 makes the next
     releases push a chart again in the same job.
+- **The work for 0.10.3** (2026-12-22 to 2026-12-25): an index for the reads at a past time (issue
+  1429). It has one row for each time in which a finding stays the same.
+  - The index has its mapping, and the ingest writes the rows of each scan (PRs 1432 and 1433).
+  - The new job `periods_sync` builds the rows from the scan history (PR 1434).
+  - The Findings screen reads the index at a past time (PR 1438). The findings trend, the groups
+    and the gone findings do the same (PR 1439).
+  - The exports at a past time read the index in pages. A VEX export of more than 50 million
+    characters works, also for the current findings (PR 1440).
+  - The release job pushes a Helm chart again when the registry shows it late (PR 1423).
+  - `docs/engineering/INDEX-MAP.md` tells how to read the `kev` value of a history row (issue 1344,
+    PR 1428).
+  - Before the release, a test compared `main` with 0.10.2 and found no wrong value in about 15,500
+    comparisons. The operator then decided that the index stays.
+  - These changes shipped in 0.10.3 (2026-12-25). The images, the charts and the docs published on
+    the first try.
 
 ## 6. Releases
 
@@ -274,6 +289,7 @@ Each release in `CHANGELOG.md`, with what it brought. `CHANGELOG.md` has the ful
 
 | Release | Date | What it brought |
 |---|---|---|
+| 0.10.3 | 2026-12-25 | The reads at a past time use a new index, `javv-finding-periods-<cluster_id>` (issue 1429). On a store with about 260,000 findings, a Findings screen takes 0.5 s, and the Overview takes 0.2 s. In 0.10.2, they took 23 s and 38 s. A CSV export of all findings takes 48 s, against 182 s. The peak memory of the backend is 130 to 214 MiB in these tests, against 1.2 to 3.6 GiB. VEX exports of more than 50 million characters work. A scan push takes longer: 438 ms with 300 findings, against 334 ms. One new job and three new settings. The database schema goes from 23 to 26 |
 | 0.10.2 | 2026-12-22 | The reads at a past time are faster. On a store with about 260,000 rows, a Findings screen takes 16 to 21 s. In 0.10.1, it took 29 to 36 s. The image page takes less than 1 s, against about 33 s (issue 1371). A second Findings screen at the same time takes 3 to 4 s, from a copy that the backend keeps for 120 s (issue 1404). Each cluster has one color, and a dashboard can save its cluster. The scan chart counts images. Buttons and rows sink 1px on a press (issue 1409). Five new settings. The database schema stays 23 |
 | 0.10.1 | 2026-12-16 | A security patch: all images built again. The images have a newer `python:3.14-alpine` base image and newer Python and JavaScript libraries (FastAPI 0.168, gridstack 14.1.1, Vue Router 5.7.1). Trivy 0.77.0 is the current scanner version. The database schema stays the same. |
 | 0.10.0 | 2026-12-11 | Issue 1347 changed the whole UI: layered shadows, slate lines and the slate top bar. All clusters has cluster cards and Needs attention, and the numbers strips count to a new value. A change of the scanner switch on All clusters moves the page with motion (issue 1365). A read of present rows at a past time reads the latest scans, not the whole history (issue 1318). Reads with the same inputs share one rebuild (issue 1341). OpenSearch 3.10.1. The database schema stays 23 |
