@@ -6,8 +6,9 @@ name: Clock drift
 # one inside the horizon fails here, on a schedule, instead of on main on a random morning.
 #
 # Horizons are the ones measured clean before this landed (issue 533 spike, PR 565): backend +90d
-# with OpenSearch left on real time (the skew between the two sides produced no failures at that
-# distance, untested beyond it), frontend +365d (Vitest has no store to skew against).
+# with OpenSearch left on real time (untested beyond it), frontend +365d (Vitest has no store to
+# skew against). A test that compares a time of the backend with a time that OpenSearch wrote reads
+# the two in one clock (`one_clock` in backend/tests/test_periods_job.py).
 # libfaketime is a runner apt package, not a project dependency. `faketime -f` is required: the
 # wrapper's plain form parses its argument with GNU `date`, which rejects '+90d'.
 #
