@@ -105,6 +105,28 @@ describe('AllClustersView (M9c slice 2)', () => {
     expect(cards[0]!.text()).toContain('Fix available')
   })
 
+  // a facet that is not in the answer counts as 0, so a card would show a wrong number with no error
+  it('reads exactly the facets that it asks for (issue 903)', async () => {
+    listMock.mockResolvedValue(ok({ clusters: [{ cluster_id: 'c-1', cluster_name: 'prod' }] }) as never)
+    const read = new Set<string>()
+    const facets = new Proxy({} as Record<string, unknown>, {
+      get(target, key) {
+        if (typeof key === 'string' && !key.startsWith('__v_')) read.add(key)
+        return Reflect.get(target, key)
+      },
+    })
+    facetsMock.mockResolvedValue(ok({ facets }) as never)
+    freshMock.mockResolvedValue(ok({ scanners: [] }) as never)
+    imagesMock.mockResolvedValue(ok({ inventory: null, images: [] }) as never)
+
+    const w = mountView()
+    await flushPromises()
+
+    expect(w.findAll('.fc-card')).toHaveLength(1)
+    const asked = (facetsMock.mock.calls[0]![0] as { query: { fields: string[] } }).query.fields
+    expect(read).toEqual(new Set(asked))
+  })
+
   it('the header card shows no cluster count while the fleet loads, then the count (issue 902)', async () => {
     listMock.mockResolvedValue(ok({ clusters: [{ cluster_id: 'c-1', cluster_name: 'prod' }] }) as never)
     let answer!: (v: unknown) => void
