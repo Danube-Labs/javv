@@ -70,6 +70,7 @@ CASES: list[tuple[str, dict[str, Any]]] = [
     ("group_findings", {"cluster_id": "{cluster}", "by": "cve_id"}),
     ("top_images", {"cluster_id": "{cluster}"}),
     ("top_components", {"cluster_id": "{cluster}"}),
+    ("top_components", {"cluster_id": "{cluster}", "overdue": True}),
     ("top_cves", {"cluster_id": "{cluster}", "by": "cve_id"}),
     ("top_cves", {"cluster_id": "{cluster}", "by": "cve_id", "scanner": "grype", "fixable": True}),
     ("list_images", {"cluster_id": "{cluster}"}),

@@ -508,9 +508,8 @@ async def top_components_findings(
     if as_of_t is not None:
         raise HTTPException(422, "top-components is a now-only read")
     client = cast(Any, request.app.state.opensearch)
-    resp = await tenant_search(
-        client, index="findings", cluster_id=cluster_id, body=build_top_components_body(filters)
-    )
+    body = build_top_components_body(filters, sla_cutoffs=await _sla_cutoffs(client, filters))
+    resp = await tenant_search(client, index="findings", cluster_id=cluster_id, body=body)
     return {
         "components": [
             {

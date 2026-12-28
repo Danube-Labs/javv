@@ -21,6 +21,8 @@ from backend.core.settings import get_settings
 from backend.main import create_app
 from backend.models.envelope import canonical_severity
 from backend.query.search import FILTER_PAIRS, MAX_FILTER_VALUES
+from backend.routers import findings
+from backend.sla.policy import SlaPolicy
 from os_env import OS_URL, clear_pits, requires_opensearch
 
 PASSWORD = "findings-route-password"
@@ -1511,3 +1513,66 @@ async def test_a_walk_keeps_the_end_of_new_in_range_of_its_first_page(env) -> No
         seen += [row["finding_key"] for row in r.json()["data"]]
         cursor = r.json()["next_cursor"]
     assert sorted(seen) == [f"fk-a-{cid}", f"fk-b-{cid}"]
+
+
+async def test_top_components_agree_with_the_sla_breached_count(env, monkeypatch) -> None:
+    """Issue 1441: the Top components panel with the SLA breached filter. Its findings are those
+    that the `overdue` facet counts, for all scanners and for each one. Each limit has a finding
+    one day before it and one day after it, so a wrong limit gives other packages."""
+
+    async def policy(_: Any) -> SlaPolicy:  # the stored one belongs to all tests of the store
+        return SlaPolicy(critical_days=10, high_days=20, medium_days=30, low_days=40, kev_days=5)
+
+    monkeypatch.setattr(findings, "read_sla_policy", policy)
+    login, client = env
+    http = await login()
+    cid = f"c-topc-{uuid.uuid4().hex[:8]}"
+    now = datetime.now(UTC)
+
+    def row(package: str, days: int, cve: str = "CVE-1", **over: Any) -> dict[str, Any]:
+        clock = (now - timedelta(days=days)).isoformat()
+        return _rows(1, cve=cve, package_name=package, sla_clock_at=clock, **over)[0]
+
+    limits: list[tuple[str, int, dict[str, Any]]] = [
+        ("critical", 10, {"severity": "CRITICAL"}),
+        ("high", 20, {"severity": "High", "scanner": "grype"}),
+        ("medium", 30, {"severity": "MEDIUM"}),
+        ("low", 40, {"severity": "Low", "scanner": "grype"}),
+        ("kev", 5, {"severity": "LOW", "kev": True}),
+    ]
+    await _seed(
+        client,
+        cid,
+        [row(f"{name}-late", limit + 1, **over) for name, limit, over in limits]
+        + [row(f"{name}-in-time", limit - 1, **over) for name, limit, over in limits]
+        # one package with late findings of the two scanners, and one CVE in each of them
+        + [row("both", 400, cve, scanner=s) for cve, s in (("CVE-1", "trivy"), ("CVE-2", "trivy"))]
+        + [row("both", 400, scanner="grype")]
+        + [row("accepted", 400, state="risk_accepted"), row("no-sla", 400, severity="Negligible")],
+    )
+
+    async def components(**params: Any) -> dict[str, tuple[int, dict[str, int]]]:
+        r = await http.get("/api/v1/findings/top-components", params={"cluster_id": cid, **params})
+        assert r.status_code == 200, r.text
+        return {
+            c["package_name"]: (c["count"], c["unique_cves_by_scanner"])
+            for c in r.json()["components"]
+        }
+
+    late, others = await components(overdue="true"), await components(overdue="false")
+    assert set(late) == {"both", *(f"{name}-late" for name, _, _ in limits)}
+    assert late["both"] == (3, {"trivy": 2, "grype": 1})
+    assert set(others) == {"accepted", "no-sla", *(f"{name}-in-time" for name, _, _ in limits)}
+
+    r = await http.get(
+        "/api/v1/findings/facets", params={"cluster_id": cid, "fields": ["overdue", "scanner"]}
+    )
+    (breached,), scanners = r.json()["facets"]["overdue"], r.json()["facets"]["scanner"]
+    assert breached["by_scanner"] == {"trivy": 5, "grype": 3}
+    for scanner, every in ((s["key"], s["count"]) for s in scanners):
+        for value, want in (
+            ("true", breached["by_scanner"][scanner]),
+            ("false", every - breached["by_scanner"][scanner]),
+        ):
+            rows = await components(overdue=value, scanner=scanner)
+            assert sum(n for n, _ in rows.values()) == want, (scanner, value)
