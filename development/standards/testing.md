@@ -178,7 +178,10 @@ cases of `backend/tests/test_image_ab_compare.py` hold what fails it.
   - **The net under the rule:** `.github/workflows/clock-drift.yml` runs weekly (and on any edit to
     itself) with the clock shifted forward — backend `+90d`, frontend `+365d` — so a date bomb
     inside that horizon fails there instead of on `main`. A red run is a finding, not a flake:
-    fix the test per this rule. Reproduce locally with libfaketime:
+    fix the test per this rule. The run moves the clock of the tests, not the clock of OpenSearch.
+    So a test can also fail because the code compares a time of the backend with a time that
+    OpenSearch wrote, such as the creation time of an index. Such a test reads the two times in
+    one clock (`one_clock` in `test_periods_job.py`). Reproduce locally with libfaketime:
     `uv sync --all-extras --dev` on the real clock, then `faketime -f '+90d' uv run --no-sync
     pytest …`. The `-f` is required. Without `--no-sync`, uv can build the local packages again
     under the shifted clock, and the fetch from pypi.org then fails (issue 1182). That happens
