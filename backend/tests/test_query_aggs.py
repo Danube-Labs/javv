@@ -39,7 +39,12 @@ from backend.query.aggs import (
     top_images_rows,
     top_values_rows,
 )
-from backend.query.search import SearchFilters, unassigned_clause, untagged_clause
+from backend.query.search import (
+    SearchFilters,
+    overdue_clause,
+    unassigned_clause,
+    untagged_clause,
+)
 from os_env import OS_URL, requires_opensearch
 
 
@@ -82,8 +87,6 @@ def test_overdue_facet_is_a_filter_agg_on_the_shared_clause() -> None:
     """Issue 363: the rail chip's count — a `filter` agg over the SAME clause the grid filter
     uses (count ≡ filtered rows by construction), never a terms agg (overdue is an expression,
     not a field value). Requesting it without cutoffs is refused, same rule as the search body."""
-    from backend.query.search import overdue_clause
-
     body = build_facets_body(SearchFilters(), fields=["overdue"], sla_cutoffs=_CUTOFFS)
     agg = body["aggs"]["overdue"]
     assert agg["filter"] == overdue_clause(_CUTOFFS)
@@ -161,6 +164,16 @@ def test_top_components_body_is_per_scanner_cardinality_only() -> None:
     assert body["size"] == 0
     # the caller's filter context applies to the body like every other agg
     assert {"term": {"fixable": True}} in body["query"]["bool"]["filter"]
+
+
+@pytest.mark.parametrize(("overdue", "side"), [(True, "filter"), (False, "must_not")])
+def test_top_components_body_takes_the_sla_limits(overdue: bool, side: str) -> None:
+    filters = SearchFilters(overdue=overdue)
+    body = build_top_components_body(filters, sla_cutoffs=_CUTOFFS)
+    assert overdue_clause(_CUTOFFS) in body["query"]["bool"][side]
+    # no limits: refused, never the numbers of all findings
+    with pytest.raises(ValueError, match="sla_cutoffs"):
+        build_top_components_body(filters)
 
 
 def test_top_values_body_ranks_by_findings_with_each_scanner_apart() -> None:

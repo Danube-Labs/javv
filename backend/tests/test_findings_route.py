@@ -1511,3 +1511,56 @@ async def test_a_walk_keeps_the_end_of_new_in_range_of_its_first_page(env) -> No
         seen += [row["finding_key"] for row in r.json()["data"]]
         cursor = r.json()["next_cursor"]
     assert sorted(seen) == [f"fk-a-{cid}", f"fk-b-{cid}"]
+
+
+async def test_top_components_agree_with_the_sla_breached_count(env) -> None:
+    """Issue 1441: the Top components panel with the SLA breached filter. Its findings are those
+    that the `overdue` facet counts, for all scanners and for each one."""
+    login, client = env
+    http = await login()
+    cid = f"c-topc-{uuid.uuid4().hex[:8]}"
+    now = datetime.now(UTC)
+    late = {"sla_clock_at": (now - timedelta(days=400)).isoformat()}
+    in_time = {"sla_clock_at": now.isoformat()}
+    await _seed(
+        client,
+        cid,
+        _rows(3, cve="CVE-1", package_name="openssl", severity="CRITICAL", **late)
+        + _rows(2, cve="CVE-2", package_name="openssl", severity="High", scanner="grype", **late)
+        + _rows(1, cve="CVE-3", package_name="openssl", severity="HIGH", **in_time)
+        + _rows(1, cve="CVE-4", package_name="zlib", severity="LOW", **late)
+        # late, but somebody accepted the risk
+        + _rows(4, cve="CVE-5", package_name="curl", state="risk_accepted", **late)
+        # late, but this severity has no SLA time
+        + _rows(1, cve="CVE-6", package_name="bash", severity="Negligible", **late),
+    )
+
+    async def components(**params: Any) -> dict[str, tuple[int, dict[str, int]]]:
+        r = await http.get("/api/v1/findings/top-components", params={"cluster_id": cid, **params})
+        assert r.status_code == 200, r.text
+        return {
+            c["package_name"]: (c["count"], c["unique_cves_by_scanner"])
+            for c in r.json()["components"]
+        }
+
+    r = await http.get(
+        "/api/v1/findings/facets", params={"cluster_id": cid, "fields": ["overdue", "scanner"]}
+    )
+    (breached,), scanners = r.json()["facets"]["overdue"], r.json()["facets"]["scanner"]
+    every = {s["key"]: s["count"] for s in scanners}
+    assert (breached["by_scanner"], every) == ({"trivy": 4, "grype": 2}, {"trivy": 10, "grype": 2})
+
+    late_ones, others = await components(overdue="true"), await components(overdue="false")
+    assert late_ones == {"openssl": (5, {"trivy": 1, "grype": 1}), "zlib": (1, {"trivy": 1})}
+    assert others == {
+        "openssl": (1, {"trivy": 1}),
+        "curl": (4, {"trivy": 1}),
+        "bash": (1, {"trivy": 1}),
+    }
+    for scanner, count in every.items():
+        for value, want in (
+            ("true", breached["by_scanner"][scanner]),
+            ("false", count - breached["by_scanner"][scanner]),
+        ):
+            rows = await components(overdue=value, scanner=scanner)
+            assert sum(n for n, _ in rows.values()) == want, (scanner, value)
