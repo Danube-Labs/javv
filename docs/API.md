@@ -455,8 +455,14 @@ These endpoints need a session only. Each one needs `cluster_id`, except
 
 #### Filters
 
-`/findings`, `/findings/facets`, `/findings/groups`, the findings exports and the saved views take
-the same filters:
+These reads take the same filters:
+
+- `/findings`, `/findings/facets` and `/findings/groups`
+- `/findings/top-components`, `/findings/top-values` and `/findings/top-images`
+- `/trends/new-findings`
+- the findings exports and the reports
+
+The saved views and the dashboard panels that read findings counts keep the same filters.
 
 | Filter | What it selects |
 |---|---|
