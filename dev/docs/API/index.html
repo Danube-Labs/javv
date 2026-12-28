@@ -3083,7 +3083,7 @@ cron expressions.</p>
 <td>GET</td>
 <td><code>/api/v1/findings/top-components</code></td>
 <td>session</td>
-<td>The packages with the most findings, and the count of different CVEs for each scanner. A past <code>as_of</code> gets 422.</td>
+<td>The packages with the most findings, with the filters of <code>GET /api/v1/findings</code>. Each row has the count of different CVEs for each scanner. A past <code>as_of</code> gets 422.</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3190,8 +3190,14 @@ cron expressions.</p>
 </tbody>
 </table>
 <h4 id="filters">Filters<a class="headerlink" href="#filters" title="Permanent link">&para;</a></h4>
-<p><code>/findings</code>, <code>/findings/facets</code>, <code>/findings/groups</code>, the findings exports and the saved views take
-the same filters:</p>
+<p>These reads take the same filters:</p>
+<ul>
+<li><code>/findings</code>, <code>/findings/facets</code> and <code>/findings/groups</code></li>
+<li><code>/findings/top-components</code>, <code>/findings/top-values</code> and <code>/findings/top-images</code></li>
+<li><code>/trends/new-findings</code></li>
+<li>the findings exports and the reports</li>
+</ul>
+<p>The saved views and the dashboard panels that read findings counts keep the same filters.</p>
 <table>
 <thead>
 <tr>
