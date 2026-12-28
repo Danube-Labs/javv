@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from itertools import count
 from typing import Any
 
+import httpx
 import pytest
 import structlog
 from opensearchpy import AsyncOpenSearch, NotFoundError, TransportError
@@ -32,7 +33,7 @@ from backend.snapshots import period_build, period_sync
 from backend.snapshots.period_build import build_image
 from backend.snapshots.period_sync import state_id
 from backend.snapshots.periods import ALL_TIMES, OPEN_END, PERIODS_SERIES, period_id
-from os_env import requires_opensearch
+from os_env import OS_URL, requires_opensearch
 from test_periods_sync import (  # noqa: F401 - the fixtures
     _AWAY,
     START,
@@ -47,9 +48,29 @@ from test_periods_sync import (  # noqa: F401 - the fixtures
     prefix,
 )
 
-pytestmark = [requires_opensearch, pytest.mark.usefixtures("no_cache")]
+pytestmark = [requires_opensearch, pytest.mark.usefixtures("no_cache", "one_clock")]
 
 Sync = Callable[..., Awaitable[dict[str, int]]]
+
+
+@pytest.fixture
+def one_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The job compares the arrival time of a scan (our clock) with the time when OpenSearch made
+    an index (its clock). The clock drift run moves only our clock, so there the tests read the
+    time of the index in our clock. With the real clock, the job runs with no change."""
+    nodes = httpx.get(f"{OS_URL}/_nodes/stats/os").json()["nodes"].values()
+    store = datetime.fromtimestamp(next(iter(nodes))["timestamp"] / 1000, tz=UTC)
+    ahead = datetime.now(UTC) - store
+    if abs(ahead) < timedelta(minutes=1):
+        return
+    real = period_build.oldest_history_index
+
+    async def in_our_clock(client: AsyncOpenSearch, history: str) -> datetime | None:
+        made = await real(client, history)
+        return made and made + ahead
+
+    for module in (period_build, periods_sync):
+        monkeypatch.setattr(module, "oldest_history_index", in_our_clock)
 
 
 @pytest.fixture
