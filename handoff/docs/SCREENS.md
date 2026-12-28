@@ -253,8 +253,9 @@ control: 30px high, with the 1px edge under it (issue 1039, DESIGN.md §5).
   (`cluster_id` + relabelable `cluster_name`) ships in **M8c** with its session read; the UI
   renders display names from it. Until M8c lands this stays blocked.
 - Per-cluster severity mix + KPI strip: `GET /api/v1/findings/facets?cluster_id=<id>` — one call
-  per cluster row; buckets are **per-scanner** — the MixBar renders one bar per scanner (or a
-  scanner toggle), never a merged bar.
+  per cluster row. `fields` names the six facets that the page reads: `severity`, `present`, `kev`,
+  `fixable`, `disagree` and `state` (issue 903). Buckets are **per-scanner** — the MixBar renders
+  one bar per scanner (or a scanner toggle), never a merged bar.
 - Health chip + Last scan: `GET /api/v1/scanners/freshness?cluster_id=<id>`.
 - Retirement countdown (issue 765): a status chip next to the cluster's name (issue 1347), "retires in 5 days"
   (amber) or, on the last day and past its date, red ("retirement due" once past it), from the

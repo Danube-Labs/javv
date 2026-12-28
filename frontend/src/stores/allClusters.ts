@@ -19,6 +19,10 @@ import type { RetirementSchedule } from '@/system/retirement'
 
 type Facets = Record<string, FacetBucket[]>
 
+/** The facets that the page reads. One that is not in this list shows as 0 on a card, with no
+ * error. The read of all facets took 5 times as long (issue 903). */
+const FLEET_FACETS = ['severity', 'present', 'kev', 'fixable', 'disagree', 'state']
+
 export interface ClusterRow {
   cluster_id: string
   cluster_name: string
@@ -71,7 +75,7 @@ export const useAllClustersStore = defineStore('allClusters', {
     async loadRow(c: ClusterEntry): Promise<ClusterRow> {
       const query = { cluster_id: c.cluster_id }
       const [facets, fresh, images] = await Promise.all([
-        facetFindingsApiV1FindingsFacetsGet({ client, query: query as never }),
+        facetFindingsApiV1FindingsFacetsGet({ client, query: { ...query, fields: FLEET_FACETS } }),
         scannerFreshnessApiV1ScannersFreshnessGet({ client, query }),
         listRunningImagesApiV1ImagesGet({ client, query }),
       ])

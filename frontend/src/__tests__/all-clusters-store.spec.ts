@@ -71,6 +71,12 @@ describe('all-clusters store (M9c slice 2)', () => {
     for (const call of [...facetsMock.mock.calls, ...freshMock.mock.calls, ...imagesMock.mock.calls]) {
       expect(['c-1', 'c-2']).toContain((call[0] as { query: { cluster_id: string } }).query.cluster_id)
     }
+    // all 15 counts take 5 times as long as the six that the page shows (issue 903)
+    for (const [arg] of facetsMock.mock.calls) {
+      expect(new Set((arg as { query: { fields: string[] } }).query.fields)).toEqual(
+        new Set(['severity', 'present', 'kev', 'fixable', 'disagree', 'state']),
+      )
+    }
     // server buckets stored verbatim — by_scanner split intact, never merged
     expect(s.rows[0]!.facets.severity![0]!.by_scanner).toEqual({ trivy: 1, grype: 2 })
     expect(s.rows[0]!.imagesCount).toBe(2)
