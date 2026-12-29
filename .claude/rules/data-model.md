@@ -28,7 +28,8 @@ Every audit round is settled and written up in **`docs/engineering/AUDIT-RESPONS
 - **`present` is orthogonal to `state`.** Every "now" query filters `cluster_id` + `scanner` +
   `present=true`.
 - **Decisions are immutable.** An edit is revoke+create under one `effective_at`+`operation_id`.
-- **Time-travel (D28/FR-23):** `T=now` reads materialized current state; `T<now` reconstructs from the
+- **Time-travel (D28/FR-23):** `T=now` reads materialized current state. `T<now` reads findings
+  from the period rows (issue 1429). When these cannot give the answer, it reconstructs from the
   append logs (occurrences + `javv-images` + audit-log replay + decisions active at T). Reach =
   per-cluster retention.
 

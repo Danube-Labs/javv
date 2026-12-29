@@ -19,7 +19,8 @@ before changing anything in that area; don't guess or work from memory.
 automatically when you touch matching files, at the same authority as this file — they are not
 optional reading you can skip, they are this file's other half:
 `ui-design.md` (frontend source) · `logging.md` (source, either stack) ·
-`data-model.md` + `backend-engineering.md` (backend/scanner source).
+`performance.md` (backend/frontend source) · `data-model.md` + `backend-engineering.md`
+(backend/scanner source).
 
 | When you are... | Read FIRST |
 |---|---|
@@ -31,6 +32,7 @@ optional reading you can skip, they are this file's other half:
 | **Committing / branching / PRs** | `development/standards/git-workflow.md` (issue tracking, housekeeping, the pre-commit trap) |
 | **Starting/stopping/operating** the dev stack | § *Running the stack* below → `development/RUNNING-THE-STACK.md` (paths A/B/F) |
 | Adding **any log line** (either stack) | `.claude/rules/logging.md` (auto-loads on source) — shared library only; `console.*`/`print` are banned |
+| Adding/changing **a read, a push, a job or an index** | `.claude/rules/performance.md` (auto-loads on backend and frontend source): the work does not grow with the data. A plan for a new index, job or read has a size table |
 | Running/extending the **e2e rigs** | `development/e2e/README.md` |
 | Verifying a change | `/qa` (delta-scoped) · UI deltas: `/visual-test` |
 | Lost in the tree | `REPO-MAP.md` |

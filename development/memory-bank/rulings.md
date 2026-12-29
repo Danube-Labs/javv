@@ -36,7 +36,7 @@ for rulings on a built specimen, section 9 for the ruled exceptions) and in
 | 2026-10-16 | Not planned: a maintenance switch in the frontend server (719), more settings panels (403), the scanner reads `imagePullSecrets` itself (403, 725). | 719, 403 |
 | 2026-10-16 | Pod and workload mapping for findings is after 1.0. | 308 |
 | 2026-10-17 | Scheduled backups are after 1.0, out of the 1.0.0 milestone. | 664 |
-| 2026-10-17 | All clusters sends 3 requests for each cluster. The change waits until after 1.0. | 903 |
+| 2026-12-28 | All clusters keeps its 3 requests for each cluster. JAVV gets no route for all clusters now. Open this again when one JAVV has many more clusters than 34, or when the page is slow on a slow network. This replaces the ruling of 2026-10-17, which was to wait until after 1.0. | 903 |
 | 2026-10-20 | The charts keep the defaults of the official OpenSearch chart. Do not add jobs or policies for a risk that the upstream chart does not address. | 945 |
 | 2026-10-27 | The repository `javv-poc` has the new name `javv`, with its full history, issues and numbers. This replaces the plan to clean the history and delete `javv-poc`. The placeholder repository is `javv-backup`. The release identity accepts both names. | 926, PR 1030 |
 | 2026-10-30 | Filters on a dashboard panel: five panels read findings counts. They take the filters of Findings, in the shape of a saved view. Riskiest images and Triage activity get filters in a separate issue (decision 1). | 999, 1063 |
@@ -332,4 +332,5 @@ The plan of the agent skill is in issue 1193. The issue body has the current sta
 | 2026-11-26 | The built edge cases of the history run in the CI test `backend/tests/test_as_of_t_parity.py` only (Q8). They are a retry across a rollover, a clean rescan, a row from before mapping v20, triage and decisions over time, and a retention drop. | 1318 |
 | 2026-11-26 | The rig uses the saved views of the store and six filter sets of its own (Q9). | 1318 |
 | 2026-12-08 | The proof of the guard step has two parts. The A/B rig runs the core reads at each scan time. A probe sends the three reads of the Findings screen at one time (Q13). | 1341 |
+| 2026-12-29 | A plan that adds an index, a job or a read has a size table before the first code. The form is in `development/standards/git-workflow.md`, "Tracking work". A new read route passes the growth test, or its exception has a reason. | 1457 |
 | 2026-12-07 | The CI parity test sends the core reads at each time of a seed. It sends all reads at two times of each seed. The rig walks each sort at three times of each real cluster. Two readers give equal answers when their rows, totals and next-page flags are equal. The bytes of a cursor do not count (rulings B and C of the review of PR 1336). | 1318 |
