@@ -89,19 +89,30 @@ issue:
 - **Plan first** — before any code, post the plan as a comment on the issue, with a spec file (the
   test file) for each slice. The operator rules on the open decisions there.
 - **Size table** — a plan that adds an index, a job or a read has a table of sizes before the first
-  code (issue 1457). For an index, it counts the rows that JAVV writes. For a job or a read, it
-  counts the rows that the backend gets from OpenSearch in one run. The first line is the largest
-  known deployment, with about 230,000 findings in one cluster (issue 1371). The second line is 10
-  times that. This example is an index with a row for each finding in each scan, and 4 scans each
-  day:
+  code (issue 1457). The first line is the largest known deployment, with about 230,000 findings in
+  one cluster (issue 1371). The second line is 10 times that.
 
-  | Findings in the cluster | Rows now | Rows for each day | Rows after 30 days |
+  For an index, the table counts the rows that JAVV writes. This example has a row for each finding
+  in each scan, with 4 scans each day:
+
+  | Findings | Rows now | Rows for each day | Rows after 30 days |
   |---|---|---|---|
   | 230,000 | 230,000 | 920,000 | 27,600,000 |
   | 2,300,000 | 2,300,000 | 9,200,000 | 276,000,000 |
 
-  The plan also names the simplest option, with its own table. A row for each change, not for each
-  scan, gave 298,488 rows in place of 4,281,526 on the mock store (issue 1429).
+  For a job or a read, the table counts the rows that the backend gets from OpenSearch in one run,
+  and the requests that it sends. This example is one page of the Findings screen:
+
+  | Findings | Rows now | Requests now | Rows after 30 days | Requests after 30 days |
+  |---|---|---|---|---|
+  | 230,000 | 50 | 6 | 50 | 6 |
+  | 2,300,000 | 50 | 6 | 50 | 6 |
+
+  A read of a screen has the same numbers in the two lines. If its numbers grow, change the design,
+  or give the reason in the plan. The plan also has the table of the simplest option. The mock store
+  scans each image about once in two days. There, a row for each change gave 298,488 rows in 30 days,
+  and a row for each scan gave 4,281,526. On a dev cluster, a row for each change gave 5 times fewer
+  rows (issue 1429).
 - **Kickoff** — "starting slice <n>". First **check the dev tooling**: the relevant MCPs
   (`claude mcp list` → serena / opensearch / context7 per
   [`docs/research/TOOLING-AND-MCP.md`](../../docs/research/TOOLING-AND-MCP.md)) and the static

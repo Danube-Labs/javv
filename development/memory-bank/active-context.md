@@ -240,7 +240,6 @@ Small items that no issue tracks.
 | 884 | A version stamp for the preferences that the browser keeps | Later |
 | 1177 | Research: what an app is, from Kubernetes labels, as a future triage column | Research |
 | 1239 | Research: host vulnerabilities, a Hosts page for the packages of each node | Research |
-| 903 | All clusters sends 3 requests for each cluster | After 1.0 |
 
 ## After 1.0
 
