@@ -990,6 +990,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#the-line-of-a-contributors-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The line of a Contributors read
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-end-line-of-an-export" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2039,6 +2050,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#the-line-of-a-contributors-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The line of a Contributors read
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-end-line-of-an-export" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2859,6 +2881,13 @@ description.</p>
 <li><strong>A scanner with a clock that was ahead:</strong> a scan can have a later time than the scan after it. No past time shows such a scan as the latest one. But the scan history uses it for a gone finding: for its last scan, its values and its resolved time. The period rows use only the scans that a past time shows.</li>
 <li><strong>Scan times in a zone other than UTC:</strong> the period rows count a resolved finding on its UTC day. The scan history counts it on the day of that zone. The JAVV scanners send UTC.</li>
 </ul>
+<h4 id="the-line-of-a-contributors-read">The line of a Contributors read<a class="headerlink" href="#the-line-of-a-contributors-read" title="Permanent link">&para;</a></h4>
+<p>A read of the Contributors screen, its CSV export or its MCP tool writes the line <code>contributors read</code> at <code>info</code>. The read at a past time writes it too. It gives the time of the two steps that grow with the triage work:</p>
+<ul>
+<li><code>rows_ms</code>: the step that reads the audit rows of the range. <code>rows</code> is their number.</li>
+<li><code>findings_ms</code>: the step that reads the findings of those rows. <code>findings</code> is their number.</li>
+</ul>
+<p>The line also gives <code>cluster_id</code>, <code>days</code> and <code>as_of</code>. For a read of now, <code>as_of</code> is <code>null</code>.</p>
 <h4 id="the-end-line-of-an-export">The end line of an export<a class="headerlink" href="#the-end-line-of-an-export" title="Permanent link">&para;</a></h4>
 <p>The report drain writes one line when an export ends. Each line gives <code>report_id</code>, <code>kind</code> and <code>total_ms</code>, the time of the whole export in milliseconds.</p>
 <ul>
