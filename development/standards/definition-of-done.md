@@ -16,6 +16,9 @@ gates on top of this - it does not repeat this list.
   `uv run pytest -m serial`. Frontend, when the change touches it: `npm run test:ci` (the type check,
   Vitest and the coverage minimum).
 - The change checks in its **golden fixtures** (if any), and its tests assert them.
+- **The work of a read does not grow with the data,** and the number of requests of a push does not
+  grow. A new GET route passes `backend/tests/test_work_does_not_grow.py`. A new line in its list
+  `GROWS` has a reason that the reviewer accepts.
 - Meaningful coverage on the modules the change creates - not a number game, but no untested logic branches.
 
 ## 3. The gate of each slice passes
