@@ -11,7 +11,7 @@ ENV UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never
 # uv's own image, tag = versions.yaml toolchain.uv (check-versions.sh), pinned by digest
-COPY --from=ghcr.io/astral-sh/uv:0.13.16@sha256:492bbd8e3e2c99944a4c1d7b27710e89394d969552b744997797029223094c09 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/uv
 # /app is the project; the shared lib lands at /libs so the lock's ../libs/javv-common resolves
 COPY libs /libs
 COPY backend/pyproject.toml backend/uv.lock ./
