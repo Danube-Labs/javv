@@ -29,24 +29,35 @@ For anything that depends on OpenSearch behavior (merge semantics, `update_by_qu
   second fixture has the same CVE in many Go binaries, so repeated rows.
   `backend/tests/test_ingest_roundtrip_script.py` runs the script on a run with a repeated entry.
 
-**The work of a read does not grow with the findings (issue 1457).** A read that loads all rows of
+**The work of a read does not grow with the data (issue 1457).** A read that loads all rows of
 a cluster gives the correct answer, so a test of the answer passes. On a large cluster such a read
-took up to 51 s (issue 1371). `backend/tests/test_work_does_not_grow.py` sends each read of the
-findings to a small cluster, then to one with 4 times the findings and to one with 4 times the
-images. It compares the number of requests to OpenSearch and the size of the answers. It measures
-no time.
-- **A new GET route with the findings filters:** the test measures it with no change. If it needs
-  another parameter, add that to `NEEDS` in `test_findings_filters_on_each_route.py`. If it refuses
-  a past time, add it to `NOW_ONLY`. A sort or a filter with a code path of its own gets a line in
-  `READS`.
+took up to 51 s (issue 1371). `backend/tests/test_work_does_not_grow.py` sends each read of a
+cluster to a small one. Then it sends the read to a cluster with 4 times the findings, to one with
+4 times the images and to one with 4 times the triaged findings. It compares the number of requests
+to OpenSearch and the size of the answers. It measures no time.
+- **A new GET route with the parameter `cluster_id`:** the test measures it with no change. If it
+  needs another parameter, add that to `NEEDS`. If it also shows rows with no cluster, as the audit
+  log does, add a filter there that leaves them out, because the other tests write such rows. If it
+  has `as_of` and refuses a past time, add it to `NOW_ONLY`. If the seed has no data for it, give
+  the seed data. `NO_DATA` is only for settings and tokens. A sort or a filter with a code path of
+  its own gets a line in `READS`.
+- **A new GET route with no `cluster_id`** fails the test until it is in `OTHERS`, with the reason
+  why its work does not follow the data of a cluster.
 - **When the test fails,** let OpenSearch filter, sort, count and page. Do not make the limit
   higher.
 - **A read that must break a rule,** such as an export, goes in `GROWS` with the rule and the reason.
   The other rules still apply to it. The review examines each new line there. The test fails when
   such a read does not break its rule any more.
-- **What it does not show:** a read at a past time loads the state and the owner of each finding that
-  somebody triaged, about 280 bytes for each. `JAVV_PAST_TIME_TRIAGE_LIMIT` is the limit. All
-  clusters of the test have the same two triaged findings, so the test does not see this growth.
+- **A push** has a test of its own. A scan with no change sends the same number of requests for 4
+  times the findings. The test names the number of documents that it writes. A change of that number
+  is a decision, so the pull request explains it. By design, a push loads the findings of its image,
+  about 2,300 bytes for each. The test does not measure this.
+- **What it does not show:**
+  - the size of an answer for more images
+  - the work for more scans, more decisions or more clusters. All clusters sends requests for each
+    cluster (issue 903).
+  - a POST that reads a cluster, such as a bulk triage
+  - how much a read in `GROWS` grows. The test only knows that it does.
 - **The last two tests run the readers of 0.9.14 and 0.10.2.** They show that the rules find a read
   that loads all rows.
 

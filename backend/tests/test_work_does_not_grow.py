@@ -1,26 +1,24 @@
-"""The work of a read does not grow with the findings of a cluster (issue 1457).
+"""The work of a read does not grow with the data of a cluster (issue 1457).
 
 A read that loads all rows of a cluster gives the correct answer, so the other tests pass, and on a
-large cluster it takes a minute. This test sends each read to three clusters and measures what the
+large cluster it takes a minute. This test sends each read to four clusters and measures what the
 backend gets from OpenSearch:
 
 - 4 times the findings: the same number of requests, and answers of the same size.
 - The same findings on 4 times the images: the same number of requests.
+- 4 times the triaged findings: the same number of requests, and answers of the same size.
 
-It measures no time, so a slow machine does not change the result. The routes with the filters of
-the Findings screen come from the app, so the test measures a new one with no change here. When it
-refuses a past time, it goes in `NOW_ONLY`. A read that must break a rule goes in `GROWS` with its
-reason. The last two tests show that the rules find the readers of 0.9.14 and 0.10.2, which loaded
-all rows. Real OpenSearch.
-
-One growth is not here: a read at a past time loads the state and the owner of each finding that
-somebody triaged, up to `JAVV_PAST_TIME_TRIAGE_LIMIT`. So each cluster has the same two of them.
+It measures no time, so a slow machine does not change the result. The routes come from the API
+schema. So the test measures a new route with a `cluster_id` with no change here, and a new route
+without one fails until `OTHERS` has it. A read that must break a rule goes in `GROWS` with its
+reason. The push and the export of the report job have a test of their own. The last two tests show
+that the rules find the readers of 0.9.14 and 0.10.2, which loaded all rows. Real OpenSearch.
 """
 
 import asyncio
-import inspect
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
+from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
@@ -29,12 +27,16 @@ import pytest
 from opensearchpy import AIOHttpConnection, AsyncOpenSearch
 
 from backend.core.settings import get_settings
-from backend.jobs import periods_sync
+from backend.decisions.lifecycle import DecisionPayload, create_decision
+from backend.jobs import periods_sync, report_drain
 from backend.main import create_app
 from backend.models.envelope import IngestEnvelope
+from backend.query import as_of_t
 from backend.query.as_of import register_as_of_t
 from backend.query.as_of_t import AsOfTQuery
+from backend.query.search import SearchFilters
 from backend.services.ingest import ingest_envelope
+from backend.services.ingest_failures import record_ingest_failure
 from backend.snapshots.period_build import build_image
 from backend.triage.service import TriagePatch, apply_triage
 from os_env import OS_URL, requires_opensearch
@@ -42,7 +44,6 @@ from test_as_of_t_parity import GOLDEN, RebuildReader, _counts
 from test_findings_filters_on_each_route import NEEDS, ROUTES
 from test_findings_route import env as env  # the fixture
 from test_images_route import _manifest, _refresh
-from test_mcp_read_tools import get_routes
 from test_periods_sync import _f
 
 pytestmark = requires_opensearch
@@ -52,12 +53,32 @@ FIRST_SCAN, LAST_SCAN = NOW - timedelta(days=20), NOW - timedelta(hours=2)
 
 # A read of a page or of counts got less than 1 byte for each added finding, and a read that loads
 # the rows about 1,000 (2026-12-29). The smallest thing to load for a finding, its key, has 64
-MOST_BYTES_PER_FINDING = 5
+MOST_BYTES = 5
 
+# each GET route, with the names of its parameters
+GETS: dict[str, set[str]] = {
+    path: {p["name"] for p in methods["get"].get("parameters", [])}
+    for path, methods in create_app().openapi()["paths"].items()
+    if "get" in methods
+}
 FINDINGS = "/api/v1/findings"
+# the audit log also shows the rows with no cluster, such as jobs and settings. The other tests add
+# such rows at any time, so the audit reads ask for one action of the seed: a row for each triaged
+# finding, so each page of rows has the same number of findings
+_OF_CLUSTER = {"action": "acknowledge"}
+NEEDS = NEEDS | {
+    "/api/v1/audit": _OF_CLUSTER,
+    "/api/v1/audit/export.csv": _OF_CLUSTER,
+    "/api/v1/audit/facets": _OF_CLUSTER,
+    "/api/v1/images/timeline": {"image_repo": "app-0", "tag": "1"},
+    "/api/v1/scanners/ingest-failures": {"scanner": "trivy"},
+}
 READS: dict[str, tuple[str, dict[str, str]]] = {
-    **{path.removeprefix("/api/v1/"): (path, NEEDS.get(path, {})) for path in ROUTES},
-    "trends/findings": ("/api/v1/trends/findings", {}),
+    **{
+        path.removeprefix("/api/v1/"): (path, NEEDS.get(path, {}))
+        for path, params in GETS.items()
+        if "cluster_id" in params
+    },
     # the page has a code path of its own for some sorts and filters
     "findings, sort first_seen_at": (FINDINGS, {"sort": "first_seen_at"}),
     "findings, sort cvss": (FINDINGS, {"sort": "cvss"}),
@@ -72,11 +93,44 @@ READS: dict[str, tuple[str, dict[str, str]]] = {
     "findings, assignee": (FINDINGS, {"assignee": "alice"}),
     "findings/groups, by assignee": (f"{FINDINGS}/groups", {"by": "assignee"}),
 }
-# the routes with pages: the small cluster must fill a page
-PAGED = {
-    p for p, route in get_routes(create_app()) if "size" in inspect.signature(route).parameters
+PAGED = {path for path, params in GETS.items() if "size" in params}
+# the routes with no `cluster_id`, and why their work does not follow the data of a cluster
+OTHERS = {
+    "/api/v1/admin/jobs": "one row for each kind of job",
+    "/api/v1/admin/mcp-tokens": "one row for each token",
+    "/api/v1/admin/opensearch-runtime": "the state of the store",
+    "/api/v1/admin/roles": "one row for each role",
+    "/api/v1/admin/snapshots": "one row for each snapshot",
+    "/api/v1/admin/users": "one row for each user",
+    "/api/v1/clusters": "one row for each cluster",
+    "/api/v1/dashboards": "one row for each dashboard",
+    "/api/v1/dashboards/export.ndjson": "one row for each dashboard",
+    "/api/v1/dashboards/roles": "one row for each role",
+    "/api/v1/dashboards/{dashboard_id}": "one dashboard",
+    "/api/v1/meta": "the versions of the app",
+    "/api/v1/notifications": "the notifications of one user",
+    "/api/v1/reports/{report_id}": "one report",
+    "/api/v1/reports/{report_id}/download": "the file of one report, which the job made",
+    "/api/v1/scan-scope": "a setting that a scanner reads with its token",
+    "/api/v1/settings/sla": "a setting",
+    "/api/v1/views": "one row for each saved view",
+    "/auth/me": "one user",
+    "/healthz": "no read of the store",
+    "/metrics": "no read of the store",
+    "/readyz": "the state of the store",
 }
-# the reads that refuse a past time, with their answer
+# the reads that give the seed the answer of an empty cluster, and why
+NO_DATA = {
+    "admin/tokens": "the seed makes no token",
+    "scanners/freshness": "it reads the tokens of the cluster",
+    "settings/data": "a setting",
+    "settings/retirement": "a setting",
+    "settings/scan-scope": "a setting",
+    "settings/staleness": "a setting",
+}
+# the reads that the readers of 0.9.14 and 0.10.2 answer from the rows of the cluster
+OF_FINDINGS = {r for r, (path, _) in READS.items() if path in (*ROUTES, "/api/v1/trends/findings")}
+# the reads that refuse a past time, with their answer. A route with no `as_of` is not here
 NOW_ONLY = {
     "findings/top-components": 422,
     "findings/top-values": 422,
@@ -84,14 +138,30 @@ NOW_ONLY = {
     "findings/export.vex": 501,
 }
 # the rules that a read breaks, and why it must
+_AUDIT = ({"size for triage"}, "the file has a row for each change")
+_PEOPLE = ({"size for triage"}, "it takes the time to fix from each finding")
+_FILE = ({"size for findings", "size for triage"}, "the file has a row for each finding")
+_TRIAGE = ({"size for triage"}, "it loads the triage, up to JAVV_PAST_TIME_TRIAGE_LIMIT")
 GROWS: dict[str, dict[str, tuple[set[str], str]]] = {
     "now": {
-        "findings/export.csv": ({"size"}, "the file has a row for each finding"),
-        "findings/export.vex": ({"size"}, "the file has a statement for each finding"),
+        "audit/export.csv": _AUDIT,
+        "contributors": _PEOPLE,
+        "contributors/export.csv": _PEOPLE,
+        "findings/export.csv": _FILE,
+        "findings/export.vex": _FILE,
     },
     "past": {
+        "audit/export.csv": _AUDIT,
+        "contributors": _PEOPLE,
+        "contributors/export.csv": _PEOPLE,
+        "findings/facets": _TRIAGE,
+        "findings/groups, by assignee": _TRIAGE,
+        "findings, assignee": _TRIAGE,
+        "findings, overdue": _TRIAGE,
+        "findings, q": _TRIAGE,
+        "findings, state": _TRIAGE,
         "findings, gone, sort last_scan_at": (
-            {"size", "requests for images"},
+            {"size for findings", "size for triage", "requests for images"},
             "the one page that stays on the scan history (R6 of issue 1429)",
         ),
     },
@@ -108,12 +178,26 @@ class Seed(NamedTuple):
     t: datetime  # a past time, after all scans and all triage
 
 
-# images, findings of the first scan of each image. The last scan has 3 of 4 findings, so one of 4
-# is gone. The lists of top values give 100 at most, and the small cluster must fill them: if not,
-# a longer list looks like a read that grows. `empty` gives the answer of a read that finds nothing
-SIZES = {"small": (1, 160), "more_findings": (1, 640), "more_images": (4, 40), "empty": (0, 0)}
-ADDED = SIZES["more_findings"][1] - SIZES["small"][1]
-TRIAGED = 2
+class Size(NamedTuple):
+    images: int
+    findings: int  # of the first scan of each image. The last one has 3 of 4, so one of 4 is gone
+    triaged: int
+
+
+# The small cluster must fill the lists of top values (100) and each page, also the page of triaged
+# findings. In `more_triage`, the open findings must fill a page. If not, a longer list looks like a
+# read that grows. The CSV and VEX exports have pages of 500 rows, so each file here has one page.
+# `empty` gives the answer of a read that finds nothing
+PAGE = 20
+SIZES = {
+    "small": Size(1, 160, 20),
+    "more_findings": Size(1, 640, 20),
+    "more_images": Size(4, 40, 20),
+    "more_triage": Size(1, 160, 80),
+    "empty": Size(0, 0, 0),
+}
+ADDED_FINDINGS = SIZES["more_findings"].findings - SIZES["small"].findings
+ADDED_TRIAGE = SIZES["more_triage"].triaged - SIZES["small"].triaged
 
 
 def _scan(cluster: str, image: int, order: int, at: datetime, findings: int) -> IngestEnvelope:
@@ -125,7 +209,10 @@ def _scan(cluster: str, image: int, order: int, at: datetime, findings: int) -> 
         | {
             "schema_version": 5,  # the first one with file paths
             "cluster_id": cluster,
+            # nothing in common: a read can send a request for each image, repository or namespace
             "image_digest": f"sha256:{image + 1:064x}",
+            "image_ref": f"app-{image}:1",
+            "namespaces": [f"ns-{image}"],
             "scan_run_id": f"run-{order}",
             "scan_order": order,
             "last_seen_at": at.isoformat(),
@@ -156,12 +243,36 @@ async def _seed(client: AsyncOpenSearch, cluster: str, images: int, findings: in
     await _refresh(client, cluster)
 
 
-async def _triage(client: AsyncOpenSearch, cluster: str) -> None:
+async def _people(client: AsyncOpenSearch, cluster: str, triaged: int) -> None:
+    """What people and a failed push add to a cluster."""
     query = {"bool": {"filter": [{"term": {"cluster_id": cluster}}, {"term": {"present": True}}]}}
-    found = await client.search(index="findings", body={"size": TRIAGED, "query": query})
+    # in the order of the page, so each cluster has the triaged rows on its first page
+    body = {"size": triaged, "query": query, "sort": ["finding_key"]}
+    found = await client.search(index="findings", body=body)
     patch = TriagePatch(state="acknowledged", assignee="alice")
-    for hit in found["hits"]["hits"]:
-        await apply_triage(client, actor="u-grow", finding_key=hit["_id"], patch=patch)
+    decision = DecisionPayload.model_validate(
+        {
+            "type": "risk_accepted",
+            "cve_id": "CVE-2026-0003",
+            "scope": {"namespaces": [], "images": []},
+            "apply_both_scanners": True,
+            "justification": "a test",
+            "expiry": (NOW + timedelta(days=9)).isoformat(),
+            "cluster_id": cluster,
+        }
+    )
+    failure = {"reason": "clock_skew", "status": 422, "error": "a test"}
+    # each write waits for the next refresh of the index, so they wait together
+    await asyncio.gather(
+        *(
+            apply_triage(client, actor="u-grow", finding_key=hit["_id"], patch=patch)
+            for hit in found["hits"]["hits"]
+        )
+    )
+    await create_decision(client, actor="u-grow", payload=decision)
+    await record_ingest_failure(
+        client, failure_id=uuid.uuid4().hex, cluster_id=cluster, scanner="trivy", **failure
+    )
 
 
 @pytest.fixture(scope="module")
@@ -170,11 +281,14 @@ def seed() -> Seed:
     clusters = {name: f"c-grow-{uuid.uuid4().hex[:8]}" for name in SIZES}
 
     async def run() -> None:
-        client = AsyncOpenSearch(hosts=[OS_URL])
+        # a connection for each triage write: with the usual 10, the last ones run out of time
+        writes = sum(size.triaged for size in SIZES.values())
+        client = AsyncOpenSearch(hosts=[OS_URL], maxsize=writes)
         for name, size in SIZES.items():
-            await _seed(client, clusters[name], *size)
-        # each write waits for the next refresh of the index, so the clusters wait together
-        await asyncio.gather(*(_triage(client, cluster) for cluster in clusters.values()))
+            await _seed(client, clusters[name], size.images, size.findings)
+        full = {name: size.triaged for name, size in SIZES.items() if size.images}
+        await asyncio.gather(*(_people(client, clusters[name], n) for name, n in full.items()))
+        await client.indices.refresh(index="javv-ingest-failures-c-grow-*")
         await client.close()
 
     asyncio.run(run())
@@ -212,18 +326,23 @@ async def past_reader() -> AsyncIterator[None]:
 
 
 async def _works(
-    login: Any, seed: Seed, answers: list[int], when: str
+    env: Any, seed: Seed, answers: list[int], when: str, reads: Iterable[str] = READS
 ) -> dict[str, dict[str, Work]]:
     """What each read gets from OpenSearch, by read and by cluster."""
     works: dict[str, dict[str, Work]] = {}
     texts: dict[str, dict[str, str]] = {}
+    login, client = env
     http: httpx.AsyncClient = await login()
+    user = (await http.get("/auth/me")).json()["user"]["username"]
+    body = {"doc": {"capabilities": ["*"]}}
+    await client.update(index="system-users", id=user, body=body, params={"refresh": "true"})
     for name, cluster in seed.clusters.items():
-        for read, (path, params) in READS.items():
-            if when == "past" and read in NOW_ONLY:
+        for read in sorted(reads):
+            path, params = READS[read]
+            if when == "past" and (read in NOW_ONLY or "as_of" not in GETS[path]):
                 continue
             at = {"as_of": seed.t.isoformat()} if when == "past" else {}
-            size = {"size": "25"} if path in PAGED else {}
+            size = {"size": str(PAGE)} if path in PAGED else {}
             answers.clear()
             r = await http.get(path, params={"cluster_id": cluster, **params, **at, **size})
             # a read that refuses gives a small answer of one size for each cluster
@@ -231,44 +350,57 @@ async def _works(
             works.setdefault(read, {})[name] = Work(len(answers), sum(answers))
             texts.setdefault(read, {})[name] = r.text.replace(cluster, "")
     # and so does a read that finds nothing
-    nothing = [read for read, text in texts.items() if text["small"] == text["empty"]]
-    assert not nothing, f"these reads find nothing in the seed: {nothing}"
+    nothing = {read for read, text in texts.items() if text["small"] == text["empty"]}
+    wrong = nothing ^ (set(NO_DATA) & set(works))
+    assert not wrong, f"find nothing in the seed, or have data and are in NO_DATA: {wrong}"
     return works
 
 
 def _faults(work: dict[str, Work]) -> dict[str, str]:
     """The rules that a read breaks, each with what it did."""
-    small, findings, images = (work[c] for c in ("small", "more_findings", "more_images"))
+    small = work["small"]
     faults: dict[str, str] = {}
-    if (more := (findings.size - small.size) / ADDED) > MOST_BYTES_PER_FINDING:
-        faults["size"] = f"{more:.0f} bytes more for each added finding"
-    for rule, now in (("requests for findings", findings), ("requests for images", images)):
-        if now.requests > small.requests:
-            faults[rule] = f"{now.requests} for 4 times as many, not {small.requests}"
+    for what, added in (("findings", ADDED_FINDINGS), ("triage", ADDED_TRIAGE)):
+        if (more := (work[f"more_{what}"].size - small.size) / added) > MOST_BYTES:
+            faults[f"size for {what}"] = f"{more:.0f} bytes more for each added one"
+    for what in ("findings", "images", "triage"):
+        if (now := work[f"more_{what}"].requests) > small.requests:
+            faults[f"requests for {what}"] = f"{now} for 4 times as many, not {small.requests}"
     return faults
 
 
 def test_each_rule_finds_the_smallest_fault() -> None:
     same = Work(6, 30_000)
-    work = {"small": same, "more_findings": same, "more_images": same}
+    work = {name: same for name in SIZES}
     assert _faults(work) == {}
     # the key of a finding has 64 characters
-    keys = Work(6, 30_000 + 64 * ADDED)
-    assert set(_faults(work | {"more_findings": keys})) == {"size"}
-    one_more = Work(7, 30_000)
-    assert set(_faults(work | {"more_findings": one_more})) == {"requests for findings"}
-    assert set(_faults(work | {"more_images": one_more})) == {"requests for images"}
+    for what, added in (("findings", ADDED_FINDINGS), ("triage", ADDED_TRIAGE)):
+        keys = Work(6, 30_000 + 64 * added)
+        assert set(_faults(work | {f"more_{what}": keys})) == {f"size for {what}"}
+    for what in ("findings", "images", "triage"):
+        one_more = Work(7, 30_000)
+        assert set(_faults(work | {f"more_{what}": one_more})) == {f"requests for {what}"}
+
+
+def test_each_route_is_here() -> None:
+    """A new route with no `cluster_id` needs a line in `OTHERS`, with the reason."""
+    assert {path for path, params in GETS.items() if "cluster_id" not in params} == set(OTHERS)
 
 
 @pytest.mark.parametrize("when", ["now", "past"])
 async def test_the_work_of_a_read_does_not_grow(
     env: Any, past_reader: None, seed: Seed, answers: list[int], when: str
 ) -> None:
-    works = await _works(env[0], seed, answers, when)
-    faults = {read: found for read, work in works.items() if (found := _faults(work))}
+    works = await _works(env, seed, answers, when)
+    faults = {read: _faults(work) for read, work in works.items()}
     allowed = {read: rules for read, (rules, _) in GROWS[when].items()}
-    # equal, so a rule that a read does not break any more leaves the list
-    assert {read: set(found) for read, found in faults.items()} == allowed, faults
+    # not equal also when a read does not break its rule any more: then it leaves the list
+    wrong = [
+        f"{read}: {faults.get(read)}, and GROWS has {allowed.get(read, 'nothing')}"
+        for read in sorted(faults.keys() | allowed.keys())
+        if set(faults.get(read, {})) != allowed.get(read, set())
+    ]
+    assert not wrong, "\n".join(wrong)
 
 
 async def test_a_read_that_refuses_a_past_time_is_on_the_list(
@@ -281,12 +413,71 @@ async def test_a_read_that_refuses_a_past_time_is_on_the_list(
         assert (await http.get(path, params={**params, **at})).status_code == status, read
 
 
+async def test_a_scan_with_no_change_writes_two_documents_for_each_finding(
+    answers: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row in the scan history and an update of the current finding, by design. The other two are
+    the scan and its image. A change of this number is a decision, not a detail. The records of the
+    scan order and of the period rows are requests of their own, whose number does not grow."""
+    client = AsyncOpenSearch(hosts=[OS_URL])
+    written: list[int] = []
+    real_bulk, real_update = client.bulk, client.update_by_query
+
+    async def bulk(*args: Any, **kwargs: Any) -> Any:
+        response = await real_bulk(*args, **kwargs)
+        written.append(len(response["items"]))
+        return response
+
+    async def update_by_query(*args: Any, **kwargs: Any) -> Any:
+        response = await real_update(*args, **kwargs)
+        written.append(response["updated"])
+        return response
+
+    monkeypatch.setattr(client, "bulk", bulk)
+    monkeypatch.setattr(client, "update_by_query", update_by_query)
+    requests: set[int] = set()
+    for findings in (30, 120):
+        cluster = f"c-grow-{uuid.uuid4().hex[:8]}"
+        await ingest_envelope(client, _scan(cluster, 0, 1, FIRST_SCAN, findings))
+        await _refresh(client, cluster)
+        answers.clear()
+        written.clear()
+        await ingest_envelope(client, _scan(cluster, 0, 2, LAST_SCAN, findings))
+        assert sum(written) == 2 * findings + 2
+        requests.add(len(answers))
+    await client.close()
+    assert len(requests) == 1, requests
+
+
+async def test_the_export_of_the_report_job_reads_the_period_rows_in_pages(
+    seed: Seed, answers: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At a past time. More findings give more pages, and each page has the same size. From the scan
+    history, more images also give more requests."""
+    monkeypatch.setattr(as_of_t, "_EXPORT_PAGE", PAGE)
+    client = AsyncOpenSearch(hosts=[OS_URL])
+    work: dict[str, Work] = {}
+    for name, cluster in seed.clusters.items():
+        answers.clear()
+        pages = report_drain._rows_at(
+            client, cluster_id=cluster, t=seed.t, filters=SearchFilters(), prefix=""
+        )
+        async with aclosing(pages):
+            rows = [len(page) async for page in pages]
+        assert sum(rows) == SIZES[name].images * (SIZES[name].findings * 3 // 4)
+        assert max(rows, default=0) <= PAGE
+        work[name] = Work(len(answers), sum(answers))
+    await client.close()
+    assert set(_faults(work)) == _FILE[0] | {"requests for findings"}, _faults(work)
+
+
 async def test_the_rules_find_the_reader_that_loads_the_rows_at_a_past_time(
     env: Any, past_reader: None, history_reads: None, seed: Seed, answers: list[int]
 ) -> None:
     """The reads of 0.10.2: without the period rows, each one loads all rows of the cluster."""
-    works = await _works(env[0], seed, answers, "past")
-    assert {read for read, work in works.items() if "size" not in _faults(work)} == set()
+    works = await _works(env, seed, answers, "past", OF_FINDINGS)
+    rule = "size for findings"
+    assert {read for read, work in works.items() if rule not in _faults(work)} == set()
 
 
 async def test_the_rules_find_the_reader_that_asks_for_the_images_apart(
@@ -295,7 +486,7 @@ async def test_the_rules_find_the_reader_that_asks_for_the_images_apart(
     """The reads of 0.9.14: they rebuild the history of each image."""
     register_as_of_t(RebuildReader())
     try:
-        works = await _works(env[0], seed, answers, "past")
+        works = await _works(env, seed, answers, "past", OF_FINDINGS)
     finally:
         register_as_of_t(None)
     rule = "requests for images"
