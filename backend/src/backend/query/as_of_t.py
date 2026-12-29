@@ -1774,7 +1774,7 @@ class AsOfTQuery:
             compute_ttr_sla,
             empty_totals,
         )
-        from backend.routers.contributors import _findings_for, _handling_rows
+        from backend.routers.contributors import handled
         from backend.sla.policy import read_sla_policy as _policy
         from backend.tenancy.read_path import tenant_search
 
@@ -1791,13 +1791,7 @@ class AsOfTQuery:
                 "totals": empty_totals(),
             }
 
-        rows = await _handling_rows(client, cluster_id, days, anchor=t, prefix=prefix)
-        findings = await _findings_for(
-            client,
-            cluster_id,
-            sorted({r["finding_key"] for r in rows if r.get("finding_key")}),
-            prefix=prefix,
-        )
+        rows, findings = await handled(client, cluster_id, days, anchor=t, prefix=prefix)
         policy = await _policy(client, prefix=prefix)
         verdicts = compute_ttr_sla(rows, findings, policy=policy)
         by_action = {a["key"]: a["doc_count"] for a in aggs["by_action"]["buckets"]}

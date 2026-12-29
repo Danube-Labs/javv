@@ -7,15 +7,20 @@ live policy (crit handled in 1d = hit, in 3d = miss); tenant isolation; the unif
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 import pytest
+import structlog
 from opensearchpy import AsyncOpenSearch
 
 from backend.audit.writer import append_field_change
 from backend.auth.passwords import hash_password
 from backend.core.settings import get_settings
 from backend.main import create_app
+from backend.query.as_of import register_as_of_t
+from backend.query.as_of_t import AsOfTQuery
+from backend.repositories.bulk import bulk_write
 from os_env import OS_URL, requires_opensearch
 
 PASSWORD = "contrib-route-password"
@@ -39,7 +44,7 @@ async def env():
     transport = httpx.ASGITransport(app=app)
     jars: list[httpx.AsyncClient] = []
 
-    async def login() -> httpx.AsyncClient:
+    async def login(*capabilities: str) -> httpx.AsyncClient:
         username = f"u-{uuid.uuid4().hex[:12]}"
         await client.index(
             index="system-users",
@@ -48,7 +53,7 @@ async def env():
                 "username": username,
                 "password_hash": hash_password(PASSWORD),
                 "role": "viewer",
-                "capabilities": [],
+                "capabilities": list(capabilities),
                 "must_change": False,
                 "disabled": False,
                 "auth_source": "local",
@@ -226,6 +231,63 @@ async def test_handling_rows_fully_paged_not_truncated(env, monkeypatch) -> None
     assert row["actions"] == n  # leaderboard aggregation is exact
     assert row["handled"] == n  # …and TTR/SLA now cover ALL of them, not just one page
     assert row["sla_hit_pct"] == 100.0  # every crit handled within the 2d SLA
+
+
+async def test_more_handled_findings_than_one_search_can_give(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OpenSearch refuses a search for more than 10,000 rows. `critical_cleared` counts the findings
+    that the read got, so it shows a cut list. `handled` counts the audit rows and does not."""
+    import backend.routers.contributors as contrib_mod
+
+    capture = structlog.testing.LogCapture()
+    monkeypatch.setattr(contrib_mod, "log", structlog.wrap_logger(None, processors=[capture]))
+    login, client = env
+    cid, actor = f"c-contrib-{uuid.uuid4().hex[:8]}", f"many-{uuid.uuid4().hex[:6]}"
+    n, now = 10_001, datetime.now(UTC)
+    seed: list[dict[str, Any]] = []
+    for i in range(n):
+        fk = f"{cid}-{i}"
+        row = {"cluster_id": cid, "finding_key": fk}
+        first_seen = (now - timedelta(days=1)).isoformat()
+        seed += [
+            {"index": {"_index": "findings", "_id": fk}},
+            {**row, "severity": "critical", "kev": False, "first_seen_at": first_seen},
+            {"index": {"_index": "system-audit-log", "_id": fk}},
+            {
+                **row,
+                "@timestamp": now.isoformat(),
+                "event_id": fk,
+                "actor": actor,
+                "action": "acknowledge",
+                "entity_type": "finding",
+            },
+        ]
+    await bulk_write(client, seed)
+    await client.indices.refresh(index="findings,system-audit-log-*")
+
+    http = await login("can_export")
+    now_read = await http.get("/api/v1/contributors", params={"cluster_id": cid})
+    export = await http.get("/api/v1/contributors/export.csv", params={"cluster_id": cid})
+    register_as_of_t(AsOfTQuery())
+    t = datetime.now(UTC).isoformat()
+    try:
+        past = await http.get("/api/v1/contributors", params={"cluster_id": cid, "as_of": t})
+    finally:
+        register_as_of_t(None)
+
+    for read in (now_read, past):
+        assert read.status_code == 200, read.text
+        assert read.json()["totals"]["critical_cleared"] == n
+        assert read.json()["totals"]["median_ttr_seconds"] == 86400
+    lines = capture.entries
+    assert [line["event"] for line in lines] == ["contributors read"] * 3
+    assert [line["as_of"] for line in lines] == [None, None, t]
+    for line in lines:
+        assert (line["cluster_id"], line["rows"], line["findings"]) == (cid, n, n)
+        assert line["rows_ms"] > 0 and line["findings_ms"] > 0
+    assert export.status_code == 200, export.text
+    assert f"{actor},{n},{n},86400.0,100.0," in export.text
 
 
 async def test_totals_block_pools_the_team(env) -> None:

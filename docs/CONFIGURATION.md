@@ -145,6 +145,15 @@ A read at a past time uses the period rows. When the rows cannot give the answer
 - **A scanner with a clock that was ahead:** a scan can have a later time than the scan after it. No past time shows such a scan as the latest one. But the scan history uses it for a gone finding: for its last scan, its values and its resolved time. The period rows use only the scans that a past time shows.
 - **Scan times in a zone other than UTC:** the period rows count a resolved finding on its UTC day. The scan history counts it on the day of that zone. The JAVV scanners send UTC.
 
+#### The line of a Contributors read
+
+A read of the Contributors screen, its CSV export or its MCP tool writes the line `contributors read` at `info`. The read at a past time writes it too. It gives the time of the two steps that grow with the triage work:
+
+- `rows_ms`: the step that reads the audit rows of the range. `rows` is their number.
+- `findings_ms`: the step that reads the findings of those rows. `findings` is their number.
+
+The line also gives `cluster_id`, `days` and `as_of`. For a read of now, `as_of` is `null`.
+
 #### The end line of an export
 
 The report drain writes one line when an export ends. Each line gives `report_id`, `kind` and `total_ms`, the time of the whole export in milliseconds.
