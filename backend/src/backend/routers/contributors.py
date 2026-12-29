@@ -1,14 +1,16 @@
 """GET /api/v1/contributors — triage-work metrics (M6 slice 4, FR-15).
 
 Orchestrates `query/contributors.py`: one aggregation pass over `system-audit-log-*` (the
-leaderboard + the handled-over-time series), one bounded fetch of the window's handling rows,
-one findings lookup for the clocks/SLA inputs, then the pure `compute_ttr_sla`. All three reads
-go through the tenant read path; the SLA verdicts use the LIVE policy (M5d). Same uniform
+leaderboard + the handled-over-time series), one paged walk of the window's handling rows, the
+findings lookup for the clocks/SLA inputs, then the pure `compute_ttr_sla`. All three reads go
+through the tenant read path; the SLA verdicts use the LIVE policy (M5d). Same uniform
 `as_of` seam as every read (D28).
 """
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from itertools import batched
+from time import perf_counter
 from typing import Annotated, Any, cast
 
 import structlog
@@ -38,7 +40,8 @@ log = structlog.get_logger()
 CanExport = Annotated[Principal, Depends(require_capability("can_export"))]
 
 _AUDIT_PATTERN = "system-audit-log-*"
-_ROWS_PAGE_SIZE = 10_000  # PIT page size for the handling-row walk (NOT a truncation ceiling)
+# one page of the handling rows, and one batch of their findings (NOT a truncation ceiling)
+_ROWS_PAGE_SIZE = 10_000
 
 
 async def _handling_rows(
@@ -111,19 +114,44 @@ async def _handling_rows(
 async def _findings_for(
     client: Any, cluster_id: str, keys: list[str], prefix: str = ""
 ) -> dict[str, dict[str, Any]]:
-    if not keys:
-        return {}
-    resp = await tenant_search(
-        client,
-        index=f"{prefix}findings",
+    """In batches: OpenSearch gives 10,000 rows for a search, and takes 65,536 keys in a list."""
+    found: dict[str, dict[str, Any]] = {}
+    for some in batched(keys, _ROWS_PAGE_SIZE, strict=False):
+        resp = await tenant_search(
+            client,
+            index=f"{prefix}findings",
+            cluster_id=cluster_id,
+            body={
+                "size": len(some),
+                "query": {"bool": {"filter": [{"terms": {"finding_key": list(some)}}]}},
+                "_source": ["finding_key", "first_seen_at", "severity", "kev"],
+            },
+        )
+        found |= {h["_source"]["finding_key"]: h["_source"] for h in resp["hits"]["hits"]}
+    return found
+
+
+async def handled(
+    client: Any, cluster_id: str, days: int, anchor: datetime | None = None, prefix: str = ""
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """The handling rows of the window and their findings: the two steps that grow with the triage
+    work, so the log gets the time of each. Shared by the reads of now and of a past time."""
+    began = perf_counter()
+    rows = await _handling_rows(client, cluster_id, days, anchor=anchor, prefix=prefix)
+    walked = perf_counter()
+    keys = sorted({r["finding_key"] for r in rows if r.get("finding_key")})
+    findings = await _findings_for(client, cluster_id, keys, prefix=prefix)
+    log.info(
+        "contributors read",
         cluster_id=cluster_id,
-        body={
-            "size": len(keys),
-            "query": {"bool": {"filter": [{"terms": {"finding_key": keys}}]}},
-            "_source": ["finding_key", "first_seen_at", "severity", "kev"],
-        },
+        days=days,
+        as_of=anchor.isoformat() if anchor else None,
+        rows=len(rows),
+        findings=len(findings),
+        rows_ms=round((walked - began) * 1000, 1),
+        findings_ms=round((perf_counter() - walked) * 1000, 1),
     )
-    return {h["_source"]["finding_key"]: h["_source"] for h in resp["hits"]["hits"]}
+    return rows, findings
 
 
 async def _payload(
@@ -147,10 +175,7 @@ async def _payload(
     if not aggs:  # a cluster with no audit history yet
         return {"days": days, "leaderboard": [], "handled_over_time": [], "totals": empty_totals()}
 
-    rows = await _handling_rows(client, cluster_id, days)
-    findings = await _findings_for(
-        client, cluster_id, sorted({r["finding_key"] for r in rows if r.get("finding_key")})
-    )
+    rows, findings = await handled(client, cluster_id, days)
     policy = await read_sla_policy(client)
     verdicts = compute_ttr_sla(rows, findings, policy=policy)
     by_action = {a["key"]: a["doc_count"] for a in aggs["by_action"]["buckets"]}
