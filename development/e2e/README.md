@@ -1,8 +1,8 @@
 # development/e2e — end-to-end rigs against a live stack
 
 Everything here runs against a **real, live stack** (OpenSearch + backend, and for the smoke also
-k3d + real scanners) — unlike `backend/tests/`, which is the pytest suite. Nothing here runs in CI;
-these are operator-driven rigs for proving the whole pipe and for measure-first perf questions.
+k3d + real scanners) — unlike `backend/tests/`, which is the pytest suite. Only the nightly test runs
+in a workflow ([The nightly test](#the-nightly-test)). The others are operator-driven rigs for proving the whole pipe and for measure-first perf questions.
 (The CI **route smoke** is a different, lighter animal: fixture-seeded, no k3d, gating every PR —
 `frontend/scripts/ci-smoke.mjs` + `development/scripts/seed-smoke.sh`, spec in
 `development/standards/testing.md` §4. CI serves the built app with `frontend/server/serve.mjs`, so
@@ -21,8 +21,57 @@ screen with the kit. Testing.md §4 lists the specs and tells how to run one aga
 | [`bench_read.py`](bench_read.py) | The read-under-ingest contention bench (#134 item 4 read side): read latency while a write load runs. |
 | [`image-ab.sh`](image-ab.sh) + [`image_ab.py`](image_ab.py) | The **old and new image test** (issue 1263). Run it after each image change. It runs the published images and a new build, one after the other, each on a new compose stack. It compares the image facts: size, layers, config, tools, packages and the findings of each scanner. It also compares the start, sign-in and ingest (`seed-smoke.sh`) and every GET route without a path value. Then it compares one scan cycle of each scanner image on one fixed container, the log events, the times and the memory. It writes `logs/image-ab/<time>/report.md` and exits 1 when the two runs work differently. Build first with `REGISTRY=local2 development/scripts/build-app-images.sh` and the scanner image builds, then run `NEW_REGISTRY=local2 development/e2e/image-ab.sh`. |
 | [`as_of_ab.py`](as_of_ab.py) | The **A/B test of the past-time reads** (issue 1318). Run it before a change to the reader of a past time (`backend/src/backend/query/as_of_t.py`) goes to review. Two backends run on one store: A on the code of `main`, B on the code of the branch. Each backend has `JAVV_SCHEDULER_ENABLED=false` and writes its log to a file. The rig sends each case to A and then to B, as the admin. Then it compares the SHA-256 of the two answers. The core reads go at each scan time of each cluster, and 1 s before and after it. They are the first page, the first page with the paths (as the Findings screen asks for it by default), the facets, the groups by image, the top images, the new findings and the findings trend. At the oldest, a middle and the latest scan time, the rig sends all reads. It walks each sort and order, and sends each facet and each group. It sends each filter alone with "is" and "is not", the saved views and six filter sets of its own. It also asks for an export in each format, and runs the drain from the working copy of each side. For each case, it measures the time, the CPU and the peak memory of each backend, and the queries of OpenSearch. For an export, it measures the drain process, with the pause between pages at 0. A status other than 200, 201 and 422 fails the case, and the rig compares a page without the bytes of its cursor. It also reads the `past-time read` line of each request, by the `X-Request-ID` that it sends. The columns `history_ms_a` and `history_ms_b` hold the time of the step of the rows: `rows_ms` for present rows, `history_ms` for a rebuild. It writes `logs/as-of-ab/<time>/cases.csv` with one row for each case, `report.md` and a diff for each case that is not equal. It exits 1 when a case is not equal, a request fails or the store changed during the run. A run of all cases on the dev store takes about 12 to 15 hours (estimate, 2026-12-07). `--resume <run folder>` continues after a stop. `--only-exports` runs only the exports in each format, at each time of the level. Its header gives the arguments and `JAVV_AB_PASSWORD`. The edge cases of the history are in `backend/tests/test_as_of_t_parity.py`, which CI runs. |
+| [`nightly.sh`](nightly.sh) + [`nightly.py`](nightly.py) + [`nightly_seed.py`](nightly_seed.py) | The **nightly test** (issue 1457): the newest release and `main` on one store with 30 days of made-up scans. [The nightly test](#the-nightly-test) tells how to read a run. |
 | [`results.md`](results.md) | Findings log of the runs — what worked, what didn't, and the numbers. |
 | `logs/` | Per-run artifacts — **gitignored**, refreshed on every run: `backend.log`, `scanner-*.log`, `cluster.log`, `jobs.log`, `opensearch.log` (smoke); `api-capture/*.jsonl`, `loadbreak-*.jsonl`, `loadbreak-summary.md`, `metrics-capture.txt` (loadbreak). `backend.log` is also where CI's **Frontend smoke** job writes the backend's stdout, because `frontend/tests/e2e/beacon.spec.ts` (#520 slice 4) reads the browser's beacon events back out of it. When that job fails, it uploads this folder and Playwright's `frontend/test-results/` as the `frontend-smoke-failure` artifact; `ci-smoke-trace.zip` in it is the route smoke's recording of the failed run (issue 786). |
+
+## The nightly test
+
+The workflow `nightly.yml` runs each night at 01:23 UTC, and by hand on a branch (issue 1457). It
+answers one question: does `main` still give the answers of the newest release, on a large cluster?
+
+1. The newest release writes 30 days of made-up scans into an empty store. The cluster has about
+   260,000 findings and 10,500 triaged findings.
+2. The release and `main` start on that store, as after an upgrade.
+3. The two versions get the same reads, 8 times. The reads are the list of
+   `backend/tests/test_work_does_not_grow.py`, so a new route is in the test with no change.
+4. Each version gets the same pushes, for a cluster of its own. Then `main` reads the two clusters.
+
+**To read a run:** open its summary. The first part gives each reason for a failure. The tables give
+the time, the CPU and the peak memory of the backend, and the size of the answers of the store. The
+file `nightly-<run>` holds `results.json` with each measurement, the logs, and the two answers of
+each read that is different. GitHub keeps it for 90 days.
+
+**When a run fails,** do not run it again first. Read the reason:
+
+| Reason | What to do |
+|---|---|
+| The answers are different | Compare the two answers in the folder `different`. When `main` is wrong, open an issue. When the change is on purpose, add the read to `nightly-expected.json`. |
+| The read is in the list of expected differences, but is equal | A release has the change now. Remove the line from `nightly-expected.json`. |
+| The read finds nothing in the data | Give the seed (`nightly_seed.py`) data for the read. |
+| The read took the scan history | The period rows did not give the answer. The text in brackets tells the reason (`docs/CONFIGURATION.md`, `history_reason`). |
+
+`nightly-expected.json` is a list. Each line has the name of a read, as the report shows it, and a
+reason:
+
+```json
+[{"read": "past findings/top-images", "reason": "the order of equal images changed (issue 1234)"}]
+```
+
+**What it does not show:**
+
+- It does not judge a time, a size or the memory yet. The limits come from ten nights of
+  measurements.
+- `main` reads the history that the release wrote. The pushes at the end show only 10 images that
+  `main` wrote.
+- It does not run the screens, the MCP tools, the jobs or the exports of the report job.
+
+For a trial on a dev machine, which takes about 10 minutes:
+
+```bash
+git worktree add ../release v0.10.3 && (cd ../release/backend && uv sync)
+NIGHTLY_SCALE=0.03 NIGHTLY_HEAP=768m development/e2e/nightly.sh /tmp/nightly ../release
+```
 
 ## Running
 

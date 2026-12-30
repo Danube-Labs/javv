@@ -1,0 +1,76 @@
+name: Nightly test
+
+# The newest release and `main` side by side, on one store with 30 days of made-up scans and about
+# 260,000 findings (issue 1457). It compares the answers of each read, and it keeps the time, the
+# CPU, the memory and the size of each read. Two versions run in one job, because the speed of the
+# runners is different from one night to the next. See development/e2e/README.md, "The nightly test".
+#
+# A red run is a finding, not a flake to re-run: the report in the summary of the run names the
+# read. An answer that `main` changes on purpose gets a line in development/e2e/nightly-expected.json.
+
+on:
+  schedule:
+    - cron: '23 1 * * *' # each night, 01:23 UTC
+  workflow_dispatch: # by hand, also on a branch
+  # the files of the test itself, so an edit is proven before it merges
+  pull_request:
+    paths:
+      - '.github/workflows/nightly.yml'
+      - 'development/e2e/nightly*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Newest release and main
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the tags, for the newest release
+
+      - name: Runner machine
+        run: |
+          lscpu | grep -E '^(Model name|CPU\(s\)):'
+          free -m
+          df -BM /
+
+      - name: Install libfaketime
+        run: sudo apt-get update && sudo apt-get install -y faketime
+
+      - name: Read uv pin from versions.yaml (D42)
+        id: uv
+        run: echo "version=$(yq -r '.toolchain.uv' versions.yaml)" >> "$GITHUB_OUTPUT"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ steps.uv.outputs.version }}
+          enable-cache: true
+
+      - name: Install the two versions
+        run: |
+          git worktree add ../release "$(git tag --merged origin/main --list 'v*' --sort=-v:refname | head -1)"
+          (cd ../release/backend && git describe --tags && uv sync --no-dev)
+          (cd backend && uv sync --all-extras --dev)
+
+      - name: Compare
+        run: development/e2e/nightly.sh "$RUNNER_TEMP/nightly" ../release
+
+      - name: Show the report
+        if: always()
+        run: |
+          [ ! -f "$RUNNER_TEMP/nightly/report.md" ] || cat "$RUNNER_TEMP/nightly/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nightly
+          retention-days: 90
