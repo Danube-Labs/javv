@@ -36,7 +36,7 @@ import httpx
 CLUSTER = "nightly-test"
 DAYS = 30
 NO_SCANS = {26, 27}  # a scanner that stops for two days
-TRIAGE_DAY = 8  # so most past times have triage
+TRIAGE_DAY = 8  # some past times are before the triage, and most are after it
 TRIAGED = 10_500  # more than one OpenSearch search can give (10,000), issue 1468
 IMAGES, NEW_IMAGES, FINDINGS, SCANS_EACH_DAY = 479, 46, 253, 0.63
 SCANNERS = ("trivy", "grype")
@@ -194,13 +194,14 @@ async def send(http: httpx.AsyncClient, path: str, token: str, body: Any = None)
 
 
 async def token_for(
-    http: httpx.AsyncClient, session: dict[str, str], cluster: str, scanner: str
+    http: httpx.AsyncClient,
+    session: dict[str, str],
+    cluster: str,
+    scanner: str,
+    url: str = "",
 ) -> str:
-    r = await http.post(
-        "/api/v1/admin/tokens",
-        json={"cluster_id": cluster, "scanner": scanner},
-        headers=session,
-    )
+    body = {"cluster_id": cluster, "scanner": scanner}
+    r = await http.post(f"{url}/api/v1/admin/tokens", json=body, headers=session)
     r.raise_for_status()
     return r.json()["token"]
 

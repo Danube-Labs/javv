@@ -15,13 +15,16 @@ cd "$(dirname "$0")/../.."
 MAIN=$PWD
 mkdir -p "$1"
 RUN=$(cd "$1" && pwd)
+[ -z "$(ls -A "$RUN")" ] || { echo "the run folder is not empty: $RUN"; exit 1; }
 RELEASE=$(cd "$2" && pwd)
 STORE=javv-nightly-store
 
 stop() {
-  for pid in "$RUN"/*.pid; do [ -f "$pid" ] && kill "$(cat "$pid")" 2>/dev/null; done
-  docker rm -f "$STORE" > /dev/null 2>&1
-  return 0
+  # each command can fail, for example when a backend is dead, and the next one must still run
+  for pid in "$RUN"/*.pid; do
+    if [ -f "$pid" ]; then kill "$(cat "$pid")" 2>/dev/null || true; rm "$pid"; fi
+  done
+  docker rm -f "$STORE" > /dev/null 2>&1 || true
 }
 trap stop EXIT
 

@@ -17,12 +17,14 @@ on:
     paths:
       - '.github/workflows/nightly.yml'
       - 'development/e2e/nightly*'
+      - 'development/e2e/as_of_ab.py'
+      - 'development/e2e/bench_refresh.py'
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-${{ github.ref }}
+  group: nightly-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
