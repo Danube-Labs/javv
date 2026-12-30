@@ -450,7 +450,8 @@ def run(result: Result, folder: Path, container: str, ports: dict[str, str]) -> 
 
             check = result["pushed"].setdefault(name, new_check())
             answers = compare(check, lambda s: written(f"push-{s}"), SIDES)
-            check["nothing"] = written(NO_CLUSTER).body == answers["main"].body
+            if answers["main"].status == 200:
+                check["nothing"] = written(NO_CLUSTER).body == answers["main"].body
             if not check["equal"]:
                 note_difference(name, {**needs, **extra}, answers)
 
