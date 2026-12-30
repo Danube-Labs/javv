@@ -188,6 +188,18 @@ route, a scan cycle of each scanner image, the log events, the times and the mem
 `report.md` goes in the PR body. The rig exits 1 when the two runs work differently, and the
 cases of `backend/tests/test_image_ab_compare.py` hold what fails it.
 
+### 6. The nightly test - the newest release and `main` on a large cluster
+A workflow runs `development/e2e/nightly.sh` each night (issue 1457). It compares the answers of each
+read on a cluster with about 260,000 findings and 30 days of scans. It also compares what a push and
+the job of the period rows write, and it keeps the times. It finds a problem after the merge. The
+growth test above finds a read that loads all rows before the merge.
+
+- **A change of an answer on purpose** adds a line to `development/e2e/nightly-expected.json` in the
+  same PR, with the reason. A run that fails for a line that no longer applies asks to remove it.
+- `backend/tests/test_nightly_report.py` holds the comparison, what fails a run, and the form of the
+  data.
+- `development/e2e/README.md`, "The nightly test", tells how to read a run.
+
 ## Conventions
 - **Deterministic:** freeze time; no calls to real registries/vuln-DBs; seed any randomness.
 - **No fixed date where code compares it to the real clock (issue 533).** Such a test passes

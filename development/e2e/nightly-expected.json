@@ -1,0 +1,22 @@
+[
+  {
+    "read": "now contributors",
+    "reason": "0.10.3 fails above 10,000 handled findings (issue 1468)",
+    "release": 500
+  },
+  {
+    "read": "now contributors/export.csv",
+    "reason": "0.10.3 fails above 10,000 handled findings (issue 1468)",
+    "release": 500
+  },
+  {
+    "read": "past contributors",
+    "reason": "0.10.3 fails above 10,000 handled findings (issue 1468)",
+    "release": 500
+  },
+  {
+    "read": "past contributors/export.csv",
+    "reason": "0.10.3 fails above 10,000 handled findings (issue 1468)",
+    "release": 500
+  }
+]
