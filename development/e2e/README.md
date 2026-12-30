@@ -66,7 +66,8 @@ reason:
   `main` wrote.
 - It does not run the screens, the MCP tools, the jobs or the exports of the report job.
 
-For a trial on a dev machine, which takes about 10 minutes:
+For a trial on a dev machine, use a smaller cluster. It takes about 15 minutes. A trial has fewer triaged
+findings, so it can fail for a line of `nightly-expected.json` that needs the full size:
 
 ```bash
 git worktree add ../release v0.10.3 && (cd ../release/backend && uv sync)
