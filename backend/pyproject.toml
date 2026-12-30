@@ -18,7 +18,7 @@ dependencies = [
     "javv-common",
     "cronsim>=2.7",
     "tzdata>=2026.4",
-    "mcp==2.3.0",
+    "mcp==2.4.1",
 ]
 
 [tool.uv.sources]
