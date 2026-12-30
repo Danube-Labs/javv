@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.4](https://github.com/Danube-Labs/javv/compare/v0.10.3...v0.10.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* all clusters asks only for the counts that it shows ([#1454](https://github.com/Danube-Labs/javv/issues/1454)) ([6ed5dae](https://github.com/Danube-Labs/javv/commit/6ed5dae2fdea81a79d8fcdc913f4fd697935a99c)), refs [#903](https://github.com/Danube-Labs/javv/issues/903)
+* contributors reads the findings in batches ([#1469](https://github.com/Danube-Labs/javv/issues/1469)) ([093890b](https://github.com/Danube-Labs/javv/commit/093890b4fd1a4d88cffa8cac3e0f25a0045e792b))
+* **deps:** update dependency gridstack to v14.1.2 ([#1447](https://github.com/Danube-Labs/javv/issues/1447)) ([c92a459](https://github.com/Danube-Labs/javv/commit/c92a45929d11617f5ab710fa0c4b4999caf9d227))
+* **deps:** update dependency mcp to v2.4.1 ([#1473](https://github.com/Danube-Labs/javv/issues/1473)) ([12436cd](https://github.com/Danube-Labs/javv/commit/12436cd34750c32be734a218585cd3f1b85f180f))
+* top components takes the sla breached filter ([#1452](https://github.com/Danube-Labs/javv/issues/1452)) ([02226b9](https://github.com/Danube-Labs/javv/commit/02226b9dd27f94b5df3c317a018aaab7c775591a)), refs [#1441](https://github.com/Danube-Labs/javv/issues/1441)
+
 ## [0.10.3](https://github.com/Danube-Labs/javv/compare/v0.10.2...v0.10.3) (2026-12-25)
 
 
