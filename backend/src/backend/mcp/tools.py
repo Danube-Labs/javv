@@ -408,7 +408,7 @@ def strict(tool: SdkTool) -> SdkTool:
     return tool.model_copy(
         update={
             "fn_metadata": tool.fn_metadata.model_copy(update={"arg_model": model}),
-            "parameters": model.model_json_schema(by_alias=True),
+            "parameters": {**tool.parameters, "additionalProperties": False},
         }
     )
 
