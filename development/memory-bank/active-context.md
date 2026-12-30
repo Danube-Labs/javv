@@ -1,14 +1,15 @@
 # Active context
 
-As of: 2026-12-26
+As of: 2026-12-30
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
 
 ## Where the project is
 
-- The last release is 0.10.3 (2026-12-25). It holds the work of issue 1429 below. The release
-  before it is 0.10.2 (2026-12-22), which holds the work of issues 1371, 1404 and 1409 below.
+- The last release is 0.10.4 (2026-12-30). It holds the work of issues 1441, 1468 and 903 below.
+  Release 0.10.3 (2026-12-25) holds the work of issue 1429 below. Release 0.10.2 (2026-12-22)
+  holds the work of issues 1371, 1404 and 1409 below.
   Release 0.10.1 (2026-12-16) is a security patch. Release 0.10.0 (2026-12-11) holds the work of
   issues 1318 and 1347 below. The operator ruled it a minor release, not 0.9.16.
 - Issue 1318 closed on 2026-12-09. The reads at a past time now read the present rows of the
@@ -109,13 +110,33 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
     are different".
   - It cannot find a fault that gives the same wrong number in the two versions.
   - On the oldest of the four dev clusters, it used 54 of the 99 scan times.
+- Issue 1441 closed on 2026-12-28. The panel Top components answered with error 500 when it had the
+  filter SLA breached. PR 1452 has the fix. A new test sends each filter to each GET route that
+  takes the filters of Findings.
+- Issue 903 closed on 2026-12-28 as not planned. The page All clusters keeps its 3 requests for each
+  cluster. PR 1454 makes the page ask only for the six counts that it shows. On a store with a
+  cluster of about 260,000 findings, the cards came after 0.7 s, against 1.1 s in 0.10.3.
+- Issue 884 closed on 2026-12-28 as not planned. The preferences in the browser get no version
+  number, because no release needed one.
+- Issue 1468 closed on 2026-12-29. Contributors answered with error 500 when people triaged more
+  than 10,000 findings one by one in the range. PR 1469 makes it read the findings in batches.
+- Issue 1457 is open. It is a guard for reads and pushes whose work grows with the data. Three
+  slices and the first part of slice 4 merged from 2026-12-29 to 2026-12-30:
+  - PRs 1467 and 1470 (slices 1 and 2): the growth test, `backend/tests/test_work_does_not_grow.py`.
+    It sends each read and a push to a small cluster and to larger ones.
+  - PR 1471 (slice 3): the rules for speed, and a size table in the plan of an issue.
+  - PR 1474 (slice 4, part 4a): the nightly test. It compares the newest release with `main` on a
+    cluster with about 260,000 findings. PR 1475 made its list of known differences empty after
+    release 0.10.4.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
 
-- Issue 1441: the panel Top components fails with error 500 when it has the filter SLA breached.
-  Release 0.10.2 has the same fault. The comparison of issue 1429 found it. The issue has the cause,
-  a possible fix and the tests.
+- Issue 1457, part 4b: the limits of the nightly test for time, memory and answer size. They come
+  from ten nights of results, so the work starts on 2027-01-09 or later. Part 4b closes the issue.
+- Issue 1239, the Hosts page: comment 8187956506 has the plan, and issues 1458 to 1466 have its
+  parts. No code exists. The operator did not decide yet about the permission to start pods in a
+  monitored cluster. That decision comes after issue 1457.
 
 Apart from this, the operator chooses the next step from the tables below.
 
@@ -169,7 +190,7 @@ Small items that no issue tracks.
   (after issue 1275).
 - PR 1423 made the step "Push the charts" of the release job try again. The two steps after it,
   which sign and pull the charts, do not try again. It is not known if the registry can fail them
-  in the same way. In release 0.10.3, all steps passed on the first try.
+  in the same way. In releases 0.10.3 and 0.10.4, all steps passed on the first try.
 - In the compose file, an empty `JAVV_JOB_<KIND>_CRON` gives the default schedule, not "no schedule".
   `docs/CONFIGURATION.md` tells that an empty value stops the job. This applies to the chart and
   to the backend, but not to `${NAME:-default}` in compose. All jobs have this gap (review of PR
@@ -223,6 +244,12 @@ Small items that no issue tracks.
 - A scratch app of issue 1365 logged `meta_read_failed` and `overview_load_failed` when a script
   left the Overview during its load. Nobody looked into it, so the cause is not known. It can be
   the noise of the requests that the browser stops at a page change (after issue 1365).
+- The time of a Contributors read grows with the findings that people triaged one by one. With 70,000
+  such findings, it took 6 s in a test. The time of OpenSearch for the same search moved between 51
+  and 532 ms, and the cause is not known (after issue 1468).
+- In the nightly test, one read is slow on the two versions. It is the read of the gone findings at a
+  past time, with the sort on the last scan. It took about 14 s and 1.1 GB of memory. It is the one
+  page that stays on the scan history (ruling R6 of issue 1429).
 
 ## Open, in the 1.0.0 milestone
 
@@ -236,10 +263,10 @@ Small items that no issue tracks.
 
 | Issue | What | Note |
 |---|---|---|
-| 1441 | The panel Top components fails with the filter SLA breached | A bug, see Next |
-| 884 | A version stamp for the preferences that the browser keeps | Later |
+| 1457 | A guard in CI for reads and pushes whose work grows with the data | Part 4b is open, see Next |
 | 1177 | Research: what an app is, from Kubernetes labels, as a future triage column | Research |
-| 1239 | Research: host vulnerabilities, a Hosts page for the packages of each node | Research |
+| 1239 | Host vulnerabilities: a Hosts page for the packages of each node | Planned, see Next |
+| 1458 to 1466 | The nine parts of issue 1239 | No start before the decision on the permission |
 
 ## After 1.0
 

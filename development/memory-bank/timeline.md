@@ -282,6 +282,21 @@ On 2026-10-10 each open issue went into the 1.0.0 milestone (issue 555, phase 3)
     comparisons. The operator then decided that the index stays.
   - These changes shipped in 0.10.3 (2026-12-25). The images, the charts and the docs published on
     the first try.
+- **The work for 0.10.4** (2026-12-26 to 2026-12-30): two corrections, and a guard against slow
+  reads before a release.
+  - The panel Top components accepts the filter SLA breached (issue 1441, PR 1452).
+  - Contributors works when people triaged more than 10,000 findings one by one. The
+    measurement for issue 1457 found this fault (issue 1468, PR 1469).
+  - All clusters asks only for the counts that it shows (PR 1454). Issues 903 and 884 closed as not
+    planned.
+  - The growth test fails when the work of a read or a push grows with the data (issue 1457, PRs
+    1467 and 1470). The rules for speed are in a rule file (PR 1471).
+  - The nightly test compares the newest release with `main` on a cluster with about 260,000
+    findings (issue 1457, PR 1474).
+  - Grype 0.124.0 is the current version (PRs 1446 and 1449), and the MCP server uses version 2.4.1
+    of its library (PR 1473).
+  - These changes shipped in 0.10.4 (2026-12-30). The images, the charts and the docs published on
+    the first try.
 
 ## 6. Releases
 
@@ -289,6 +304,7 @@ Each release in `CHANGELOG.md`, with what it brought. `CHANGELOG.md` has the ful
 
 | Release | Date | What it brought |
 |---|---|---|
+| 0.10.4 | 2026-12-30 | Contributors works when people triaged more than 10,000 findings one by one (issue 1468). The panel Top components accepts the filter SLA breached (issue 1441). All clusters shows its cards after 0.7 s, against 1.1 s in 0.10.3, on a store with about 260,000 findings (PR 1454). Grype 0.124.0 is the current scanner version. The tool list of the MCP server is 16% shorter. No new setting. The database schema stays 26 |
 | 0.10.3 | 2026-12-25 | The reads at a past time use a new index, `javv-finding-periods-<cluster_id>` (issue 1429). On a store with about 260,000 findings, a Findings screen takes 0.5 s, and the Overview takes 0.2 s. In 0.10.2, they took 23 s and 38 s. A CSV export of all findings takes 48 s, against 182 s. The peak memory of the backend is 130 to 214 MiB in these tests, against 1.2 to 3.6 GiB. VEX exports of more than 50 million characters work. A scan push takes longer: 438 ms with 300 findings, against 334 ms. One new job and three new settings. The database schema goes from 23 to 26 |
 | 0.10.2 | 2026-12-22 | The reads at a past time are faster. On a store with about 260,000 rows, a Findings screen takes 16 to 21 s. In 0.10.1, it took 29 to 36 s. The image page takes less than 1 s, against about 33 s (issue 1371). A second Findings screen at the same time takes 3 to 4 s, from a copy that the backend keeps for 120 s (issue 1404). Each cluster has one color, and a dashboard can save its cluster. The scan chart counts images. Buttons and rows sink 1px on a press (issue 1409). Five new settings. The database schema stays 23 |
 | 0.10.1 | 2026-12-16 | A security patch: all images built again. The images have a newer `python:3.14-alpine` base image and newer Python and JavaScript libraries (FastAPI 0.168, gridstack 14.1.1, Vue Router 5.7.1). Trivy 0.77.0 is the current scanner version. The database schema stays the same. |
