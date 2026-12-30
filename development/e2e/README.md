@@ -33,45 +33,58 @@ answers one question: does `main` still give the answers of the newest release, 
 1. The newest release writes 30 days of made-up scans into an empty store. The cluster has about
    260,000 findings and 10,500 triaged findings.
 2. The release and `main` start on that store, as after an upgrade.
-3. The two versions get the same reads, 8 times. The reads are the list of
+3. The job of `main` builds the period rows again. It must find the rows that the release wrote.
+4. The two versions get the same reads, 8 times. The reads are the list of
    `backend/tests/test_work_does_not_grow.py`, so a new route is in the test with no change.
-4. Each version gets the same pushes, for a cluster of its own. Then `main` reads the two clusters.
+5. Each version gets the same pushes, for a cluster of its own. The job of `main` must find the rows
+   that each push wrote. Then `main` reads the two clusters.
 
 **To read a run:** open its summary. The first part gives each reason for a failure. The tables give
-the time, the CPU and the peak memory of the backend, and the size of the answers of the store. The
-file `nightly-<run>` holds `results.json` with each measurement, the logs, and the two answers of
-each read that is different. GitHub keeps it for 90 days.
+the time, the CPU and the peak memory of the backend, and the size of the answers of the store.
+
+The file of the run (`nightly-<run>-<try>`) holds `results.json` with each measurement, the logs, and
+the folder `different`. GitHub keeps it for 90 days. On a pull request, the version `main` is the
+merge commit that GitHub makes.
 
 **When a run fails,** do not run it again first. Read the reason:
 
 | Reason | What to do |
 |---|---|
-| The answers are different | Compare the two answers in the folder `different`. When `main` is wrong, open an issue. When the change is on purpose, add the read to `nightly-expected.json`. |
-| The read is in the list of expected differences, but is equal | A release has the change now. Remove the line from `nightly-expected.json`. |
-| The read finds nothing in the data | Give the seed (`nightly_seed.py`) data for the read. |
-| The read took the scan history | The period rows did not give the answer. The text in brackets tells the reason (`docs/CONFIGURATION.md`, `history_reason`). |
+| The answers are different | Compare the two answers in the folder `different`. The file also has the question. When `main` is wrong, open an issue. When the change is on purpose, add the name to `nightly-expected.json`. |
+| `main` answers 500, or nothing | Look for the error in `main.log`. No line of the list permits this. |
+| The run stopped | The reason names the read or the push. When the backend is gone, `main.log` ends there. |
+| The name is in the list of expected differences, but is equal | A release has the change now. Remove the line from `nightly-expected.json`. |
+| The release answers with another status than the list | A release repaired the read. Remove the line. |
+| It finds nothing in the data | Give the seed (`nightly_seed.py`) data for the read. |
+| It took the scan history | The period rows did not give the answer. The text in brackets is the `history_reason` of `docs/CONFIGURATION.md`. |
 
-`nightly-expected.json` is a list. Each line has the name of a read, as the report shows it, and a
-reason:
+`nightly-expected.json` is a list. Each line has a name from the report and a reason. When the release
+refuses the read, the line also has its status:
 
 ```json
-[{"read": "past findings/top-images", "reason": "the order of equal images changed (issue 1234)"}]
+[{"read": "past contributors", "reason": "the release fails (issue 1468)", "release": 500}]
 ```
 
 **What it does not show:**
 
 - It does not judge a time, a size or the memory yet. The limits come from ten nights of
   measurements.
+- It does not compare a read that is in `nightly-expected.json`. The next release ends this.
+- It compares the first page of a list only.
 - `main` reads the history that the release wrote. The pushes at the end show only 10 images that
   `main` wrote.
-- It does not run the screens, the MCP tools, the jobs or the exports of the report job.
+- The peak memory is that of the process. It includes the memory that earlier reads left there. The
+  value `start_mib` in `results.json` is the memory before the read.
+- It does not run the screens, the MCP tools, the other jobs or the exports of the report job.
 
-For a trial on a dev machine, use a smaller cluster. It takes about 15 minutes. A trial has fewer triaged
-findings, so it can fail for a line of `nightly-expected.json` that needs the full size:
+For a trial on a dev machine, use a smaller cluster. It takes about 15 minutes. A trial has fewer
+triaged findings, so it fails for the lines of `nightly-expected.json` that apply only at the full
+size. The run folder must be empty:
 
 ```bash
-git worktree add ../release v0.10.3 && (cd ../release/backend && uv sync)
-NIGHTLY_SCALE=0.03 NIGHTLY_HEAP=768m development/e2e/nightly.sh /tmp/nightly ../release
+git worktree add ../release "$(git tag --merged origin/main --list 'v*' --sort=-v:refname | head -1)"
+(cd ../release/backend && uv sync)
+NIGHTLY_SCALE=0.03 NIGHTLY_HEAP=768m development/e2e/nightly.sh "$(mktemp -d)" ../release
 ```
 
 ## Running

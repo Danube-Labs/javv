@@ -190,12 +190,14 @@ cases of `backend/tests/test_image_ab_compare.py` hold what fails it.
 
 ### 6. The nightly test - the newest release and `main` on a large cluster
 A workflow runs `development/e2e/nightly.sh` each night (issue 1457). It compares the answers of each
-read on a cluster with about 260,000 findings and 30 days of scans, and keeps the times. It finds a
-problem after the merge. The growth test above finds a read that loads all rows before the merge.
+read on a cluster with about 260,000 findings and 30 days of scans. It also compares what a push and
+the job of the period rows write, and it keeps the times. It finds a problem after the merge. The
+growth test above finds a read that loads all rows before the merge.
 
 - **A change of an answer on purpose** adds a line to `development/e2e/nightly-expected.json` in the
   same PR, with the reason. A run that fails for a line that no longer applies asks to remove it.
-- `backend/tests/test_nightly_report.py` holds what fails a run, and the form of the data.
+- `backend/tests/test_nightly_report.py` holds the comparison, what fails a run, and the form of the
+  data.
 - `development/e2e/README.md`, "The nightly test", tells how to read a run.
 
 ## Conventions

@@ -159,7 +159,7 @@ def test_equal_answers_pass_also_when_main_is_slower() -> None:
         (
             {"equal": False} | _status(200, 200),
             REPAIRED,
-            ["the release answers 200, the list has another"],
+            ["the release answers 200, not 500"],
         ),
         ({"nothing": True}, [], ["it finds nothing in the data"]),
         ({"history": ["not_checked"]}, [], ["it took the scan history (not_checked)"]),

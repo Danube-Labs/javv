@@ -46,7 +46,7 @@ MEASURES = ("ms", "cpu_ms", "peak_mib", "store_kib")
 # values that follow the clock of the request, not the data
 CLOCK_VALUES = {"silent_for_seconds"}
 # values that follow the clock of a push. The two versions cannot push at one time
-PUSH_VALUES = {"completed_at", "inventory_order"}
+PUSH_VALUES = {"completed_at", "ingested_at", "inventory_order"}
 # some reads of the growth test need another value in this data
 PARAMS = {
     "images/timeline": {"image_repo": "registry.example/app-0"},
@@ -130,12 +130,13 @@ def faults(result: Result, expected: list[dict[str, Any]]) -> list[str]:
         status = check["status"]
         if status["main"] != 200:
             out.append(f"`{name}`: `main` answers {status['main'] or 'nothing'}")
-        elif not check["equal"] and name not in listed:
+        elif not check["equal"] and name in listed:
+            if status["release"] != (old := listed[name].get("release", 200)):
+                out.append(
+                    f"`{name}`: the release answers {status['release']}, not {old}"
+                )
+        elif not check["equal"]:
             out.append(f"`{name}`: the answers are different")
-        if name in listed and status["release"] != listed[name].get("release", 200):
-            out.append(
-                f"`{name}`: the release answers {status['release']}, the list has another"
-            )
         if check["nothing"]:
             out.append(f"`{name}`: it finds nothing in the data")
         if check["history"]:
@@ -431,9 +432,13 @@ def run(result: Result, folder: Path, container: str, ports: dict[str, str]) -> 
                     await period_rows("period rows of the first push")
 
     asyncio.run(pushes())
+    after = datetime.now(
+        UTC
+    ).isoformat()  # the pushes sent their inventory some moments ago
+    time.sleep(2)
     for when, extra in (
         ("now", {}),
-        ("past", {"as_of": (now - timedelta(hours=1)).isoformat()}),
+        ("past", {"as_of": after}),
     ):
         for read in WRITTEN:
             name = result["at"] = f"pushed data, {when} {read}"
