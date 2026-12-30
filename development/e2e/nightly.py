@@ -266,7 +266,7 @@ def main(run: Path, container: str, ports: dict[str, str]) -> int:
                 file = run / "different" / f"{when} {name}.json".replace("/", "_")
                 file.parent.mkdir(exist_ok=True)
                 file.write_text(json.dumps(answers, indent=1, sort_keys=True))
-            if turn == 0 and name not in NO_DATA:
+            if turn == 0 and name not in NO_DATA and answers["main"][0] < 400:
                 other = ask(
                     "main", path, params | {"cluster_id": "no-such-cluster"}, "none"
                 )

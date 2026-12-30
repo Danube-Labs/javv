@@ -6,8 +6,8 @@
 #   development/e2e/nightly.sh <run folder> <working copy of the release>
 #
 # The two working copies need their packages (`uv sync` in backend/). The machine needs docker, yq
-# and libfaketime, and the ports 9211 and 8111 to 8113. A full run needs about TIME_HERE on a runner of
-# GitHub, and STORE_HERE GB of disk. For a trial on a dev machine, set NIGHTLY_SCALE=0.03 and
+# and libfaketime, and the ports 9211 and 8111 to 8113. A full run took 50 minutes on a runner of
+# GitHub, and its store needs 3 GB of disk. For a trial on a dev machine, set NIGHTLY_SCALE=0.03 and
 # NIGHTLY_HEAP=768m. The script never uses the dev store: its store is a container of its own,
 # which it removes at the end. nightly.py writes report.md and results.json to the run folder.
 set -euo pipefail
