@@ -88,7 +88,7 @@ describe('changedGroups (save PUTs only what changed)', () => {
 })
 
 describe('the row-23 family registry', () => {
-  it('lists exactly the five append families sharing the window', () => {
+  it('lists exactly the six append families sharing the window', () => {
     const append = FAMILY_ROWS.filter((f) => f.kind === 'append').map((f) => f.pattern)
     expect(append).toEqual([
       'javv-finding-occurrences-*',
@@ -96,6 +96,7 @@ describe('the row-23 family registry', () => {
       'javv-images-*',
       'javv-inventory-runs-*',
       'javv-ingest-failures-*',
+      'javv-host-scans-*',
     ])
   })
 
@@ -109,6 +110,7 @@ describe('the row-23 family registry', () => {
     expect(patterns).toContain('system-audit-log-*')
     expect(patterns).toContain('findings')
     expect(patterns).toContain('javv-finding-periods-*')
+    expect(patterns).toContain('javv-host-findings-*')
   })
 })
 

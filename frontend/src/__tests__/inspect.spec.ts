@@ -38,6 +38,10 @@ const rows = [
   { index: 'javv-ingest-failures-bbb-000001', 'docs.count': '2', 'store.size': '1kb' },
   { index: 'javv-finding-periods-aaa-000001', 'docs.count': '300', 'store.size': '1mb' },
   { index: 'javv-finding-periods-bbb-000001', 'docs.count': '40', 'store.size': '1mb' },
+  { index: 'javv-host-scans-aaa-000001', 'docs.count': '8', 'store.size': '1kb' },
+  { index: 'javv-host-scans-aaa-000002', 'docs.count': '4', 'store.size': '1kb' },
+  { index: 'javv-host-findings-aaa-000001', 'docs.count': '500', 'store.size': '1mb' },
+  { index: 'javv-host-findings-bbb-000001', 'docs.count': '20', 'store.size': '1mb' },
   { index: 'findings', 'docs.count': '32806', 'store.size': '64mb' },
   { index: 'javv-scan-watermarks', 'docs.count': '1400', 'store.size': '2mb' },
   { index: 'system-audit-log-000001', 'docs.count': '18000', 'store.size': '8mb' },
@@ -57,6 +61,8 @@ describe('groupIndices', () => {
     expect(groups.history).toContainEqual({ pattern: 'javv-images-*', docs: 50 })
     expect(groups.history).toContainEqual({ pattern: 'javv-ingest-failures-*', docs: 9 })
     expect(groups.history).toContainEqual({ pattern: 'javv-finding-periods-*', docs: 340 })
+    expect(groups.history).toContainEqual({ pattern: 'javv-host-scans-*', docs: 12 })
+    expect(groups.history).toContainEqual({ pattern: 'javv-host-findings-*', docs: 520 })
     expect(groups.history).toContainEqual({ pattern: 'system-audit-log-*', docs: 18000 })
   })
 

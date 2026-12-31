@@ -200,7 +200,7 @@ function discard() {
       >
         <SettingsRow
           label="History retention"
-          hint="It applies to the five history indices below. The daily sweep deletes each index when it expires."
+          hint="It applies to the six history indices below. The daily sweep deletes each index when it expires."
         >
           <SettingsInput
             id="ret-days"

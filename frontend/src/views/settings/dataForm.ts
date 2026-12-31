@@ -118,10 +118,21 @@ export const FAMILY_ROWS: FamilyRow[] = [
     kind: 'append',
   },
   {
+    pattern: 'javv-host-scans-*',
+    purpose: 'one record for each scan of a host, with its counts',
+    kind: 'append',
+  },
+  {
     pattern: 'javv-finding-periods-*',
     purpose: 'one row for each time in which a finding stays the same',
     kind: 'protected',
     why: 'Each scan changes it. The retention does not delete it, because a row that started long ago can still show the finding of today.',
+  },
+  {
+    pattern: 'javv-host-findings-*',
+    purpose: 'the vulnerabilities of the hosts, now and at a past time',
+    kind: 'protected',
+    why: 'Each scan of a host changes it. The retention does not delete it, because a row that started long ago can still show the finding of today.',
   },
   {
     pattern: 'system-audit-log-*',
