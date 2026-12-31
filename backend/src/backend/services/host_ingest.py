@@ -29,7 +29,6 @@ from weakref import WeakValueDictionary
 import structlog
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
-from backend.core.identifiers import hash_id
 from backend.core.step_times import StepTimes
 from backend.models.envelope import HostEnvelope
 from backend.query.cpu import run_cpu
@@ -42,6 +41,7 @@ from backend.snapshots.host_rows import (
     HOST_SCANS_SERIES,
     HostChange,
     compare_host_scan,
+    host_record_id,
     host_rows,
     result_digest,
 )
@@ -146,7 +146,8 @@ async def _write_scan(
         **system,
         **counts,
         "ingested_at": datetime.now(UTC).isoformat(),
-        "kind": "scan",
+        "kind": "host",
+        "state": "scanned",
         "scan_run_id": env.scan_run_id,
         "scan_order": env.scan_order,
         "scanner_version": env.scanner_version,
@@ -158,7 +159,7 @@ async def _write_scan(
         "schema_version": env.schema_version,
     }
     with steps.step("record"):
-        record_id = hash_id(env.scan_run_id, env.host_id, env.scanner)
+        record_id = host_record_id(env.scan_run_id, env.host_id, env.scanner)
         # the same scan again replaces its record. But when it is late by now, its first record
         # stays: the rows had that scan
         op = "create" if result == "late" else "index"

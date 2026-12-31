@@ -66,6 +66,7 @@ _CANONICAL = {
 LOCATIONS_CAP = 64
 FINDINGS_CAP = 100_000  # in one push, of an image or of a host
 MAX_HOST_ID = 253  # the longest name of a Kubernetes node
+HOSTS_CAP = 10_000  # in one scan cycle. Kubernetes supports 5,000 nodes in a cluster
 _UNSHOWN = frozenset({"Cc", "Cf", "Zl", "Zp"})
 
 
@@ -183,8 +184,8 @@ class IngestEffectiveConfig(BaseModel):
     scope: IngestScope
 
 
-class ScanEnvelope(BaseModel):
-    """What each push of a scan has, of an image or of a host."""
+class PushEnvelope(BaseModel):
+    """What each push of a scanner has: a scan, or the end of a scan cycle of hosts."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -193,6 +194,11 @@ class ScanEnvelope(BaseModel):
     scan_run_id: str = Field(min_length=1, max_length=128)
     scan_order: int = Field(ge=0)
     last_seen_at: AwareDatetime  # the contract: every time carries a zone
+
+
+class ScanEnvelope(PushEnvelope):
+    """What each push of a scan has, of an image or of a host."""
+
     scanner_version: str | None = Field(default=None, max_length=128)
     scanner_db_version: str | None = Field(default=None, max_length=128)
     scanner_db_built: AwareDatetime | None = None
@@ -236,6 +242,13 @@ class IngestEnvelope(ScanEnvelope):
         return self
 
 
+# The name of the node. The shape keeps a separator or a control character out of an `_id`, a log
+# line and the text of an error
+_HostId = Annotated[str, Field(max_length=MAX_HOST_ID, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")]
+_HostGroup = Annotated[str, Field(min_length=1, max_length=256)]
+_SystemName = Annotated[str, Field(max_length=256)]
+
+
 class HostFinding(_ScannerFinding):
     # A part of the key of the row, so it must not change: the name of the package when the scanner
     # gives no source (`snapshots/host_rows.py`)
@@ -247,14 +260,49 @@ class HostFinding(_ScannerFinding):
 # the published schema
 class HostEnvelope(ScanEnvelope):
     schema_version: Literal[1]
-    # the name of the node. The shape keeps a separator or a control character out of an `_id`, a
-    # log line and the text of an error
-    host_id: str = Field(max_length=MAX_HOST_ID, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-    host_group: str | None = Field(default=None, min_length=1, max_length=256)
-    os: str | None = Field(default=None, max_length=256)
-    kernel: str | None = Field(default=None, max_length=256)
+    host_id: _HostId
+    host_group: _HostGroup | None = None
+    os: _SystemName | None = None
+    kernel: _SystemName | None = None
     restart_needed: bool | None = None  # null: the scanner cannot tell
     left_out: int = Field(
         default=0, ge=0, le=10_000_000
     )  # the findings of the kernels that do not run
     findings: list[HostFinding] = Field(max_length=FINDINGS_CAP)
+
+
+HostState = Literal["scanned", "not_scanned", "not_supported"]
+
+
+class RunHost(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    host_id: _HostId
+    state: HostState
+    # a code and not a text: a screen can filter by it and give it words of its own
+    reason: str | None = Field(default=None, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+    host_group: _HostGroup | None = None
+    os: _SystemName | None = None
+    kernel: _SystemName | None = None
+
+    @model_validator(mode="after")
+    def _reason_goes_with_the_state(self) -> "RunHost":
+        if (self.reason is None) != (self.state == "scanned"):
+            raise ValueError(
+                "a host that is not scanned needs a reason, and a scanned one has none"
+            )
+        return self
+
+
+# The end of a scan cycle: each host of the cluster, also the ones that nobody scanned (issue 1458).
+# If not, such a host looks like one that does not exist. A comment, as for `HostEnvelope`
+class HostRun(PushEnvelope):
+    schema_version: Literal[1]
+    # an empty list tells that the cluster has no host. It can only come from an error
+    hosts: list[RunHost] = Field(min_length=1, max_length=HOSTS_CAP)
+
+    @model_validator(mode="after")
+    def _each_host_one_time(self) -> "HostRun":
+        if len({host.host_id for host in self.hosts}) != len(self.hosts):
+            raise ValueError("a host is in the list two times")
+        return self

@@ -17,7 +17,7 @@
 | `javv-images-<cluster_id>-*` | append (inventory snapshots, per `inventory_run_id`) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-inventory-runs-<cluster_id>-*` | append (**inventory commit manifest**, 1/run) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-ingest-failures-<cluster_id>-*` | append (pushes rejected past the token check, issue 357) | cluster (scanner = field) | **yes** | per-cluster drop-whole-index (the same `retention_days`); a cluster delete drops the cluster's series (issue 765) |
-| `javv-host-scans-<cluster_id>-*` | append (one record for each scan of a host, issue 1458) | cluster (scanner = field) | **yes** | Drop of whole indices, with the `retention_days` of the cluster. A cluster delete drops the series. |
+| `javv-host-scans-<cluster_id>-*` | append (one record for each host in each scan cycle, and one for the cycle, issue 1458) | cluster (scanner = field) | **yes** | Drop of whole indices, with the `retention_days` of the cluster. A cluster delete drops the series. |
 | `javv-finding-periods-<cluster_id>` | mutable (**period rows**, issue 1429) | cluster | **no**: one index behind an alias | The lifecycle sweep never rolls or drops it. The job `periods_sync` deletes the rows that ended before the oldest scan. A cluster delete drops it. |
 | `javv-host-findings-<cluster_id>` | mutable (**the vulnerabilities of the hosts**, issue 1458) | cluster | **no**: one index behind an alias | The lifecycle sweep never rolls or drops it. A cluster delete drops it. No job deletes its old rows yet (issue 1461). |
 | `system-audit-log-*` | append (human-state timeline + trail) | time | **yes** (fleet settings; rollover-ONLY in the sweep - task F m-6, #143) | **keep long** - the sweep NEVER retention-drops it (no expiry in MVP) |
@@ -199,17 +199,32 @@ image_ref         keyword       ignore_above 512; best-effort, null until the bo
 schema_version    short
 ```
 
-### `javv-host-scans-<cluster_id>-*` - one record for each scan of a host (issue 1458)
-1 doc per (host, scanner, scan). It holds the counts, and not the findings. A scan with no findings also has
-a record. 1 primary shard, monthly rollover, retention = the `retention_days` of the cluster (drop-whole-index). A drop
-does not touch the past-time reads of the images. The push of a host writes it (`services/host_ingest.py`). The `_id`
+### `javv-host-scans-<cluster_id>-*` - the hosts of each scan cycle (issue 1458)
+1 doc per (host, scanner, scan cycle), and 1 per (scanner, scan cycle). A record of a host holds
+the counts of its scan, and not the findings. A scan with no findings also has a record. 1 primary shard, monthly
+rollover, retention = the `retention_days` of the cluster (drop-whole-index). A drop does not touch the past-time reads
+of the images. The push of a host writes it (`services/host_ingest.py`). The `_id`
 is hash(scan_run_id + host_id + scanner), so a second scan of a host in the same cycle replaces the record. A late scan
 does not replace it, because the rows had the first one. The counter of
 `scan_order` reads these records too, when it corrects itself.
+
+- **The end of a cycle** (`services/host_run.py`, for `POST /api/v1/ingest/host-run`) writes a record for each host with no
+  scan. It has the `state` and the `reason`, and no counts. It has the `_id` that the scan of the host uses, so a push
+  that arrives later replaces it. JAVV itself writes the reason `push_missing`: the scanner reported the host as scanned,
+  but JAVV had no scan of it.
+- **The record of the cycle** (`kind: run`) comes last. So a cycle with this record has all its hosts. Its `_id` is `run:` +
+  hash(scan_run_id + scanner).
+- **How to read the hosts of a cycle:** take the `kind: run` record with the largest `scan_order` for a scanner. Then read
+  the records with its `scan_run_id` and `kind: host`. An index can roll over in a cycle, so read all indices of the
+  cluster. When the push of a host arrives after the end of its cycle and after a rollover, the host has two records. Take the
+  one with `state: scanned`.
 ```
 @timestamp        date          scan time
 ingested_at       date          SERVER-stamped append time - the retention age basis (task F m-4)
-kind              keyword       scan
+kind              keyword       host | run
+state             keyword       of a host: scanned | not_scanned | not_supported (mapping v29)
+reason            keyword       why the host has no scan, a short code: push_missing, or a code of the scanner (mapping v29)
+hosts             integer       of a run: the number of its hosts at the end of the cycle (mapping v29)
 scan_run_id       keyword
 scan_order        long          from the same counter as the scans of the images (D45)
 cluster_id        keyword       tenant + routing
@@ -646,7 +661,7 @@ created_at        date
 expiry            date          nullable
 disabled          boolean
 last_ingest_at    date          the last accepted scan of an image: scanner-down guard (freshness, staleness)
-last_host_ingest_at date        the last accepted scan of a host (issue 1458, mapping v28). A time of its own, because a push of a host must not hide an image scanner that stopped. The retirement takes the newer of the two times
+last_host_ingest_at date        the last accepted scan of a host, or the end of a scan cycle of hosts (issue 1458, mapping v28). A time of its own, because a push of a host must not hide an image scanner that stopped. The retirement takes the newer of the two times
 ```
 
 ### `system-mcp-tokens` - the tokens of the MCP endpoint (issue 1096)

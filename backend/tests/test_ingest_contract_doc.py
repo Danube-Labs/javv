@@ -1,12 +1,14 @@
-"""The published ingest contract (docs/ingest-envelope.schema.json, and docs/ingest-host.schema.json
-for a host) must never drift from the wire model — each schema file is GENERATED from
-`model_json_schema()` and this test is the CI gate that keeps the two identical. Regenerate after
+"""The published ingest contract must never drift from the wire models. Its files are
+docs/ingest-envelope.schema.json for an image, docs/ingest-host.schema.json for a host and
+docs/ingest-host-run.schema.json for a scan cycle of hosts. Each one is GENERATED from
+`model_json_schema()`, and this test is the CI gate that keeps the two identical. Regenerate after
 any envelope change:
 
     cd backend && uv run python -c "
     import json
-    from backend.models.envelope import HostEnvelope, IngestEnvelope
-    for name, model in (('envelope', IngestEnvelope), ('host', HostEnvelope)):
+    from backend.models.envelope import HostEnvelope, HostRun, IngestEnvelope
+    models = {'envelope': IngestEnvelope, 'host': HostEnvelope, 'host-run': HostRun}
+    for name, model in models.items():
         with open(f'../docs/ingest-{name}.schema.json', 'w') as f:
             json.dump(model.model_json_schema(), f, indent=2, sort_keys=True)
             f.write('\\n')"
@@ -23,11 +25,13 @@ from backend.models.envelope import (
     GrypeTuning,
     HostEnvelope,
     HostFinding,
+    HostRun,
     IngestCounts,
     IngestEffectiveConfig,
     IngestEnvelope,
     IngestFinding,
     IngestScope,
+    RunHost,
     TrivyTuning,
 )
 from backend.routers.inventory_runs import CommitInventoryRun
@@ -46,12 +50,18 @@ _FIELD_GROUPS: list[tuple[str, type[BaseModel]]] = [
     ("inventory.", CommitInventoryRun),
     ("host.", HostEnvelope),
     ("host.findings[].", HostFinding),
+    ("run.", HostRun),
+    ("run.hosts[].", RunHost),
 ]
 
 
 @pytest.mark.parametrize(
     ("name", "model"),
-    [("ingest-envelope.schema.json", IngestEnvelope), ("ingest-host.schema.json", HostEnvelope)],
+    [
+        ("ingest-envelope.schema.json", IngestEnvelope),
+        ("ingest-host.schema.json", HostEnvelope),
+        ("ingest-host-run.schema.json", HostRun),
+    ],
 )
 def test_published_schema_matches_the_wire_model(name: str, model: type[BaseModel]) -> None:
     committed = json.loads((DOCS / name).read_text())
@@ -71,11 +81,19 @@ def test_the_example_on_the_contract_page_validates() -> None:
     """docs/INGEST-CONTRACT.md says that a test validates its example envelopes: this one. Each
     envelope is the heredoc of a curl example of the page, with `$ORDER` from the scan-runs call."""
     page = (DOCS / "INGEST-CONTRACT.md").read_text()
-    host, image = re.findall(r"<<EOF\n(.*?)\nEOF\n", page, re.S)
+    host, run, image = re.findall(r"<<EOF\n(.*?)\nEOF\n", page, re.S)
     envelope = IngestEnvelope.model_validate_json(image.replace("$ORDER", "1"))
     assert (envelope.schema_version, len(envelope.findings)) == (5, 1)
     of_host = HostEnvelope.model_validate_json(host.replace("$ORDER", "1"))
     assert (of_host.schema_version, len(of_host.findings)) == (1, 2)
+    # the end of the same cycle: it lists the host of the example before it
+    of_run = HostRun.model_validate_json(run.replace("$ORDER", "1"))
+    assert of_run.scan_run_id == of_host.scan_run_id
+    assert [(h.host_id, h.state) for h in of_run.hosts] == [
+        (of_host.host_id, "scanned"),
+        ("worker-2", "not_scanned"),
+        ("talos-1", "not_supported"),
+    ]
 
 
 def _page_field_levels() -> dict[str, str]:

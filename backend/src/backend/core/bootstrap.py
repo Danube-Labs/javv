@@ -81,7 +81,9 @@ from opensearchpy import AsyncOpenSearch, RequestError
 #             of the hosts, and one record for each scan of a host)
 #          v28 + last_host_ingest_at on system-tokens (issue 1458: with one time for images and
 #             hosts, the pushes of the hosts hide an image scanner that stopped)
-MAPPING_VERSION = 28
+#          v29 + state, reason, hosts on javv-host-scans (issue 1458: the hosts of a scan cycle,
+#             also the ones that were not scanned)
+MAPPING_VERSION = 29
 
 _KW = {"type": "keyword"}
 _DATE = {"type": "date"}
@@ -672,12 +674,15 @@ _HOST_FINDINGS_PROPERTIES: dict[str, Any] = {
     "counts": {"properties": {bucket: _INT for bucket in _COUNT_BUCKETS}},
 }
 
-# javv-host-scans-<cluster_id>-* (issue 1458): one record for each scan of a host. It holds the
-# counts, and not the findings.
+# javv-host-scans-<cluster_id>-* (issue 1458): one record for each host in each scan cycle, and one
+# for the cycle. It holds the counts, and not the findings.
 _HOST_SCANS_PROPERTIES: dict[str, Any] = {
     "@timestamp": _DATE,  # scan time
     "ingested_at": _DATE,  # SERVER-stamped append time: the retention age basis
-    "kind": _KW,  # scan
+    "kind": _KW,  # host | run
+    "state": _KW,  # of a host: scanned | not_scanned | not_supported
+    "reason": _KW,  # why there is no scan, as a short code
+    "hosts": _INT,  # of a run: the number of its hosts
     "scan_run_id": _KW,
     "scan_order": {"type": "long"},
     "cluster_id": _KW,
@@ -763,7 +768,7 @@ INDEX_TEMPLATES: dict[str, dict[str, Any]] = {
             "mappings": _mappings(_HOST_FINDINGS_PROPERTIES),
         },
     },
-    "javv-host-scans": {  # issue 1458: one record for each scan of a host
+    "javv-host-scans": {  # issue 1458: the hosts of each scan cycle
         "index_patterns": ["javv-host-scans-*"],
         "priority": 10,
         "template": {

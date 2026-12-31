@@ -338,12 +338,18 @@ REFUSED: list[tuple[str, bytes, dict[str, Any], int, str, str]] = [
 
 
 async def _refused(
-    store: FakeStore, token: str, body: bytes, logs: list[Any], status: int, reason: str
+    store: FakeStore,
+    token: str,
+    body: bytes,
+    logs: list[Any],
+    status: int,
+    reason: str,
+    path: str = "host",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Sends a push that the route must refuse. Gives its warning and its failure record."""
     count = INGEST_REJECTED.labels(reason=reason)._value
     before = count.get()
-    r = await _post(store, token, body)
+    r = await _post(store, token, body, path)
     assert (r.status_code, count.get()) == (status, before + 1)
     (line,) = [e for e in logs if e["event"] == "ingest rejected"]
     (write,) = store.indexed
@@ -537,7 +543,8 @@ async def test_the_first_scan_writes_its_rows_its_record_and_its_state(
     assert datetime.now(UTC) - arrived < timedelta(minutes=1)
     assert record == host | system | counts | {
         "@timestamp": _at(3),
-        "kind": "scan",
+        "kind": "host",
+        "state": "scanned",
         "scan_run_id": "run-3",
         "scan_order": 3,
         "scanner_version": "0.124.0",

@@ -4297,6 +4297,26 @@ export type IngestHostApiV1IngestHostPostResponses = {
 
 export type IngestHostApiV1IngestHostPostResponse = IngestHostApiV1IngestHostPostResponses[keyof IngestHostApiV1IngestHostPostResponses];
 
+export type IngestHostRunApiV1IngestHostRunPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ingest/host-run';
+};
+
+export type IngestHostRunApiV1IngestHostRunPostResponses = {
+    /**
+     * Response Ingest Host Run Api V1 Ingest Host Run Post
+     *
+     * Successful Response
+     */
+    202: {
+        [key: string]: unknown;
+    };
+};
+
+export type IngestHostRunApiV1IngestHostRunPostResponse = IngestHostRunApiV1IngestHostRunPostResponses[keyof IngestHostRunApiV1IngestHostRunPostResponses];
+
 export type IngestScanApiV1IngestScanPostData = {
     body?: never;
     path?: never;

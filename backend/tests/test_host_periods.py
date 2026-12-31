@@ -571,6 +571,8 @@ _TYPES = {
         **dict.fromkeys(("@timestamp", "ingested_at", "scanner_db_built"), _DATE),
         **dict.fromkeys(("kind", "scan_run_id", "cluster_id", "scanner", "scanner_version"), _KW),
         **dict.fromkeys(("scanner_db_version", "host_id", "host_group", "os", "kernel"), _KW),
+        **dict.fromkeys(("state", "reason"), _KW),
+        "hosts": {"type": "integer"},
         **dict.fromkeys(("scan_order", "report_entries", "left_out"), {"type": "long"}),
         **dict.fromkeys(("restart_needed", "applied"), _FLAG),
         **_COUNTS,

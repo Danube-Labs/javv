@@ -1,6 +1,6 @@
-"""POST /api/v1/ingest/scan (the scan of an image) and /ingest/host (the scan of a host, issue 1458)
-— the hardened untrusted-input surface (M1, SEC-3/D38). The two share each defense; `_Push` has
-what is different.
+"""POST /api/v1/ingest/scan (the scan of an image), /ingest/host (the scan of a host) and
+/ingest/host-run (the hosts of a scan cycle, issue 1458) — the hardened untrusted-input surface
+(M1, SEC-3/D38). They share each defense; `_Push` has what is different.
 
 Order of defenses: rate limit → bearer token (peppered-SHA-256 lookup, constant-time) → the scope
 of the token (images or hosts) → streamed compressed-size cap (Content-Length is never trusted)
@@ -39,9 +39,16 @@ from backend.core.rate_limit import SlidingWindowLimiter
 from backend.core.security import PUSH_HOSTS, PUSH_IMAGES, hash_token, token_can
 from backend.core.settings import get_settings
 from backend.jobs.staleness import read_staleness_timers
-from backend.models.envelope import MAX_HOST_ID, HostEnvelope, IngestEnvelope, ScanEnvelope
+from backend.models.envelope import (
+    MAX_HOST_ID,
+    HostEnvelope,
+    HostRun,
+    IngestEnvelope,
+    PushEnvelope,
+)
 from backend.repositories.bulk import BulkError
 from backend.services.host_ingest import ingest_host as write_host_scan
+from backend.services.host_run import close_host_run
 from backend.services.ingest import ingest_envelope
 from backend.services.ingest_failures import clean_text, record_ingest_failure
 from backend.services.scan_orders import max_allocated
@@ -57,25 +64,32 @@ class _Scope(TypedDict):
 
 
 class _Known(TypedDict, total=False):
-    """What a rejection can name: the scope, and the image or the host when the body gives it."""
+    """What a rejection can name: the scope, and the image, the host or the scan cycle when the body
+    gives it."""
 
     scope: Required[_Scope]
     image_ref: str
     host_id: str
+    scan_run_id: str
+
+
+# Failed ingests has a column for the image only, so the Error text names the others
+_NAMED_IN_ERROR = {"host_id": "host", "scan_run_id": "scan cycle"}
 
 
 @dataclass(frozen=True)
-class _Push[E: ScanEnvelope]:
-    """What is different between the push of an image and the push of a host."""
+class _Push[E: PushEnvelope]:
+    """What is different between the push of an image, of a host, and of a scan cycle of hosts."""
 
     needs: str  # the scope that the token must have
     envelope: type[E]
-    names: str  # the field that names the image or the host
+    names: str  # the field that names the image, the host or the cycle
     stamp: str  # the field of the token with the time of its last push
     commit: Callable[[Any, E], Awaitable[dict[str, Any]]]  # writes, and gives the answer
 
     def known(self, scope: _Scope, name: Any) -> _Known:
-        """`name` is the image or the host. A body that is not valid can hold any value there."""
+        """`name` is the value of the field `names`. A body that is not valid can hold any value
+        there."""
         named = {self.names: name} if isinstance(name, str) else {}
         return cast(_Known, {"scope": scope, **named})
 
@@ -108,7 +122,6 @@ def _reject(
     scope: _Scope | None = None,
     record: str | None = None,
     image_ref: str | None = None,
-    host_id: str | None = None,
     **fields: Any,
 ) -> _Rejection:
     """Count + raise, and log a warning unless `warn=False`. `reason` is a bounded metric label
@@ -118,15 +131,15 @@ def _reject(
     `scope` = the rejection came after the token check. Only those are recorded for the
     failed-ingests table, so only they get a `failure_id`: the warning carries it and the record
     is written under it, which joins a table row to its log line. `record` is the table's Error
-    text when it says more than `detail`. The table has a column for the image only, so its Error
-    text names the host."""
+    text when it says more than `detail`."""
     INGEST_REJECTED.labels(reason=reason).inc()
     failure_id = None if scope is None else uuid.uuid4().hex
     if scope is not None:
         fields |= {"failure_id": failure_id, **scope}
-    if host_id is not None:
-        fields["host_id"] = host_id = clean_text(host_id)[:MAX_HOST_ID]
-        record = f"host {host_id}: {record or detail}"
+    for field, word in _NAMED_IN_ERROR.items():
+        if field in fields:
+            fields[field] = name = clean_text(fields[field])[:MAX_HOST_ID]
+            record = f"{word} {name}: {record or detail}"
     if warn:
         log.warning("ingest rejected", reason=reason, status=status, **fields)
     return _Rejection(status, detail, reason, record or detail, image_ref, failure_id)
@@ -174,7 +187,7 @@ def _mapping_refusal(exc: BulkError) -> str | None:
     return None
 
 
-async def _check_clock(client: Any, env: ScanEnvelope, known: _Known) -> None:
+async def _check_clock(client: Any, env: PushEnvelope, known: _Known) -> None:
     """The scanner's clock decides `last_seen_at`, and so when a finding goes stale (issue 832).
     Ahead past the tolerance, the finding would stay open until that date; older than the
     cluster's staleness period, it would go stale on the next sweep."""
@@ -264,11 +277,24 @@ async def _commit_host(client: Any, env: HostEnvelope) -> dict[str, Any]:
     }
 
 
+async def _commit_host_run(client: Any, run: HostRun) -> dict[str, Any]:
+    done = await close_host_run(client, run)
+    return {
+        "accepted": True,
+        "hosts": sum(done.states.values()),
+        **done.states,
+        "push_missing": done.push_missing,
+        "commit": run.scan_run_id,
+    }
+
+
 _IMAGE = _Push(PUSH_IMAGES, IngestEnvelope, "image_ref", "last_ingest_at", _commit_image)
 _HOST = _Push(PUSH_HOSTS, HostEnvelope, "host_id", "last_host_ingest_at", _commit_host)
+# also stamps the time: a cluster with no host that a scanner can read still sends its cycles
+_HOST_RUN = _Push(PUSH_HOSTS, HostRun, "scan_run_id", "last_host_ingest_at", _commit_host_run)
 
 
-async def _store_envelope[E: ScanEnvelope](
+async def _store_envelope[E: PushEnvelope](
     client: Any, push: _Push[E], env: E, known: _Known
 ) -> dict[str, Any]:
     """The checks that read the store, then the writes. Returns the answer."""
@@ -317,6 +343,11 @@ async def ingest_scan(request: Request) -> dict[str, Any]:
 @router.post("/host", status_code=202)
 async def ingest_host(request: Request) -> dict[str, Any]:
     return await _ingest(request, _HOST)
+
+
+@router.post("/host-run", status_code=202)
+async def ingest_host_run(request: Request) -> dict[str, Any]:
+    return await _ingest(request, _HOST_RUN)
 
 
 async def _ingest(request: Request, push: _Push[Any]) -> dict[str, Any]:
