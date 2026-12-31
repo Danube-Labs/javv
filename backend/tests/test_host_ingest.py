@@ -640,6 +640,8 @@ async def test_hosts_and_scanners_do_not_touch_each_other(store: AsyncOpenSearch
     await ingest_host(store, _env(2))  # the finding of one of them is gone
     left = await _all(store, HOST_FINDINGS_SERIES, {"term": {"present": True}}, _OPEN)
     assert {(r["host_id"], r["scanner"]) for r in left} == {("node-2", "grype"), (HOST, "trivy")}
+    # the scans of one cycle have one `scan_run_id`, and each one has a record of its own
+    assert len(await _all(store, HOST_SCANS_SERIES)) == 4
     assert (await _state(store, "node-2"))["counts"]["total"] == 1
     assert (await _state(store))["counts"]["total"] == 0
 
