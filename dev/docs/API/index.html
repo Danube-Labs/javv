@@ -1649,6 +1649,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#ingest-the-scan-of-a-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Ingest the scan of a host
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#logs-of-a-refused-push" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2264,6 +2275,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#ingest-the-scan-of-a-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Ingest the scan of a host
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#logs-of-a-refused-push" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2491,7 +2513,7 @@ slots (<a href="#exports-and-reports">Exports and reports</a>):
 <tr>
 <td>Scanner token</td>
 <td><code>Authorization: Bearer &lt;token&gt;</code>. Each token is for one cluster and one scanner. JAVV keeps only a hash of the token.</td>
-<td>The scanner endpoints: ingest, scan scope, scan runs and inventory runs. A token can send data only for its own cluster and scanner. Its <a href="#the-scope-of-a-scanner-token">scope</a> tells what it can push.</td>
+<td>The scanner endpoints: the two ingest endpoints, scan scope, scan runs and inventory runs. A token can send data only for its own cluster and scanner. Its <a href="#the-scope-of-a-scanner-token">scope</a> tells what it can push.</td>
 </tr>
 <tr>
 <td>MCP token</td>
@@ -2831,7 +2853,13 @@ in a scan cycle.</p>
 <td>POST</td>
 <td><code>/api/v1/ingest/scan</code></td>
 <td>token, <code>push:findings</code></td>
-<td>Accepts the results of one scan (<a href="#ingest-a-scan">Ingest a scan</a>)</td>
+<td>Accepts the scan of one image (<a href="#ingest-a-scan">Ingest a scan</a>)</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/v1/ingest/host</code></td>
+<td>token, <code>push:hosts</code></td>
+<td>Accepts the scan of one host (<a href="#ingest-the-scan-of-a-host">Ingest the scan of a host</a>)</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -2870,7 +2898,7 @@ rotation keeps it.</p>
 </tr>
 <tr>
 <td><code>push:hosts</code></td>
-<td>The scans of hosts. This release has no endpoint for them yet.</td>
+<td>The scans of hosts</td>
 </tr>
 <tr>
 <td><code>push:findings push:hosts</code></td>
@@ -2878,11 +2906,13 @@ rotation keeps it.</p>
 </tr>
 </tbody>
 </table>
-<p>A token on an endpoint that its scope does not permit gets 403 <code>this token cannot push images</code>.
+<p>A token on an endpoint that its scope does not permit gets 403 <code>this token cannot push images</code>, or
+<code>this token cannot push hosts</code>.
 Each refusal increments <code>javv_auth_failures_total{reason="token_scope"}</code>. The backend also logs a
 <code>scanner token refused</code> warning, at most one for each token in each minute. It has the <code>path</code>, the
-<code>cluster_id</code>, the <code>scanner</code> and <code>push_scope</code>, the scope of the token. A refused push of an image is
-different: it is a <a href="#logs-of-a-refused-push">refused push</a> with the <code>reason</code> <code>scope_mismatch</code>.</p>
+<code>cluster_id</code>, the <code>scanner</code> and <code>push_scope</code>, the scope of the token. The push of an image or
+of a host is different. It is a <a href="#logs-of-a-refused-push">refused push</a> with the <code>reason</code>
+<code>scope_mismatch</code>, and it does not increment this metric.</p>
 <h3 id="sign-in-and-sessions">Sign-in and sessions<a class="headerlink" href="#sign-in-and-sessions" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -3677,7 +3707,7 @@ in the audit log. Snapshots from before keep the data.</p>
 <ol>
 <li>It writes a marker for the delete.</li>
 <li>It deletes the tokens of the cluster. A scanner that still pushes gets 401.</li>
-<li>It deletes the history indices and the period index of the cluster.</li>
+<li>It deletes the history indices, the period index and the host indices of the cluster.</li>
 <li>It deletes the rows of the cluster in <code>findings</code>, <code>javv-scan-watermarks</code>, <code>javv-scan-orders</code>,
    <code>system-decisions</code>, <code>system-notifications</code> and <code>system-reports</code>.</li>
 <li>It deletes the settings and the name of the cluster, then its retirement record.</li>
@@ -4126,6 +4156,92 @@ entry, and it counts the finding one time.</p>
 </tbody>
 </table>
 <p><a href="../CONFIGURATION/#scanner-pushes">Configuring JAVV</a> gives the limits and their defaults.</p>
+<h3 id="ingest-the-scan-of-a-host">Ingest the scan of a host<a class="headerlink" href="#ingest-the-scan-of-a-host" title="Permanent link">&para;</a></h3>
+<p><code>POST /api/v1/ingest/host</code> accepts the scan of one host from one scanner, as JSON. The body can have
+<code>Content-Encoding: gzip</code>. <a href="../INGEST-CONTRACT/#push-the-scan-of-a-host">Push the scan of a host</a> gives
+the fields and an example. No other endpoint gives the data of the hosts yet, and no screen shows it.</p>
+<p>The backend does the checks of <a href="#ingest-a-scan">Ingest a scan</a>, in the same order and with the same
+limits. Only the scope is different: the token needs <code>push:hosts</code>. The two endpoints share the rate
+limit of a token. A refused push gets the same status as there.</p>
+<p>Then the backend makes one row for each vulnerability in each source package, and it compares the
+rows with the ones of the last scan. It writes only the changes. The answer is 202 with
+<code>{accepted, result, findings, commit}</code>. <code>findings</code> is the number of rows of this scan. <code>result</code> is one
+of these values:</p>
+<table>
+<thead>
+<tr>
+<th><code>result</code></th>
+<th>What the backend wrote</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>changed</code></td>
+<td>The changed rows, and a record of the scan</td>
+</tr>
+<tr>
+<td><code>unchanged</code></td>
+<td>Only a record of the scan. The last scan had the same rows.</td>
+</tr>
+<tr>
+<td><code>late</code></td>
+<td>Only a record of the scan. A scan with a larger <code>scan_order</code> came before this one.</td>
+</tr>
+</tbody>
+</table>
+<p>A host has one record for each <code>scan_run_id</code>. A second scan of the host in the same cycle replaces it.</p>
+<ul>
+<li>The backend writes the scans of one host and one scanner one after the other. A second push waits
+  for the first one.</li>
+<li>When OpenSearch stops in the middle of a push, the scanner gets 503 and sends the scan again. That
+  push, or the next scan of the host, completes the rows.</li>
+<li>Each accepted push writes one <code>host scan committed</code> line to the log. It gives <code>host_id</code>, <code>result</code>,
+  the number of <code>entries</code>, <code>rows</code>, <code>new</code>, <code>ended</code> and <code>updated</code>, <code>total_ms</code>, and the time of each step:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>wait_ms</code></td>
+<td>The wait for a push of the same host and scanner</td>
+</tr>
+<tr>
+<td><code>rows_ms</code></td>
+<td>The rows from the findings</td>
+</tr>
+<tr>
+<td><code>state_ms</code></td>
+<td>The read of the last scan of the host</td>
+</tr>
+<tr>
+<td><code>mark_ms</code></td>
+<td>The mark that a push is in work</td>
+</tr>
+<tr>
+<td><code>read_ms</code></td>
+<td>The read of the rows of the host</td>
+</tr>
+<tr>
+<td><code>compare_ms</code></td>
+<td>The comparison</td>
+</tr>
+<tr>
+<td><code>write_ms</code></td>
+<td>The write of the changed rows</td>
+</tr>
+<tr>
+<td><code>record_ms</code></td>
+<td>The record of the scan, and the new state of the host</td>
+</tr>
+</tbody>
+</table>
+<p>A push that stops writes a <code>host scan stopped</code> warning with the same times and the kind of the
+error. The last step in the line is the one that failed.</p>
 <h3 id="logs-of-a-refused-push">Logs of a refused push<a class="headerlink" href="#logs-of-a-refused-push" title="Permanent link">&para;</a></h3>
 <p>Each refused push increments <code>javv_ingest_rejected_total{reason}</code>. A push that the backend refused
 after the token check (400, 403, 413, 422 or 503) also writes one <code>ingest rejected</code> warning. The
@@ -4138,7 +4254,8 @@ warning has these fields:</p>
 <li>on a 422 for <code>clock_skew</code>: <code>last_seen_at</code>, and <code>freshness_days</code> when the time is too old</li>
 <li>on a 503 because OpenSearch is not reachable: <code>error</code>, the kind of the connection error</li>
 <li>on a 403 for a different cluster or scanner: <code>payload_cluster_id</code> and <code>payload_scanner</code></li>
-<li>on a 403 for a token that cannot push images: <code>push_scope</code>, the scope of the token.</li>
+<li>on a 403 for a token that cannot push images or hosts: <code>push_scope</code>, the scope of the token</li>
+<li>on a push of a host: <code>host_id</code>, when the body gives it.</li>
 </ul>
 <p>The backend never logs the token. A 429 writes one warning for each token in each minute, at
 most. A 401 writes no warning, so that a sender with no token cannot fill the log.</p>
@@ -4147,7 +4264,8 @@ most. A 401 writes no warning, so that a sender with no token cannot fill the lo
 <code>javv-ingest-failures-&lt;cluster_id&gt;</code>, with the cluster and scanner of the token. The <strong>Failed
 ingests</strong> table on the <strong>Scanner status</strong> page and <code>GET /api/v1/scanners/ingest-failures</code> show
 these documents. A 401 and a 429 make no
-record.</p>
+record. For the push of a host, <code>image_ref</code> is <code>null</code>, and the text of <code>error</code> starts with the name of
+the host.</p>
 <p>The answer to the scanner does not depend on the record. If the backend cannot write the record,
 it logs <code>ingest failure not recorded</code> with the <code>failure_id</code>. It also increments
 <code>javv_ingest_failures_unrecorded_total{reason}</code>.</p>
@@ -4441,13 +4559,25 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td><code>javv_ingest_accepted_total</code></td>
 <td>counter</td>
 <td><code>scanner</code></td>
-<td>Envelopes that the backend accepted and wrote</td>
+<td>Scans of images that the backend accepted and wrote</td>
+</tr>
+<tr>
+<td><code>javv_host_ingest_accepted_total</code></td>
+<td>counter</td>
+<td><code>scanner</code>, <code>result</code></td>
+<td>Scans of hosts that the backend accepted. <code>result</code> is <code>changed</code>, <code>unchanged</code> or <code>late</code> (<a href="#ingest-the-scan-of-a-host">Ingest the scan of a host</a>).</td>
+</tr>
+<tr>
+<td><code>javv_host_ingest_rows_written_total</code></td>
+<td>counter</td>
+<td><code>scanner</code></td>
+<td>Rows that the scans of hosts wrote. A changed row counts two times: the copy of the old row, and the new values.</td>
 </tr>
 <tr>
 <td><code>javv_ingest_rejected_total</code></td>
 <td>counter</td>
 <td><code>reason</code></td>
-<td>Envelopes that the backend refused. <code>reason</code> is <code>bad_token</code>, <code>rate_limited</code>, <code>too_large</code>, <code>bad_gzip</code>, <code>bad_json</code>, <code>invalid_envelope</code>, <code>unallocated_order</code>, <code>clock_skew</code>, <code>scope_mismatch</code> or <code>storage_error</code>.</td>
+<td>Pushes of images and of hosts that the backend refused. <code>reason</code> is <code>bad_token</code>, <code>rate_limited</code>, <code>too_large</code>, <code>bad_gzip</code>, <code>bad_json</code>, <code>invalid_envelope</code>, <code>unallocated_order</code>, <code>clock_skew</code>, <code>scope_mismatch</code> or <code>storage_error</code>.</td>
 </tr>
 <tr>
 <td><code>javv_ingest_failures_unrecorded_total</code></td>

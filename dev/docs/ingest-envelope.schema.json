@@ -456,16 +456,16 @@
     }
   },
   "required": [
-    "schema_version",
     "cluster_id",
     "scanner",
+    "scan_run_id",
+    "scan_order",
+    "last_seen_at",
+    "schema_version",
     "image_digest",
     "image_ref",
     "namespaces",
     "replicas",
-    "scan_run_id",
-    "scan_order",
-    "last_seen_at",
     "effective_config",
     "counts",
     "findings"

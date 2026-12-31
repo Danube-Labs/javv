@@ -1341,8 +1341,30 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#envelope-of-a-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Envelope of a host
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#push-the-scan-of-a-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Push the scan of a host
+      </span>
+    </span>
+  </a>
   
 </li>
       
@@ -1584,8 +1606,30 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#envelope-of-a-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Envelope of a host
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#push-the-scan-of-a-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Push the scan of a host
+      </span>
+    </span>
+  </a>
   
 </li>
       
@@ -1668,15 +1712,18 @@
 <p>This page tells you how to push scan results into JAVV from your own script, without the JAVV
 scanners. Use it from each environment that can make JSON and send HTTP requests: Kubernetes,
 Nomad, Docker hosts or CI pipelines.</p>
-<p>The page gives the sequence of calls, the rules for the script, and a reference for each field.</p>
+<p>The page gives the sequence of calls, the rules for the script, and a reference for each field.
+Most of it is about the scans of images. <a href="#push-the-scan-of-a-host">Push the scan of a host</a> is about
+the packages of a machine.</p>
 <ul>
 <li>For a Nomad cluster, use the tested jobs of <a href="../../deploy/nomad/">Scan a Nomad cluster</a>.</li>
 <li>For a Docker host, use the tested containers of
   <a href="../../deploy/docker/">Scan a Docker Compose host</a>.</li>
-<li>The machine-readable schema is <strong><a href="../ingest-envelope.schema.json"><code>ingest-envelope.schema.json</code></a></strong>.</li>
-<li>JAVV makes the schema from the model that the backend uses to validate each push.</li>
+<li>The machine-readable schema is <strong><a href="../ingest-envelope.schema.json"><code>ingest-envelope.schema.json</code></a></strong>.
+  For the scan of a host, it is <strong><a href="../ingest-host.schema.json"><code>ingest-host.schema.json</code></a></strong>.</li>
+<li>JAVV makes each schema from the model that the backend uses to validate each push.</li>
 <li>A CI test compares the two, and a second CI test compares the field tables on this page with the
-  model. Thus the schema and this page always agree with the backend.</li>
+  model. Thus the schemas and this page always agree with the backend.</li>
 </ul>
 <div class="admonition tip">
 <p class="admonition-title">For AI agents</p>
@@ -1775,7 +1822,8 @@ JAVV.</p>
   header <code>Content-Encoding: gzip</code>. The limit is 100,000 findings for each envelope.</li>
 <li><strong>Keep the JSON 64 levels deep or less.</strong> JAVV refuses a body with objects and arrays nested
   deeper than 64 levels. The reply is <code>400</code>. An envelope needs about 8 levels.</li>
-<li><strong>Compress only the envelopes.</strong> Only <code>POST /api/v1/ingest/scan</code> accepts <code>Content-Encoding: gzip</code>.
+<li><strong>Compress only the envelopes.</strong> Only <code>POST /api/v1/ingest/scan</code> and <code>POST /api/v1/ingest/host</code>
+  accept <code>Content-Encoding: gzip</code>.
   <code>POST /api/v1/inventory-runs</code> gets <code>400</code> for a compressed body.</li>
 <li><strong>Keep the token secret.</strong> Do not write the token in a log or in the envelope.</li>
 </ul>
@@ -2294,6 +2342,275 @@ of <code>tuning</code> must agree with <code>scanner</code>. If your script does
 </tr>
 </tbody>
 </table>
+<h3 id="envelope-of-a-host">Envelope of a host<a class="headerlink" href="#envelope-of-a-host" title="Permanent link">&para;</a></h3>
+<p>The body of <code>POST /api/v1/ingest/host</code>. In this table, <code>host.</code> is in front of each field name. Do not
+send that prefix. See <a href="#push-the-scan-of-a-host">Push the scan of a host</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Level</th>
+<th>Type</th>
+<th>Limits</th>
+<th>Meaning and example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>host.schema_version</code></td>
+<td>required</td>
+<td>integer</td>
+<td><code>1</code></td>
+<td>The version of the envelope of a host.</td>
+</tr>
+<tr>
+<td><code>host.cluster_id</code></td>
+<td>required</td>
+<td>string</td>
+<td>Lowercase letters, digits and hyphens, 8 to 64 characters, not a hyphen first</td>
+<td>The ID of your environment. It must be the cluster of the token.</td>
+</tr>
+<tr>
+<td><code>host.scanner</code></td>
+<td>required</td>
+<td>string</td>
+<td><code>trivy</code> or <code>grype</code></td>
+<td>The scanner that made the findings. It must be the scanner of the token.</td>
+</tr>
+<tr>
+<td><code>host.host_id</code></td>
+<td>required</td>
+<td>string</td>
+<td>1 to 253 characters. Letters, digits and <code>.</code>, <code>_</code>, <code>-</code>, and a letter or digit first.</td>
+<td>The name of the host. For Kubernetes, this is the name of the node. JAVV identifies the host by this value. A new machine with the name of an old one continues the history of the old one.</td>
+</tr>
+<tr>
+<td><code>host.host_group</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>1 to 256 characters</td>
+<td>The group of the host, for example its node pool. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>host.os</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>256 characters at most</td>
+<td>The operating system. Default: <code>null</code>. Example: <code>Ubuntu 24.04.3 LTS</code>.</td>
+</tr>
+<tr>
+<td><code>host.kernel</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>256 characters at most</td>
+<td>The kernel that runs. Default: <code>null</code>. Example: <code>6.8.0-56-generic</code>.</td>
+</tr>
+<tr>
+<td><code>host.restart_needed</code></td>
+<td>optional</td>
+<td>boolean or null</td>
+<td></td>
+<td><code>true</code> when a newer kernel is installed than the one that runs. <code>null</code> when you do not know. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>host.scan_run_id</code></td>
+<td>required</td>
+<td>string</td>
+<td>1 to 128 characters</td>
+<td>The ID of the cycle. It is the same for each host of the cycle.</td>
+</tr>
+<tr>
+<td><code>host.scan_order</code></td>
+<td>required</td>
+<td>integer</td>
+<td>0 or more. Not larger than the last value from <code>POST /api/v1/scan-runs</code>.</td>
+<td>The number from <code>POST /api/v1/scan-runs</code>. It is the same for each host of the cycle.</td>
+</tr>
+<tr>
+<td><code>host.last_seen_at</code></td>
+<td>required</td>
+<td>string</td>
+<td>A date and time with a time zone</td>
+<td>The time of the scan.</td>
+</tr>
+<tr>
+<td><code>host.scanner_version</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>128 characters at most</td>
+<td>The version of the scanner. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>host.scanner_db_version</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>128 characters at most</td>
+<td>The version of the vulnerability database. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>host.scanner_db_built</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>A date and time with a time zone</td>
+<td>The build time of the vulnerability database. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>host.left_out</code></td>
+<td>optional</td>
+<td>integer</td>
+<td>0 to 10,000,000</td>
+<td>The number of findings that you did not send, because they belong to a kernel that does not run. Default: <code>0</code>.</td>
+</tr>
+<tr>
+<td><code>host.findings</code></td>
+<td>required</td>
+<td>array of objects</td>
+<td>100,000 items at most</td>
+<td>One item for each vulnerability in each installed package.</td>
+</tr>
+<tr>
+<td><code>host.findings[].vuln_id</code></td>
+<td>required</td>
+<td>string</td>
+<td>1 to 128 characters</td>
+<td>The ID of the vulnerability.</td>
+</tr>
+<tr>
+<td><code>host.findings[].source_package</code></td>
+<td>required</td>
+<td>string</td>
+<td>1 to 512 characters</td>
+<td>The source package of the installed package. If the scanner gives none, send the name of the package. Example: <code>openssl</code>.</td>
+</tr>
+<tr>
+<td><code>host.findings[].package_name</code></td>
+<td>required</td>
+<td>string</td>
+<td>1 to 512 characters</td>
+<td>The name of the installed package. Example: <code>libssl3t64</code>.</td>
+</tr>
+<tr>
+<td><code>host.findings[].package_version</code></td>
+<td>required</td>
+<td>string</td>
+<td>256 characters at most</td>
+<td>The installed version of the package.</td>
+</tr>
+<tr>
+<td><code>host.findings[].severity</code></td>
+<td>required</td>
+<td>string</td>
+<td>64 characters at most</td>
+<td>The severity word of the scanner, with no change.</td>
+</tr>
+<tr>
+<td><code>host.findings[].cvss</code></td>
+<td>optional</td>
+<td>number or null</td>
+<td>0 to 10</td>
+<td>The CVSS base score. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>host.findings[].fixable</code></td>
+<td>optional</td>
+<td>boolean</td>
+<td></td>
+<td><code>true</code> when a later version of the package removes the vulnerability. Default: <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>host.findings[].fixed_version</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>256 characters at most</td>
+<td>The first version of the package that removes the vulnerability. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>host.findings[].epss</code></td>
+<td>optional</td>
+<td>number or null</td>
+<td>0 to 1</td>
+<td>The EPSS probability. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>host.findings[].kev</code></td>
+<td>optional</td>
+<td>boolean</td>
+<td></td>
+<td><code>true</code> when the vulnerability is in the CISA list of known exploited vulnerabilities. Default: <code>false</code>.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="push-the-scan-of-a-host">Push the scan of a host<a class="headerlink" href="#push-the-scan-of-a-host" title="Permanent link">&para;</a></h2>
+<p>A host is a machine with packages of its own, for example a Kubernetes node. JAVV stores the scans of
+hosts, but this release has no screen that shows them.</p>
+<ol>
+<li><strong>Get a token for hosts.</strong> Its <code>scope</code> is <code>push:hosts</code>, or <code>push:findings push:hosts</code> for the two
+   kinds of scan. Only the API and the command line can make it now
+   (<a href="../API/#the-scope-of-a-scanner-token">The scope of a scanner token</a>).</li>
+<li><strong>Start the cycle</strong> with <code>POST /api/v1/scan-runs</code>, as for images. Images and hosts share the
+   sequence of <code>scan_order</code>.</li>
+<li><strong>Push one envelope for each host</strong> with <code>POST /api/v1/ingest/host</code>. The reply is <code>202</code> with
+   <code>{"accepted", "result", "findings", "commit"}</code>
+   (<a href="../API/#ingest-the-scan-of-a-host">Ingest the scan of a host</a>).</li>
+</ol>
+<p>The rules of the images for the clock, the severity word, the size, the token and the repeat of a push
+also apply here. These rules are different:</p>
+<ul>
+<li><strong>Send the packages of the system only.</strong> Do not send the packages of a language, such as Python.</li>
+<li><strong>Send all the findings of the host in each push.</strong> When a scan does not report a finding again,
+  JAVV marks it as gone.</li>
+<li><strong>Always send the same source package for a package.</strong> JAVV makes one row for each vulnerability in
+  each source package, and the row has the packages of the source. With another name, JAVV shows a new
+  finding.</li>
+<li><strong>Send only the kernel that runs.</strong> Leave out the findings of the other installed kernels, and send
+  their number in <code>left_out</code>.</li>
+<li><strong>Do not send counts.</strong> JAVV counts the rows itself.</li>
+<li><strong>Do not send an inventory run for hosts.</strong> <code>POST /api/v1/inventory-runs</code> is for images only.</li>
+</ul>
+<p>This example is a complete envelope with two findings of one source package. JAVV makes one row from
+them. A test validates the envelope.</p>
+<div class="highlight"><pre><span></span><code><span class="nv">TOKEN</span><span class="o">=</span>…<span class="w">            </span><span class="c1"># a token with the scope push:hosts, for my-nomad-fleet-01 and Trivy</span>
+<span class="nv">ORDER</span><span class="o">=</span><span class="k">$(</span>curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>https://javv.example/api/v1/scan-runs<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>.scan_order<span class="k">)</span>
+
+curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$TOKEN</span><span class="s2">"</span><span class="w"> </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>https://javv.example/api/v1/ingest/host<span class="w"> </span>-d<span class="w"> </span>@-<span class="w"> </span><span class="s">&lt;&lt;EOF</span>
+<span class="s">{</span>
+<span class="s">  "schema_version": 1,</span>
+<span class="s">  "cluster_id": "my-nomad-fleet-01",</span>
+<span class="s">  "scanner": "trivy",</span>
+<span class="s">  "host_id": "worker-1",</span>
+<span class="s">  "host_group": "workers",</span>
+<span class="s">  "os": "Ubuntu 24.04.3 LTS",</span>
+<span class="s">  "kernel": "6.8.0-56-generic",</span>
+<span class="s">  "restart_needed": false,</span>
+<span class="s">  "scan_run_id": "hosts-2026-07-10-a",</span>
+<span class="s">  "scan_order": $ORDER,</span>
+<span class="s">  "last_seen_at": "2026-07-10T12:00:00Z",</span>
+<span class="s">  "left_out": 0,</span>
+<span class="s">  "findings": [</span>
+<span class="s">    {</span>
+<span class="s">      "vuln_id": "CVE-2024-5535",</span>
+<span class="s">      "source_package": "openssl",</span>
+<span class="s">      "package_name": "libssl3t64",</span>
+<span class="s">      "package_version": "3.0.13-0ubuntu3.1",</span>
+<span class="s">      "severity": "LOW",</span>
+<span class="s">      "fixable": true,</span>
+<span class="s">      "fixed_version": "3.0.13-0ubuntu3.2"</span>
+<span class="s">    },</span>
+<span class="s">    {</span>
+<span class="s">      "vuln_id": "CVE-2024-5535",</span>
+<span class="s">      "source_package": "openssl",</span>
+<span class="s">      "package_name": "openssl",</span>
+<span class="s">      "package_version": "3.0.13-0ubuntu3.1",</span>
+<span class="s">      "severity": "LOW",</span>
+<span class="s">      "fixable": true,</span>
+<span class="s">      "fixed_version": "3.0.13-0ubuntu3.2"</span>
+<span class="s">    }</span>
+<span class="s">  ]</span>
+<span class="s">}</span>
+<span class="s">EOF</span>
+</code></pre></div>
 <h2 id="where-the-values-come-from">Where the values come from<a class="headerlink" href="#where-the-values-come-from" title="Permanent link">&para;</a></h2>
 <p>If your script runs Trivy or Grype, read the values from the JSON output as the JAVV scanners do.
 The JAVV scanners run <code>trivy image --format json &lt;image&gt;</code> and <code>grype &lt;image&gt; -o json</code>.</p>
@@ -2439,7 +2756,7 @@ have. JAVV refuses the envelope with <code>422</code> in these conditions:</p>
 </tr>
 <tr>
 <td><code>403</code></td>
-<td>The <code>cluster_id</code> or the <code>scanner</code> of the envelope is not the one of the token. Or the token cannot push images.</td>
+<td>The <code>cluster_id</code> or the <code>scanner</code> of the envelope is not the one of the token. Or the token cannot push images, or cannot push hosts.</td>
 <td>No. Use the correct token.</td>
 </tr>
 <tr>

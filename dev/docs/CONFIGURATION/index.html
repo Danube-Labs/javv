@@ -3005,7 +3005,7 @@ description.</p>
 <tr>
 <td><code>JAVV_INGEST_RATE_LIMIT_PER_MINUTE</code></td>
 <td><code>120</code></td>
-<td>Pushes for each token in one minute.</td>
+<td>Pushes for each token in one minute. The scans of images and of hosts count together.</td>
 </tr>
 <tr>
 <td><code>JAVV_INGEST_FUTURE_TOLERANCE_MINUTES</code></td>
@@ -3062,7 +3062,7 @@ description.</p>
 <tr>
 <td><code>JAVV_PAST_TIME_YIELD_MS</code></td>
 <td><code>20</code></td>
-<td>The CPU work of a read at a past time between two stops, in milliseconds. This work makes the rows, the first seen times, the SLA deadlines, the filters and the counts. At each stop, the backend answers the other requests that wait, also <code>/healthz</code>. A lower value gives these requests a shorter wait and makes a read slower. Some parts of the work do not stop: a sort, a request to OpenSearch and its reply, and a garbage collection. With triage on 50,000 findings, the request of the filter counts has 12.6 MB, and one test took 0.13 s to make it.</td>
+<td>The CPU work of a read at a past time between two stops, in milliseconds. The push of a host also uses it, for its rows and their comparison. In a read, this work makes the rows, the first seen times, the SLA deadlines, the filters and the counts. At each stop, the backend answers the other requests that wait, also <code>/healthz</code>. A lower value gives these requests a shorter wait and makes a read slower. Some parts of the work do not stop: a sort, a request to OpenSearch and its reply, and a garbage collection. With triage on 50,000 findings, the request of the filter counts has 12.6 MB, and one test took 0.13 s to make it.</td>
 </tr>
 <tr>
 <td><code>JAVV_PAST_TIME_KEEP_COPIES</code></td>
@@ -4215,7 +4215,8 @@ official chart under <code>opensearch:</code>.</p>
   does not hold the sessions, because a restored copy could make an ended session valid again.</li>
 <li>A snapshot does not hold the scan history (<code>javv-finding-occurrences-*</code>, <code>javv-scan-events-*</code>,
   <code>javv-inventory-runs-*</code> and <code>javv-ingest-failures-*</code>). Time travel reads this history. A snapshot
-  also does not hold <code>javv-scan-orders</code> and <code>javv-scan-watermarks</code>. Thus a restore from a snapshot
+  also does not hold <code>javv-scan-orders</code>, <code>javv-scan-watermarks</code>, <code>javv-host-scans-*</code> and
+  <code>javv-host-findings-*</code>. The triage of the hosts is in the last one. Thus a restore from a snapshot
   does not bring back the history.</li>
 <li>JAVV does not make scheduled snapshots yet.</li>
 </ul>
@@ -4227,7 +4228,7 @@ official chart under <code>opensearch:</code>.</p>
 <li><strong>Rollover</strong> starts a new history index when the current index gets to one limit:
   <code>max_age_days</code>, <code>max_docs</code> or <code>max_size_gb</code>.</li>
 <li>The history indices are <code>javv-scan-events</code>, <code>javv-images</code>, <code>javv-finding-occurrences</code>,
-  <code>javv-inventory-runs</code> and <code>javv-ingest-failures</code>. The records of failed pushes thus have the same
+  <code>javv-inventory-runs</code>, <code>javv-ingest-failures</code> and <code>javv-host-scans</code>. The records of failed pushes thus have the same
   retention.</li>
 <li>The fleet value is the <code>lifecycle</code> document. A <code>lifecycle:&lt;cluster_id&gt;</code> document replaces it for
   one cluster. The sweep reads them at each run.</li>
@@ -4328,8 +4329,7 @@ official chart under <code>opensearch:</code>.</p>
   token.</li>
 <li>A token has a scope, which tells what it can push: images (<code>push:findings</code>, the default), hosts
   (<code>push:hosts</code>), or the two of them. A rotation keeps the scope
-  (<a href="../API/#the-scope-of-a-scanner-token">The scope of a scanner token</a>). This release has no
-  endpoint for the scans of hosts yet.</li>
+  (<a href="../API/#the-scope-of-a-scanner-token">The scope of a scanner token</a>).</li>
 <li>Command line:
   <code>python -m backend.core.tokens --cluster &lt;id&gt; --scanner &lt;trivy|grype&gt; [--scope &lt;scope&gt;]</code>. Put
   quotes around the scope for the two: <code>--scope "push:findings push:hosts"</code>.</li>
