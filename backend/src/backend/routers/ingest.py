@@ -48,7 +48,7 @@ from backend.models.envelope import (
 )
 from backend.repositories.bulk import BulkError
 from backend.services.host_ingest import ingest_host as write_host_scan
-from backend.services.host_run import close_host_run
+from backend.services.host_run import RunIdInUse, close_host_run
 from backend.services.ingest import ingest_envelope
 from backend.services.ingest_failures import clean_text, record_ingest_failure
 from backend.services.scan_orders import max_allocated
@@ -317,6 +317,8 @@ async def _store_envelope[E: PushEnvelope](
     structlog.contextvars.bind_contextvars(cluster_id=env.cluster_id, scanner=env.scanner)
     try:
         return await push.commit(client, env)
+    except RunIdInUse as exc:
+        raise _reject(422, "invalid_envelope", str(exc), **known) from exc
     except BulkError as exc:
         refused = _mapping_refusal(exc)
         if refused is not None:  # the data can never be stored: a retry would fail the same way

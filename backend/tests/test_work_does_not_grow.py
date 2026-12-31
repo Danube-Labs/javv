@@ -522,7 +522,9 @@ async def test_the_end_of_a_host_cycle_writes_one_record_for_each_host(
                 "scan_order": order,
                 "last_seen_at": FIRST_SCAN.isoformat(),
                 "hosts": [
-                    {"host_id": f"node-{n}", "state": "not_scanned", "reason": "tainted"}
+                    {"host_id": f"node-{n}", "state": "scanned"}
+                    if n % 2  # JAVV looks for the scan of each one
+                    else {"host_id": f"node-{n}", "state": "not_scanned", "reason": "tainted"}
                     for n in range(hosts)
                 ],
             }

@@ -287,8 +287,8 @@ send that prefix. See [Push the scan of a host](#push-the-scan-of-a-host).
 | `run.last_seen_at` | required | string | A date and time with a time zone | The time of the scan, as in the envelope of each host. |
 | `run.hosts` | required | array of objects | 1 to 10,000 items. Each host one time only. | All the hosts of the cycle, also the ones with no scan. |
 | `run.hosts[].host_id` | required | string | 1 to 253 characters. Letters, digits and `.`, `_`, `-`, and a letter or digit first. | The name of the host, as in its envelope. |
-| `run.hosts[].state` | required | string | `scanned`, `not_scanned` or `not_supported` | `scanned`: you pushed its scan. `not_scanned`: the host can have a scan, but this cycle made none. `not_supported`: the scanner cannot read the packages of this host. |
-| `run.hosts[].reason` | optional | string or null | 1 to 64 characters. Lowercase letters, digits and `_`, and a letter first. | A short code for the cause. Send it for each host that is not `scanned`, and only for these. Default: `null`. Examples: `tainted`, `not_ready`, `no_package_database`. |
+| `run.hosts[].state` | required | string | `scanned`, `not_scanned` or `not_supported` | `scanned`: you scanned the host and sent its push. Send it also when JAVV refused that push. `not_scanned`: the host can have a scan, but this cycle made none. `not_supported`: the scanner cannot read the packages of this host. |
+| `run.hosts[].reason` | optional | string or null | 1 to 64 characters. Lowercase letters, digits and `_`, and a letter first. | A short code for the cause. Send it for each host that is not `scanned`, and only for these. Do not send `push_missing`: only JAVV gives this code. Default: `null`. Examples: `tainted`, `not_ready`, `no_package_database`. |
 | `run.hosts[].host_group` | optional | string or null | 1 to 256 characters | The group of the host. Default: `null`. |
 | `run.hosts[].os` | optional | string or null | 256 characters at most | The operating system. Default: `null`. |
 | `run.hosts[].kernel` | optional | string or null | 256 characters at most | The kernel that runs. Default: `null`. |
@@ -305,7 +305,7 @@ hosts, but this release has no screen that shows them.
    kinds of scan. Only the API and the command line can make it now
    ([The scope of a scanner token](API.md#the-scope-of-a-scanner-token)).
 2. **Start the cycle** with `POST /api/v1/scan-runs`, as for images. Images and hosts share the
-   sequence of `scan_order`.
+   sequence of `scan_order`. Choose a new `scan_run_id` for each cycle.
 3. **Push one envelope for each host** with `POST /api/v1/ingest/host`. The reply is `202` with
    `{"accepted", "result", "findings", "commit"}`
    ([Ingest the scan of a host](API.md#ingest-the-scan-of-a-host)).
@@ -327,6 +327,8 @@ also apply here. These rules are different:
 - **Do not send counts.** JAVV counts the rows itself.
 - **Send each host in step 4, also a host with no scan.** If a host is not in the list, JAVV cannot tell
   you that nobody scanned it.
+- **Send the complete list the first time.** After JAVV accepted step 4, a second call for the cycle
+  changes nothing. The next cycle corrects a wrong list.
 - **Do not send step 4 when the script has no complete list of the hosts.** A list with some of the
   hosts looks like a cluster that lost the others.
 - **Do not send an inventory run for hosts.** `POST /api/v1/inventory-runs` is for images only.

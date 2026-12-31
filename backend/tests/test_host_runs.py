@@ -5,6 +5,7 @@ test_host_ingest.py hold the limits. The cases here hold what is different. The 
 use a real OpenSearch, and stop the call after each of its writes.
 """
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -80,6 +81,7 @@ def _run(order: int, *hosts: dict[str, Any], **over: Any) -> HostRun:
         {"hosts": [TAINTED | {"reason": "Not ready"}]},
         {"hosts": [TAINTED | {"reason": "tainted\n"}]},
         {"hosts": [TAINTED | {"reason": "r" * 65}]},
+        {"hosts": [TAINTED | {"reason": "push_missing"}]},  # only JAVV gives it
         {"hosts": [TAINTED | {"host_group": ""}]},
         {"hosts": [TAINTED | {"host_group": "g" * 257}]},
         {"hosts": [TAINTED | {"os": "o" * 257}]},
@@ -225,19 +227,29 @@ async def test_a_token_for_images_closes_no_cycle(logs: list[Any]) -> None:
     assert record["error"] == "this token cannot push hosts"
 
 
+@pytest.mark.parametrize(
+    ("error", "status", "reason", "text"),
+    [
+        (BulkError([{"status": 503}]), 503, "storage_error", "storage temporarily unavailable"),
+        (host_run.RunIdInUse("the id is in use"), 422, "invalid_envelope", "the id is in use"),
+    ],
+)
 async def test_a_write_that_fails_is_a_refused_call(
-    logs: list[Any], monkeypatch: pytest.MonkeyPatch
+    logs: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    status: int,
+    reason: str,
+    text: str,
 ) -> None:
     async def fail(*_: Any) -> HostRunResult:
-        raise BulkError([{"status": 503}])
+        raise error
 
     monkeypatch.setattr(ingest_mod, "close_host_run", fail)
     store = host_push.FakeStore(token := mint_token())
     body = host_push._gz(_body())
-    _, record = await host_push._refused(
-        store, token, body, logs, 503, "storage_error", path="host-run"
-    )
-    assert record["error"] == "scan cycle run-1: storage temporarily unavailable"
+    _, record = await host_push._refused(store, token, body, logs, status, reason, path="host-run")
+    assert record["error"] == f"scan cycle run-1: {text}"
 
 
 # --- the writes -----------------------------------------------------------------------------
@@ -354,8 +366,84 @@ async def test_a_push_during_the_end_of_the_cycle_keeps_its_record(
         return found
 
     monkeypatch.setattr(host_run, "_read_run", then_a_push)
-    await close_host_run(store, _run(1, SCANNED, TAINTED))
+    done = await close_host_run(store, _run(1, SCANNED, TAINTED))
     assert (await _hosts(store))[host_push.HOST]["state"] == "scanned"
+    assert done == HostRunResult({"scanned": 1, "not_scanned": 1, "not_supported": 0}, 0)
+
+
+@requires_opensearch
+async def test_a_late_push_replaces_the_record_of_a_host_with_no_scan(
+    store: AsyncOpenSearch,
+) -> None:
+    """The scan of cycle 2 came first, so the one of cycle 1 changes no row. But it is a scan."""
+    await close_host_run(store, _run(1, SCANNED))
+    await ingest_host(store, host_push._env(2))
+    late = host_push._env(1, host_push._finding())
+    assert (await ingest_host(store, late)).result == "late"
+    host = (await _hosts(store))[host_push.HOST]
+    assert (host["state"], host["applied"], host["total"]) == ("scanned", False, 1)
+    assert "reason" not in host
+    # a record of a scan stays, also in an index before a rollover
+    await store.indices.rollover(alias=f"{HOST_SCANS_SERIES}-{host_push.CLUSTER}")
+    assert (await ingest_host(store, host_push._env(1))).result == "late"
+    assert (await _hosts(store))[host_push.HOST] == host
+
+
+@requires_opensearch
+@pytest.mark.parametrize("first", ["the end", "a push"])
+async def test_a_host_with_two_records_counts_one_time(store: AsyncOpenSearch, first: str) -> None:
+    """The second record comes after a rollover, so it cannot replace the first one."""
+    alias = f"{HOST_SCANS_SERIES}-{host_push.CLUSTER}"
+    push = host_push._env(1, host_push._finding())
+    run = _run(1, SCANNED, TAINTED)
+    await (close_host_run(store, run) if first == "the end" else ingest_host(store, push))
+    await store.indices.rollover(alias=alias)
+    await ingest_host(store, push)
+    done = await close_host_run(store, run)
+    assert done == HostRunResult({"scanned": 1, "not_scanned": 1, "not_supported": 0}, 0)
+    assert [end["hosts"] for end in await _runs(store)] == [2]
+
+
+def test_the_record_that_counts_for_a_host() -> None:
+    def record(n: int, state: str) -> dict[str, Any]:
+        return {"kind": "host", "host_id": "node-1", "state": state, "n": n}
+
+    def counts(*states: str) -> int:
+        records = [record(n, state) for n, state in enumerate(states)]
+        (one,) = host_run._one_for_each_host(records)
+        return one["n"]
+
+    assert counts("scanned", "scanned") == 1
+    assert counts("not_scanned", "scanned") == 1
+    assert counts("scanned", "not_scanned") == 0
+    assert counts("not_scanned", "not_supported") == 1
+
+
+@requires_opensearch
+async def test_two_calls_at_one_time_count_one_time(store: AsyncOpenSearch) -> None:
+    missing = HOST_RUN_PUSH_MISSING.labels("grype")._value
+    before = missing.get()
+    other = {"host_id": "node-9", "state": "scanned"}
+    calls = (close_host_run(store, _run(1, *hosts)) for hosts in ((SCANNED,), (SCANNED, other)))
+    first, second = await asyncio.gather(*calls)
+    assert first == second == HostRunResult({"scanned": 0, "not_scanned": 1, "not_supported": 0}, 1)
+    assert missing.get() == before + 1
+    assert [run["hosts"] for run in await _runs(store)] == [len(await _hosts(store))] == [1]
+
+
+@requires_opensearch
+@pytest.mark.parametrize("before", ["a push", "the end"])
+async def test_a_cycle_cannot_use_the_id_of_another_one(
+    store: AsyncOpenSearch, before: str
+) -> None:
+    if before == "a push":
+        await ingest_host(store, host_push._env(1))
+    else:
+        await close_host_run(store, _run(1, SCANNED))
+    records = await host_push._all(store, HOST_SCANS_SERIES)
+    with pytest.raises(host_run.RunIdInUse):
+        await close_host_run(store, _run(2, TALOS, scan_run_id="run-1"))
+    assert await host_push._all(store, HOST_SCANS_SERIES) == records
 
 
 @requires_opensearch
@@ -383,6 +471,11 @@ async def test_a_second_call_writes_nothing(store: AsyncOpenSearch, logs: list[A
     lines = [line for line in logs if line["event"] == "host run committed"]
     assert [line["repeated"] for line in lines] == [False, True]
     assert len(logs) == 2
+    steps = [{field for field in line if field.endswith("_ms")} for line in lines]
+    assert steps == [
+        {"total_ms", "wait_ms", "read_ms", "write_ms"},
+        {"total_ms", "wait_ms", "read_ms"},
+    ]
 
 
 @requires_opensearch
@@ -439,7 +532,8 @@ async def test_the_next_call_completes_one_that_stopped(
     (line,) = logs
     assert (line["event"], line["log_level"]) == ("host run stopped", "warning")
     assert (line["scan_run_id"], line["error"]) == ("run-1", "ConnectionError")
-    assert {f for f in line if f.endswith("_ms")} == {"total_ms", "read_ms", "write_ms"}
+    steps = {"total_ms", "wait_ms", "read_ms", "write_ms"}
+    assert {f for f in line if f.endswith("_ms")} == steps
 
     done = await close_host_run(store, _run(1, SCANNED, TAINTED, TALOS, lost))
     assert done == HostRunResult({"scanned": 1, "not_scanned": 2, "not_supported": 1}, 1)
@@ -481,7 +575,7 @@ async def test_the_guards_of_each_request(
     monkeypatch.setattr(store, "search", on_search)
     monkeypatch.setattr(store, "bulk", on_bulk)
     await close_host_run(store, _run(1, TAINTED))
-    assert [s["allow_partial_search_results"] for s in searches] == ["false"]
+    assert [s["allow_partial_search_results"] for s in searches] == ["false"] * 2
     alias = f"{HOST_SCANS_SERIES}-{host_push.CLUSTER}"
     targets = [(a["create"]["_index"], a["create"]["require_alias"]) for a in actions]
     assert targets == [(alias, True)] * 2

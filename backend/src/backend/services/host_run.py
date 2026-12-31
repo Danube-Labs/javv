@@ -10,6 +10,7 @@ JAVV looks for the scan of each host that the scanner reports as scanned. With n
 """
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, get_args
@@ -18,20 +19,25 @@ import structlog
 from opensearchpy import AsyncOpenSearch
 
 from backend.core.identifiers import hash_id
+from backend.core.key_lock import lock_for
 from backend.core.metrics import HOST_RUN_HOSTS, HOST_RUN_PUSH_MISSING
 from backend.core.step_times import StepTimes
-from backend.models.envelope import HostRun, HostState, RunHost
+from backend.models.envelope import PUSH_MISSING, HostRun, HostState, RunHost
 from backend.query.paging import search_to_exhaustion
-from backend.repositories.bulk import bulk_write_pairs
+from backend.repositories.bulk import ROWS_PER_SHORT_BULK, bulk_write_pairs
 from backend.services.aliases import ensure_write_alias
 from backend.snapshots.host_rows import HOST_SCANS_SERIES, host_record_id
 from backend.snapshots.period_sync import ALL_SHARDS
 
 log = structlog.get_logger()
 
-PUSH_MISSING = "push_missing"
 _PAGE = 10_000
 _NAMES_IN_LOG = 10
+
+
+class RunIdInUse(ValueError):
+    """The `scan_run_id` belongs to another cycle. The hosts of the two cycles would mix, and the
+    second one would get no record."""
 
 
 @dataclass(frozen=True)
@@ -46,6 +52,10 @@ async def close_host_run(
     """Write the hosts of one cycle. A second call for the cycle writes nothing, and its answer has
     the hosts as they are now. `prefix` isolates index names (tests only)."""
     steps = StepTimes()
+    # a scanner that got no answer sends the call again, and the first one can still run
+    lock = lock_for(f"run:{prefix}{run.cluster_id}:{run.scanner}:{run.scan_run_id}")
+    with steps.step("wait"):
+        await lock.acquire()
     try:
         repeated, hosts = await _write_run(client, run, steps, prefix)
     except Exception as exc:
@@ -53,6 +63,8 @@ async def close_host_run(
         failed = {"scan_run_id": run.scan_run_id, "error": type(exc).__name__}
         log.warning("host run stopped", **failed, **steps.fields())
         raise
+    finally:
+        lock.release()
     count = Counter(h["state"] for h in hosts)
     states: dict[HostState, int] = {state: count[state] for state in get_args(HostState)}
     missing = [h["host_id"] for h in hosts if h.get("reason") == PUSH_MISSING]
@@ -85,8 +97,10 @@ async def _write_run(
     with steps.step("read"):
         await ensure_write_alias(client, alias)
         found = await _read_run(client, alias, run)
-    hosts = [record for record in found if record["kind"] == "host"]
-    if len(hosts) < len(found):
+    if any(record["scan_order"] != run.scan_order for record in found):
+        raise RunIdInUse("scan_run_id belongs to a cycle with another scan_order")
+    hosts = _one_for_each_host(found)
+    if any(record["kind"] == "run" for record in found):
         return True, hosts
 
     cycle = {
@@ -99,12 +113,18 @@ async def _write_run(
         "schema_version": run.schema_version,
     }
     known = {record["host_id"] for record in hosts}
-    new = [cycle | _of_host(host) for host in run.hosts if host.host_id not in known]
-    hosts += new
+    new = [
+        (host_record_id(run.scan_run_id, host.host_id, run.scanner), cycle | _of_host(host))
+        for host in run.hosts
+        if host.host_id not in known
+    ]
+    if new:
+        with steps.step("write"):
+            await _create(client, alias, new)
+        # a push that arrived after the first read keeps its record: `create` skips it
+        with steps.step("read"):
+            hosts = _one_for_each_host(await _read_run(client, alias, run))
     with steps.step("write"):
-        # a push that arrives between the read and this write keeps its record: `create` skips it
-        ids = [host_record_id(run.scan_run_id, h["host_id"], run.scanner) for h in new]
-        await _create(client, alias, zip(ids, new, strict=True))
         run_id = f"run:{hash_id(run.scan_run_id, run.scanner)}"
         await _create(client, alias, [(run_id, cycle | {"kind": "run", "hosts": len(hosts)})])
     return False, hosts
@@ -120,13 +140,27 @@ async def _read_run(client: AsyncOpenSearch, alias: str, run: HostRun) -> list[d
     ]
     body = {
         "size": _PAGE,
-        "sort": [{"host_id": "asc"}],  # the record of the cycle has none, and comes last
+        # the record of the cycle has no `host_id`, and comes last
+        "sort": [{"host_id": "asc"}, {"ingested_at": "asc"}],
         "query": {"bool": {"filter": of_run}},
-        "_source": ["kind", "host_id", "state", "reason"],
+        "_source": ["kind", "host_id", "state", "reason", "scan_order"],
     }
     index = f"{alias}-*"
     await client.indices.refresh(index=index)
     return await search_to_exhaustion(client, index=index, body=body, params=ALL_SHARDS)
+
+
+def _one_for_each_host(records: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """An `_id` is unique in one index only. So a host has two records when its second one came
+    after a rollover. A scan counts more than a record with no scan, then the newer one counts."""
+    hosts: dict[str, dict[str, Any]] = {}
+    for record in records:  # the older one first
+        if record["kind"] != "host":
+            continue
+        before = hosts.get(record["host_id"])
+        if before is None or record["state"] == "scanned" or before["state"] != "scanned":
+            hosts[record["host_id"]] = record
+    return list(hosts.values())
 
 
 def _of_host(host: RunHost) -> dict[str, Any]:
@@ -136,10 +170,12 @@ def _of_host(host: RunHost) -> dict[str, Any]:
     return fields
 
 
-async def _create(client: AsyncOpenSearch, alias: str, records: Any) -> None:
+async def _create(
+    client: AsyncOpenSearch, alias: str, records: Iterable[tuple[str, dict[str, Any]]]
+) -> None:
     # after a cluster delete, a write must not make an index with the name of the alias
     lines = (
         ({"create": {"_index": alias, "_id": record_id, "require_alias": True}}, record)
         for record_id, record in records
     )
-    await bulk_write_pairs(client, lines, skip_conflicts=True)
+    await bulk_write_pairs(client, lines, per_request=ROWS_PER_SHORT_BULK, skip_conflicts=True)

@@ -205,7 +205,7 @@ the counts of its scan, and not the findings. A scan with no findings also has a
 rollover, retention = the `retention_days` of the cluster (drop-whole-index). A drop does not touch the past-time reads
 of the images. The push of a host writes it (`services/host_ingest.py`). The `_id`
 is hash(scan_run_id + host_id + scanner), so a second scan of a host in the same cycle replaces the record. A late scan
-does not replace it, because the rows had the first one. The counter of
+does not replace the record of a scan, because the rows had the first one. It replaces the record of a host with no scan. The counter of
 `scan_order` reads these records too, when it corrects itself.
 
 - **The end of a cycle** (`services/host_run.py`, for `POST /api/v1/ingest/host-run`) writes a record for each host with no
@@ -216,8 +216,14 @@ does not replace it, because the rows had the first one. The counter of
   hash(scan_run_id + scanner).
 - **How to read the hosts of a cycle:** take the `kind: run` record with the largest `scan_order` for a scanner. Then read
   the records with its `scan_run_id` and `kind: host`. An index can roll over in a cycle, so read all indices of the
-  cluster. When the push of a host arrives after the end of its cycle and after a rollover, the host has two records. Take the
-  one with `state: scanned`.
+  cluster.
+- **At a past time T,** take only the `kind: run` records with `@timestamp <= T`. This is the time of the scan, as in
+  `valid_from` of the rows. A push that arrives after the end of a cycle changes the record of its host, also for a T in the past.
+- **Two records of one host:** an `_id` is unique in one index only. When an index rolls over between two writes for a host in
+  one cycle, the host has two records. The record with `state: scanned` counts more, then the one with the newest
+  `ingested_at`. So a count of the records can be too high. Count the values of `host_id`.
+- **A host with no scan in the newest cycle** keeps its open rows in `javv-host-findings`, with `present: true`. They are from
+  its last scan. Issue 1461 decides what a read shows for them.
 ```
 @timestamp        date          scan time
 ingested_at       date          SERVER-stamped append time - the retention age basis (task F m-4)

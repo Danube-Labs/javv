@@ -272,6 +272,7 @@ class HostEnvelope(ScanEnvelope):
 
 
 HostState = Literal["scanned", "not_scanned", "not_supported"]
+PUSH_MISSING = "push_missing"  # the reason that JAVV gives, so a scanner cannot send it
 
 
 class RunHost(BaseModel):
@@ -291,6 +292,8 @@ class RunHost(BaseModel):
             raise ValueError(
                 "a host that is not scanned needs a reason, and a scanned one has none"
             )
+        if self.reason == PUSH_MISSING:
+            raise ValueError("only JAVV gives the reason push_missing")
         return self
 
 

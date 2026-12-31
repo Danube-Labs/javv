@@ -962,9 +962,9 @@ of these values:
 |---|---|
 | `changed` | The changed rows, and a record of the scan |
 | `unchanged` | Only a record of the scan. The last scan had the same rows. |
-| `late` | Only a record of the scan. A scan with a larger `scan_order` came before this one. |
+| `late` | Only a record of the scan. A scan with a larger `scan_order` came before this one. If the host has a scan in this cycle, that record stays. |
 
-A host has one record for each `scan_run_id`. A second scan of the host in the same cycle replaces it.
+A host has one record for each `scan_run_id`. A second scan of the host in the same cycle replaces it, but a `late` one does not.
 
 - The backend writes the scans of one host and one scanner one after the other. A second push waits
   for the first one.
@@ -1008,15 +1008,18 @@ gets the same status as a refused push. The answer is 202 with these fields:
 
 - A host with a scan in this cycle is `scanned`, whatever the list tells.
 - When the list tells `scanned` and the backend has no scan of the host, the host is `not_scanned` with
-  the reason `push_missing`. If the push arrives later, the host becomes `scanned`.
+  the reason `push_missing`. If the push arrives later, the host becomes `scanned`. This
+  also applies to a `late` push.
 - A host with no scan has no counts. So it never looks like a host with 0 findings.
 - A second call for the same cycle writes nothing. Its answer has the hosts as they are now. After a 503,
-  the next call completes the list.
+  the next call completes the list. Two calls for one cycle run one after the other.
+- A `scan_run_id` that belongs to a cycle with another `scan_order` gets 422. The backend then writes no
+  host.
 - The call sets the time of the last push of hosts, `last_host_ingest_at`. So a cluster whose hosts are
   all `not_supported` does not retire.
 
 Each accepted call writes one `host run committed` line to the log. It gives `scan_run_id`, `repeated`, the
-number of hosts in each state, `total_ms`, `read_ms` and `write_ms`. When a scanned host has no push, the
+number of hosts in each state, `total_ms`, `wait_ms`, `read_ms` and `write_ms`. When a scanned host has no push, the
 backend also writes a `scanned hosts with no push` warning. It gives the number of these `hosts`, and the
 `first` ten names. A call that stops writes a `host run stopped` warning with the times and the kind of the
 error.

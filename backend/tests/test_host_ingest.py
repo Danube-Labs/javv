@@ -22,6 +22,7 @@ from opensearchpy import AsyncOpenSearch, NotFoundError
 from opensearchpy.exceptions import ConnectionError as OSConnectionError
 from pydantic import ValidationError
 
+from backend.core import key_lock
 from backend.core.bootstrap import INDEX_TEMPLATES
 from backend.core.metrics import (
     HOST_ROWS_WRITTEN,
@@ -664,7 +665,7 @@ async def test_a_host_with_more_rows_than_a_page(
     store: AsyncOpenSearch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(host_ingest, "_PAGE", 7)
-    monkeypatch.setattr(host_ingest, "_ROWS_PER_REQUEST", 5)
+    monkeypatch.setattr(host_ingest, "ROWS_PER_SHORT_BULK", 5)
     many = [_finding(f"source-{n}", f"package-{n}") for n in range(23)]
     real_bulk = store.bulk
     sizes: list[int] = []
@@ -718,7 +719,7 @@ async def test_a_push_waits_for_the_one_before_it(store: AsyncOpenSearch) -> Non
     done = await asyncio.gather(*(ingest_host(store, env) for _ in range(4)))
     assert sorted(d.result for d in done) == ["changed", "unchanged", "unchanged", "unchanged"]
     # no lock stays for a host with no push. A case that failed before this one can hold its own
-    assert not [key for key in host_ingest._locks if key.startswith(CLUSTER)]
+    assert not [key for key in key_lock._locks if CLUSTER in key]
     await _assert_rows(store, _at(1), env)
 
 
