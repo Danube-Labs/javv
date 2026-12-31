@@ -710,7 +710,8 @@ async def test_a_push_waits_for_the_one_before_it(store: AsyncOpenSearch) -> Non
     env = _env(1, *findings)
     done = await asyncio.gather(*(ingest_host(store, env) for _ in range(4)))
     assert sorted(d.result for d in done) == ["changed", "unchanged", "unchanged", "unchanged"]
-    assert not host_ingest._locks  # no lock stays for a host with no push
+    # no lock stays for a host with no push. A case that failed before this one can hold its own
+    assert not [key for key in host_ingest._locks if key.startswith(CLUSTER)]
     await _assert_rows(store, _at(1), env)
 
 
