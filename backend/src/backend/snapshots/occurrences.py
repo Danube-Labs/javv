@@ -11,8 +11,9 @@ absence in a later snapshot IS resolution (no close events). A clean scan writes
 catalog doc alone certifies it (R-CATALOG reads it as clean, not as the prior snapshot).
 """
 
-import hashlib
 from typing import Any
+
+from backend.core.identifiers import hash_id
 
 OCCURRENCES_SERIES = "javv-finding-occurrences"
 
@@ -46,7 +47,7 @@ _ROW_FIELDS = (
 
 def occurrence_id(scan_run_id: str, finding_key: str) -> str:
     """Idempotent row identity (D18): same run + same finding → same `_id`, always."""
-    return hashlib.sha256("|".join((scan_run_id, finding_key)).encode()).hexdigest()
+    return hash_id(scan_run_id, finding_key)
 
 
 def build_occurrence_rows(docs: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:

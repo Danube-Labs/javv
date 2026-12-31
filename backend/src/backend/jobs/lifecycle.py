@@ -1,6 +1,6 @@
 """Lifecycle sweep (M4, D8/D26) — a daily job the backend runs (issue 691). It rolls + retires
 the per-cluster append series (`SERIES` below: scan-events, images, occurrences, inventory
-runs, and the failed-ingest records of issue 357).
+runs, the failed-ingest records of issue 357, and the scans of the hosts of issue 1458).
 
 Mechanism decision (#26): the D8 contract — numbered backing indices behind a write alias, rollover
 on doc/age/size, retention by **dropping whole indices**, never `delete_by_query` — is executed by
@@ -42,6 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.core.stored_settings import parse_stored_setting
 from backend.query.as_of_keep import drop_kept
+from backend.snapshots.host_rows import HOST_SCANS_SERIES
 from backend.snapshots.period_sync import distrust
 
 log = structlog.get_logger()
@@ -53,6 +54,7 @@ SERIES = (
     "javv-finding-occurrences",
     "javv-inventory-runs",
     "javv-ingest-failures",
+    HOST_SCANS_SERIES,
 )
 ROLLOVER_ONLY = ("system-audit-log",)  # rolls, NEVER retention-dropped (task F m-6)
 
@@ -233,8 +235,12 @@ async def run_lifecycle_sweep(
                 if aged_at < cutoff:
                     if not dry_run:
                         await client.indices.delete(index=index_name)
-                        drop_kept(cluster_id)  # the kept past-time rows can hold its rows
-                        distrust(cluster_id)  # the period rows can know scans that the history lost
+                        # the past-time reads of the images do not read the scans of the hosts. A
+                        # distrust makes them read the slow history until the next check
+                        if series != HOST_SCANS_SERIES:
+                            drop_kept(cluster_id)  # the kept past-time rows can hold its rows
+                            # the period rows can know scans that the history lost
+                            distrust(cluster_id)
                         # a destructive op must leave a trace saying WHY (#156): newest data
                         # age vs the retention window that condemned it
                         log.info(

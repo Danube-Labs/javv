@@ -16,7 +16,6 @@ catalog (unlike `javv-scan-orders`, D45). Nothing here is a clock — ordering i
 """
 
 import asyncio
-import hashlib
 import random
 from datetime import datetime
 from typing import Any
@@ -24,6 +23,7 @@ from typing import Any
 import structlog
 from opensearchpy import AsyncOpenSearch, ConflictError, NotFoundError
 
+from backend.core.identifiers import hash_id
 from backend.core.metrics import CAS_CONFLICTS
 
 INDEX = "javv-scan-watermarks"
@@ -34,7 +34,7 @@ log = structlog.get_logger()
 
 
 def _doc_id(cluster_id: str, scanner: str, image_digest: str) -> str:
-    return hashlib.sha256("|".join((cluster_id, scanner, image_digest)).encode()).hexdigest()
+    return hash_id(cluster_id, scanner, image_digest)
 
 
 def _doc(cluster_id: str, scanner: str, image_digest: str, order: int, at: str) -> dict[str, Any]:

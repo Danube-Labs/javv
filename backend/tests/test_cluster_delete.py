@@ -46,6 +46,7 @@ from backend.admin.cluster_retirement import (
     unretire_cluster,
 )
 from backend.auth.passwords import hash_password
+from backend.core.bootstrap import INDEX_TEMPLATES
 from backend.core.errors import DELETE_UNFINISHED_TYPE
 from backend.core.security import hash_token, mint_token
 from backend.core.settings import get_settings
@@ -140,6 +141,11 @@ async def _left(client: AsyncOpenSearch, prefix: str, cid: str) -> list[str]:
     if cid in await read_registry(client, prefix=prefix):
         left.append("registry name")
     return left
+
+
+async def test_a_delete_knows_each_index_that_has_the_name_of_a_cluster() -> None:
+    # the other cases take the list from the code, so they cannot see that it misses one
+    assert set(CLUSTER_SERIES) == {name for name in INDEX_TEMPLATES if name.startswith("javv-")}
 
 
 async def test_a_delete_leaves_nothing_and_the_other_cluster_byte_for_byte(real_os) -> None:

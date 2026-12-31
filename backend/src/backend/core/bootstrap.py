@@ -77,7 +77,9 @@ from opensearchpy import AsyncOpenSearch, RequestError
 #             cluster tells how far the job looked)
 #          v26 + history_indices, history_from on javv-finding-periods (issue 1429: the check row
 #             tells from which time on the history holds each scan that the rows know)
-MAPPING_VERSION = 26
+#          v27 + javv-host-findings and javv-host-scans templates (issue 1458: the vulnerabilities
+#             of the hosts, and one record for each scan of a host)
+MAPPING_VERSION = 27
 
 _KW = {"type": "keyword"}
 _DATE = {"type": "date"}
@@ -105,6 +107,16 @@ def _mappings(properties: dict[str, Any]) -> dict[str, Any]:
 
 
 # --- mutable shelf (single index, no rollover) -------------------------------
+
+# the triage of a finding (`HUMAN_FIELDS` in services/merge.py), of an image or of a host
+_HUMAN_PROPERTIES: dict[str, Any] = {
+    "state": _KW,  # open|acknowledged|not_affected|risk_accepted|resolved|stale
+    "vex_justification": _KW,
+    "assignee": _KW,
+    "notes": {"type": "text"},
+    "pre_stale_status": _KW,
+    "state_decision_id": _KW,  # projection provenance (M5c): set by project, cleared by triage
+}
 
 _FINDINGS_PROPERTIES: dict[str, Any] = {
     "finding_key": _KW,
@@ -141,12 +153,7 @@ _FINDINGS_PROPERTIES: dict[str, Any] = {
     "last_scan_at": _DATE,
     "present": _BOOL,  # presence ⟂ state (D39/M10-r2)
     "resolved_at": _DATE,
-    "state": _KW,  # open|acknowledged|not_affected|risk_accepted|resolved|stale
-    "vex_justification": _KW,
-    "assignee": _KW,
-    "notes": {"type": "text"},
-    "pre_stale_status": _KW,
-    "state_decision_id": _KW,  # projection provenance (M5c): set by project, cleared by triage
+    **_HUMAN_PROPERTIES,
     "schema_version": {"type": "short"},
 }
 
@@ -616,6 +623,77 @@ _PERIODS_PROPERTIES: dict[str, Any] = {
     "history_from": _DATE,  # from here on, the history holds each scan that the rows know
 }
 
+# javv-host-findings-<cluster_id> (issue 1458): one row for each vulnerability in each source
+# package, on one host (`snapshots/host_rows.py`), and one state row for each host and scanner. The
+# open row holds the triage. The index has no rollover, so a template with a new field does not
+# change an index that exists.
+_HOST_FINDINGS_PROPERTIES: dict[str, Any] = {
+    "kind": _KW,  # finding | state
+    "cluster_id": _KW,
+    "host_id": _KW,  # the name of the node
+    "host_group": _KW,  # the node pool
+    "scanner": _KW,
+    "finding_key": _KW,
+    "cve_id": _KW,
+    "source_package": _KW,
+    # the values of the scanner: a change makes a copy of the old row, but not a change of `epss`
+    # [{name, version}]: a filter can find a row by the name of an installed package
+    "packages": {"properties": {"name": _KW, "version": _STORED_ONLY}},
+    "package_count": _INT,
+    "severity": _STORED_ONLY,  # the word of the scanner (D16): shown, never searched
+    "severity_canonical": _KW,
+    "severity_rank": {"type": "byte"},
+    "cvss": {"type": "float"},
+    "epss": {"type": "float"},  # grype only, and on the open row only
+    "kev": _BOOL,  # grype only
+    "fixable": _BOOL,
+    "fixed_version": _KW,
+    "present": _BOOL,
+    "first_seen_at": _DATE,
+    "sla_clock_at": _DATE,
+    "valid_from": _DATE,  # the row counts at T when valid_from <= T < valid_to
+    "valid_to": _DATE,
+    **_HUMAN_PROPERTIES,  # on the open row only
+    # the state row: the newest scan of the host
+    "scan_order": {"type": "long"},  # a scan with a lower one changes no row
+    "scan_run_id": _KW,
+    "last_scan_at": _DATE,
+    # set before the first write of a push, and null after the last one. After a push that stopped,
+    # it is the earliest time that its copies can end
+    "in_work_from": _DATE,
+    "result_digest": _KW,  # the same digest again changes no row, but only with no `in_work_from`
+    "os": _KW,
+    "kernel": _KW,  # the one that runs
+    "restart_needed": _BOOL,  # a newer kernel is installed than the one that runs
+    # the present rows of the host. In an object of their own: a finding has a `fixable` too
+    "counts": {"properties": {bucket: _INT for bucket in _COUNT_BUCKETS}},
+}
+
+# javv-host-scans-<cluster_id>-* (issue 1458): one record for each scan of a host. It holds the
+# counts, and not the findings.
+_HOST_SCANS_PROPERTIES: dict[str, Any] = {
+    "@timestamp": _DATE,  # scan time
+    "ingested_at": _DATE,  # SERVER-stamped append time: the retention age basis
+    "kind": _KW,  # scan
+    "scan_run_id": _KW,
+    "scan_order": {"type": "long"},
+    "cluster_id": _KW,
+    "scanner": _KW,
+    "scanner_version": _KW,
+    "scanner_db_version": _KW,
+    "scanner_db_built": _DATE,
+    "host_id": _KW,
+    "host_group": _KW,
+    "os": _KW,
+    "kernel": _KW,
+    "restart_needed": _BOOL,
+    **{bucket: _INT for bucket in _COUNT_BUCKETS},  # rows, not findings of the scanner
+    "report_entries": {"type": "long"},  # the findings of the scanner in the push
+    "left_out": {"type": "long"},  # findings of other kernels, which the scanner did not send
+    "applied": _BOOL,  # false for a late scan: it changed no row
+    "schema_version": {"type": "short"},
+}
+
 INDEX_TEMPLATES: dict[str, dict[str, Any]] = {
     "system-audit-log": {
         "index_patterns": ["system-audit-log-*"],
@@ -672,6 +750,22 @@ INDEX_TEMPLATES: dict[str, dict[str, Any]] = {
         "template": {
             "settings": {"index": _BASE_SETTINGS},
             "mappings": _mappings(_PERIODS_PROPERTIES),
+        },
+    },
+    "javv-host-findings": {  # issue 1458: the rows of the hosts, now and at a past time
+        "index_patterns": ["javv-host-findings-*"],
+        "priority": 10,
+        "template": {
+            "settings": {"index": _BASE_SETTINGS},
+            "mappings": _mappings(_HOST_FINDINGS_PROPERTIES),
+        },
+    },
+    "javv-host-scans": {  # issue 1458: one record for each scan of a host
+        "index_patterns": ["javv-host-scans-*"],
+        "priority": 10,
+        "template": {
+            "settings": {"index": _BASE_SETTINGS},
+            "mappings": _mappings(_HOST_SCANS_PROPERTIES),
         },
     },
 }

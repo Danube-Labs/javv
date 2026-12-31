@@ -24,6 +24,7 @@ from backend.jobs.lifecycle import (
 from backend.jobs.registry import run_job
 from backend.jobs.schedule import job_health
 from backend.services.aliases import ensure_write_alias
+from backend.snapshots.host_rows import HOST_FINDINGS_SERIES, HOST_SCANS_SERIES
 from backend.snapshots.periods import PERIODS_SERIES
 from os_env import requires_opensearch
 
@@ -127,10 +128,11 @@ async def test_sweep_manages_both_series(real_os) -> None:
 
 
 @requires_opensearch
-async def test_sweep_leaves_the_period_index_alone(real_os) -> None:
-    # its open rows are the state of now, whatever their age (issue 1429)
+@pytest.mark.parametrize("series", [PERIODS_SERIES, HOST_FINDINGS_SERIES])
+async def test_sweep_leaves_the_rows_with_an_open_end_alone(real_os, series: str) -> None:
+    # its open rows are the state of now, whatever their age (issues 1429 and 1458)
     client, prefix = real_os
-    alias = f"{prefix}{PERIODS_SERIES}-{CLUSTER}"
+    alias = f"{prefix}{series}-{CLUSTER}"
     await ensure_write_alias(client, alias)
     await _seed_event(client, alias, at=NOW - timedelta(days=400))
     await write_lifecycle_settings(
@@ -477,3 +479,34 @@ async def test_a_retention_drop_drops_the_kept_past_time_rows_of_its_cluster(
 
     assert result["dropped"] == 1
     assert dropped == distrusted == [CLUSTER]
+
+
+@requires_opensearch
+async def test_a_drop_of_host_scans_does_not_slow_the_past_time_reads(real_os, monkeypatch) -> None:
+    """The scans of the hosts roll and age out as the other series (issue 1458). The reads of the
+    images do not use them, so they keep their copies and their period rows."""
+    import structlog.testing
+
+    from backend.jobs import lifecycle as lifecycle_job
+
+    client, prefix = real_os
+    touched: list[str | None] = []
+    monkeypatch.setattr(lifecycle_job, "drop_kept", touched.append)
+    monkeypatch.setattr(lifecycle_job, "distrust", touched.append)
+    alias = f"{prefix}{HOST_SCANS_SERIES}-{CLUSTER}"
+    await ensure_write_alias(client, alias)
+    await _seed_event(client, alias, at=NOW - timedelta(days=200))
+    await write_lifecycle_settings(
+        client, LifecycleSettings(max_docs=1), updated_by="t", prefix=prefix
+    )
+
+    with structlog.testing.capture_logs() as logs:
+        assert (await run_lifecycle_sweep(client, now=NOW, prefix=prefix))["rolled"] == 1
+        result = await run_lifecycle_sweep(client, now=NOW, prefix=prefix)
+
+    assert result["dropped"] == 1
+    assert not await client.indices.exists(index=f"{alias}-000001")
+    assert await _write_index(client, alias) == f"{alias}-000002"
+    assert touched == []
+    assert [e["new"] for e in logs if e["event"] == "index rolled"] == [f"{alias}-000002"]
+    assert [e["index"] for e in logs if e["event"] == "index dropped"] == [f"{alias}-000001"]

@@ -161,6 +161,8 @@ def test_bootstrap_scope() -> None:
         "javv-inventory-runs",
         "javv-ingest-failures",  # issue 357 — failed-ingest records
         "javv-finding-periods",  # issue 1429: the reads at a past time
+        "javv-host-findings",  # issue 1458: the vulnerabilities of the hosts
+        "javv-host-scans",  # issue 1458: one record for each scan of a host
         "system-audit-log",
     }
 

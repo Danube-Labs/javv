@@ -17,7 +17,9 @@
 | `javv-images-<cluster_id>-*` | append (inventory snapshots, per `inventory_run_id`) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-inventory-runs-<cluster_id>-*` | append (**inventory commit manifest**, 1/run) | cluster | **yes** | per-cluster drop-whole-index; a cluster delete drops the cluster's series (issue 765) |
 | `javv-ingest-failures-<cluster_id>-*` | append (pushes rejected past the token check, issue 357) | cluster (scanner = field) | **yes** | per-cluster drop-whole-index (the same `retention_days`); a cluster delete drops the cluster's series (issue 765) |
+| `javv-host-scans-<cluster_id>-*` | append (one record for each scan of a host, issue 1458) | cluster (scanner = field) | **yes** | Drop of whole indices, with the `retention_days` of the cluster. A cluster delete drops the series. |
 | `javv-finding-periods-<cluster_id>` | mutable (**period rows**, issue 1429) | cluster | **no**: one index behind an alias | The lifecycle sweep never rolls or drops it. The job `periods_sync` deletes the rows that ended before the oldest scan. A cluster delete drops it. |
+| `javv-host-findings-<cluster_id>` | mutable (**the vulnerabilities of the hosts**, issue 1458) | cluster | **no**: one index behind an alias | The lifecycle sweep never rolls or drops it. A cluster delete drops it. No job deletes its old rows yet (issue 1461). |
 | `system-audit-log-*` | append (human-state timeline + trail) | time | **yes** (fleet settings; rollover-ONLY in the sweep - task F m-6, #143) | **keep long** - the sweep NEVER retention-drops it (no expiry in MVP) |
 | `javv-metrics-*` *(v1.1)* | append (downsample rollup) | cluster | **yes** | keep long (tiny) |
 | `findings` | mutable current-state ("now" cache) | none (field `cluster_id`) | **no** | `stale`/`present` are **flags**; `delete_by_query` only after a **long** window (D37/M12), or for a deleted cluster (issue 765) |
@@ -194,6 +196,33 @@ error             keyword       index:false, doc_values:false - display only. Se
                                 (never the rejected input); control chars stripped, ≤ 512 chars
 image_ref         keyword       ignore_above 512; best-effort, null until the body parsed as an
                                 object; sender-supplied, so capped + stripped like `error`
+schema_version    short
+```
+
+### `javv-host-scans-<cluster_id>-*` - one record for each scan of a host (issue 1458)
+1 immutable doc per (host, scanner, scan). It holds the counts, and not the findings. A scan with no findings also has
+a record. 1 primary shard, monthly rollover, retention = the `retention_days` of the cluster (drop-whole-index). A drop
+does not touch the past-time reads of the images. **Nothing writes this index yet.**
+```
+@timestamp        date          scan time
+ingested_at       date          SERVER-stamped append time - the retention age basis (task F m-4)
+kind              keyword       scan
+scan_run_id       keyword
+scan_order        long          from the same counter as the scans of the images (D45)
+cluster_id        keyword       tenant + routing
+scanner           keyword       a field, never in the index name (D38)
+scanner_version   keyword
+scanner_db_version keyword
+scanner_db_built  date
+host_id           keyword       the name of the node
+host_group        keyword       the node pool
+os                keyword
+kernel            keyword       the kernel that runs
+restart_needed    boolean       a newer kernel is installed than the one that runs
+crit high med low negligible unknown total fixable   integer   the rows of the scan, one for each vulnerability in each source package
+report_entries    long          the findings of the scanner in the push, one for each package - >= total
+left_out          long          the findings of the other installed kernels, which the scanner did not send
+applied           boolean       false for a late scan: it has its record, but it changed no row
 schema_version    short
 ```
 
@@ -437,6 +466,96 @@ checked_to        date           the job compared each scan record that arrived 
 oldest_scan       date           the oldest scan record at the last check. A later one tells that the retention deleted history
 history_indices   keyword[]      the names of the history indices at the last check. When they change, the job writes `history_from` again
 history_from      date           from this time on, the history holds each scan that the rows know; null = at all times
+```
+
+### `javv-host-findings-<cluster_id>` - the vulnerabilities of the hosts, now and at a past time (issue 1458)
+
+One row for each vulnerability in each source package, on one host. A scanner reports a finding for each installed
+package. The packages of one source share their vulnerabilities, so one row lists them all.
+`snapshots/host_rows.py` makes the rows and compares a scan with them. **Nothing writes this index yet.** The route
+for the push of a host comes later in issue 1458.
+
+- **How to read it:** the state of a host at T is the rows with `kind: finding`, `present: true` and
+  `valid_from <= T < valid_to`. The state of now is the open rows (`valid_to` = `9999-12-31`).
+- **The `_id` of an open row is its `finding_key`:** hash(cluster_id + host_id + scanner + cve_id + source_package).
+  The versions of the packages are not in the key. So a package update keeps the row, its triage and its first seen
+  time. A new node with the name of an old one keeps the rows of the old one.
+- **A changed value** makes a copy of the old row and updates the open row. The `_id` of the copy is
+  `finding_key` + `:` + `valid_from`. A push writes all copies first. It sends the updates only after each copy is in
+  the store, because an update with no copy loses the old values. An update has `retry_on_conflict`, because a user can
+  change the triage of the row at the same time.
+- **A push that stops** can leave copies whose open row did not change. Then a finding has two rows for the time of
+  the copy. So a push sets `in_work_from` in the state row before its first write, and clears it after the last one.
+  If the mark is there already, it keeps the earlier time. The next push also reads the copies that end at or after the
+  mark, and gives them a new end. Before that read, it refreshes the index, and it refuses a part of the answer. If
+  not, it does not see the copies, and the two rows stay. While the state row has the mark, a read at a past time can
+  count a finding two times.
+- **A push with the digest of the last one** changes no row, so the push stops there. This is true only when
+  `in_work_from` is null. If not, the rows of a push that stopped stay in the state of now.
+- **A finding that a scan does not report** gets a copy too, and its open row gets `present: false`. When the finding
+  comes back, the open row keeps its triage and its first seen time.
+- **Two changes make no copy:** a new `epss` value and a new `host_group`. EPSS changes each day, and a copy for each
+  change makes the index much larger. So a read at a past time shows no EPSS value, as for images. It shows the node
+  pool that the host had at the last change of the row, or a later one.
+- **A copy has no human fields.** At a past time, the triage comes from the audit log, as for images. A row that is
+  still open also counts at an old T, and it holds the triage and the EPSS value of now. So a read at a past time must
+  not use the human fields or `epss` of any row.
+- **The source package** is a part of the key, so it must not change. When the scanner gives no source, it is the name
+  of the package. It is never empty. The rows hold the packages of the system only, and not those of a language, such
+  as Python.
+- **The names of the kernel:** `linux-signed` counts as `linux`, and `linux-signed-aws` as `linux-aws`. Debian adds the
+  architecture. So `linux-signed-amd64` counts as `linux`, and `linux-signed-6.12-amd64` as `linux-6.12`.
+- **A clock that goes back:** the changes of the scan count from the start of the newest open row. So no row ends
+  before it starts.
+- **JAVV does not keep the pushes** (ruling of 2026-12-31). The rows are the only source of the past, and nothing can
+  build them again. After a fault that writes wrong rows, the next scan makes the present correct, but not the past.
+- **Not in a snapshot today:** `DURABILITY_INDICES` (`admin/snapshot.py`) does not hold it. The human fields of the
+  hosts are here, and the audit log is in the snapshot.
+- **One index for each cluster, with one shard and no rollover.** The name is an alias of `-000001`. The lifecycle
+  sweep does not touch it. A new field needs a `put_mapping` on each index that exists.
+```
+kind              keyword        finding | state
+cluster_id        keyword        tenant filter
+host_id           keyword        the name of the node
+host_group        keyword        the node pool, null when the scan sends none
+scanner           keyword
+finding_key       keyword
+cve_id            keyword
+source_package    keyword
+-- the values of the scanner: a change of one makes a copy, but not a change of epss --
+packages          object         [{name, version}], sorted. `packages.name` is a keyword, so a filter finds a row by an installed package. `packages.version` is index:false + doc_values:false
+package_count     integer        the number of packages in the row
+severity          keyword        the word of the scanner (D16): index:false + doc_values:false. When the packages of a row have two, the highest one
+severity_canonical keyword       D46: the QUERY key, derived from `severity`
+severity_rank     byte           5..0 - sort key
+cvss              float          the highest one of the packages
+epss              float          grype only. On the open row only
+kev               boolean        grype only
+fixable           boolean        true when one package has a fix
+fixed_version     keyword        when the packages have more than one, the first in the order of the text
+-- time --
+present           boolean        false = the latest scan does not report the finding
+first_seen_at     date           the first scan with the finding, kept when it goes and comes back
+sla_clock_at      date           = first_seen_at: each row has an SLA clock of its own
+valid_from        date           time of the scan that started the row
+valid_to          date           time of the scan that ended it; 9999-12-31 = open
+-- the human fields, on the open row only, as in `findings` --
+state             keyword        open|acknowledged|not_affected|risk_accepted|resolved|stale
+vex_justification keyword
+assignee          keyword
+notes             text
+pre_stale_status  keyword
+state_decision_id keyword
+-- the state row: one for each host and scanner, kind = state --
+scan_order        long           of the newest scan in the rows: a scan with a lower one changes no row
+scan_run_id       keyword
+last_scan_at      date
+in_work_from      date           set from the first write of a push to the last one: the earliest time that its copies can end. null = the rows are right
+result_digest     keyword        of the result in the rows. It counts only when `in_work_from` is null
+os                keyword
+kernel            keyword        the kernel that runs
+restart_needed    boolean        a newer kernel is installed than the one that runs
+counts            object         {crit, high, med, low, negligible, unknown, total, fixable}, each an integer: the present rows of the host
 ```
 
 ### `javv-scan-orders` - the authoritative `scan_order` allocation counter (D45)
