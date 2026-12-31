@@ -695,6 +695,44 @@ async def test_a_write_makes_no_index_after_a_cluster_delete(
     assert not await store.indices.exists(index=f"{HOST_FINDINGS_SERIES}-{CLUSTER}")
 
 
+@requires_opensearch
+async def test_the_guards_of_each_request(
+    store: AsyncOpenSearch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each guard is for a fault that a test cannot make: a shard that does not answer, a cluster
+    delete in the middle of a push, and a user who changes the row at the same time."""
+    await ingest_host(store, _env(1, *_FIRST))
+    real_search, real_bulk, real_index = store.search, store.bulk, store.index
+    searches: list[Any] = []
+    actions: list[dict[str, Any]] = []
+    states: list[Any] = []
+
+    async def search(**kw: Any) -> Any:
+        searches.append(kw["params"])
+        return await real_search(**kw)
+
+    async def bulk(body: list[dict[str, Any]]) -> Any:
+        actions.extend(body[::2])
+        return await real_bulk(body=body)
+
+    async def index(**kw: Any) -> Any:
+        states.append(kw["params"])
+        return await real_index(**kw)
+
+    monkeypatch.setattr(store, "search", search)
+    monkeypatch.setattr(store, "bulk", bulk)
+    monkeypatch.setattr(store, "index", index)
+    await ingest_host(store, _env(2, *_SECOND))
+    assert searches == [{"allow_partial_search_results": "false"}] * 2
+    assert states == [{"require_alias": "true"}] * 2
+    ops = [op for action in actions for op in action]
+    # the updates come after each copy, and the record of the scan comes last
+    assert ops == ["create", "index", "index", "update", "update", "create"]
+    values = [value for action in actions for value in action.values()]
+    assert all(value["require_alias"] for value in values)
+    assert [v["retry_on_conflict"] for v in values if "retry_on_conflict" in v] == [3, 3]
+
+
 # --- a push that stops ----------------------------------------------------------------------
 
 
