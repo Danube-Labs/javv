@@ -298,8 +298,9 @@ there is no client-side permission matrix (the v4 `rbac.permissions` table is go
 - **Retention / rollover / snapshots** (M9e planned endpoints): retention applies to
   time-partitioned append families only; never offered on findings/watermarks/scan-orders/
   system-*.
-- **Tokens** (`/api/v1/admin/tokens`, shipped): `{ token_id, cluster_id, scanner, created_at,
-  last_used_at, disabled }` — raw secret returned **once at mint**.
+- **Tokens** (`/api/v1/admin/tokens`, shipped): `{ id, cluster_id, scanner, scope, created_by,
+  created_at, expiry, disabled, last_ingest_at, last_host_ingest_at }` — raw secret returned **once
+  at mint**. `scope`: `push:findings` (images), `push:hosts`, or the two with a space between.
 - **Users** (`/api/v1/admin/users`, shipped): `{ username, role, disabled, last_active }` —
   last-enabled-admin disable → 409; reserved names → 422.
 

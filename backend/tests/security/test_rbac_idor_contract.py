@@ -36,6 +36,8 @@ from opensearchpy import AsyncOpenSearch
 from backend.auth import principal
 from backend.auth.passwords import hash_password
 from backend.core.metrics import AUTH_FAILURES
+from backend.core.security import PUSH_HOSTS, PUSH_IMAGES, hash_token, mint_token
+from backend.core.settings import get_settings
 from backend.main import create_app
 from os_env import OS_URL, requires_opensearch
 
@@ -524,6 +526,64 @@ _NOT_SESSION_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/inventory-runs"),
     }
 )
+
+
+# ── a scanner token reaches only the routes of its scope (issue 1458) ─────────────────────────
+# what each scanner route needs. None: each scanner token, because images and hosts share the
+# counter of `scan_order` (test_scan_orders)
+_SCANNER_ROUTE_NEEDS: dict[tuple[str, str], str | None] = {
+    ("POST", "/api/v1/ingest/scan"): PUSH_IMAGES,
+    ("GET", "/api/v1/scan-scope"): PUSH_IMAGES,
+    ("POST", "/api/v1/inventory-runs"): PUSH_IMAGES,
+    ("POST", "/api/v1/scan-runs"): None,
+}
+
+
+def test_each_scanner_route_names_the_scope_that_it_needs() -> None:
+    probes = {("GET", "/healthz"), ("GET", "/readyz"), ("GET", "/metrics")}
+    assert _SCANNER_ROUTE_NEEDS.keys() == _NOT_SESSION_ROUTES - probes
+
+
+class _OneToken:
+    """A store that knows one token. Each other call fails the test."""
+
+    def __init__(self, doc: dict[str, Any]) -> None:
+        self.doc = doc
+        self.writes: list[dict[str, Any]] = []
+
+    async def search(self, **_: Any) -> dict[str, Any]:
+        return {"hits": {"hits": [{"_id": "t1", "_source": self.doc}]}}
+
+    async def index(self, **kw: Any) -> dict[str, Any]:
+        self.writes.append(kw)  # the record of a refused push
+        return {}
+
+
+@pytest.mark.parametrize(
+    ("route", "needs"), [(r, n) for r, n in _SCANNER_ROUTE_NEEDS.items() if n], ids=str
+)
+async def test_a_token_without_the_scope_of_a_route_gets_403(
+    route: tuple[str, str], needs: str
+) -> None:
+    raw = mint_token()
+    other = {PUSH_IMAGES: PUSH_HOSTS, PUSH_HOSTS: PUSH_IMAGES}[needs]
+    store = _OneToken(
+        {
+            "token_hash": hash_token(raw, pepper=get_settings().secret_key),
+            "cluster_id": "c-rbac-scope",
+            "scanner": "trivy",
+            "scope": other,
+            "disabled": False,
+        }
+    )
+    app = create_app()
+    app.state.opensearch = store
+    transport = httpx.ASGITransport(app=app)
+    method, path = route
+    async with httpx.AsyncClient(transport=transport, base_url="https://t") as http:
+        r = await http.request(method, path, headers={"Authorization": f"Bearer {raw}"}, json={})
+    assert r.status_code == 403
+    assert all("javv-ingest-failures" in str(w["index"]) for w in store.writes)
 
 
 def _session_routes() -> list[tuple[str, str]]:

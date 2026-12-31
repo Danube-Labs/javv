@@ -631,12 +631,13 @@ Admin-only + journaled.)*
 token_hash        keyword       peppered SHA-256 of a 256-bit random token (compare_digest) - D38/M14
 cluster_id        keyword       payload must match token scope (authz binding, SEC-3)
 scanner           keyword       payload must match token scope (authz binding, SEC-3)
-scope             keyword       "push:findings"
+scope             keyword       what the token can push: "push:findings" (images, the default), "push:hosts", or "push:findings push:hosts" (issue 1458). The words have one space between them, and a check looks for one word (`token_can`). No scope = images
 created_by        keyword
 created_at        date
 expiry            date          nullable
 disabled          boolean
-last_ingest_at    date          scanner-down guard
+last_ingest_at    date          the last accepted scan of an image: scanner-down guard (freshness, staleness)
+last_host_ingest_at date        the last accepted scan of a host (issue 1458, mapping v28). A time of its own, because a push of a host must not hide an image scanner that stopped. The retirement takes the newer of the two times. Nothing writes it yet
 ```
 
 ### `system-mcp-tokens` - the tokens of the MCP endpoint (issue 1096)

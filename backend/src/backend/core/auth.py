@@ -7,12 +7,22 @@ rejection metrics with the lookup. This dependency is the lighter read-path equi
 capability-based RBAC replaces both in M5a (D33).
 """
 
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
-from fastapi import HTTPException, Request
+import structlog
+from fastapi import Depends, HTTPException, Request
 
-from backend.core.security import hash_token, token_expired, tokens_match
+from backend.core.metrics import AUTH_FAILURES
+from backend.core.security import (
+    PUSH_IMAGES,
+    hash_token,
+    token_can,
+    token_expired,
+    tokens_match,
+)
 from backend.core.settings import get_settings
+
+log = structlog.get_logger()
 
 
 async def require_token(request: Request) -> dict[str, Any]:
@@ -35,4 +45,22 @@ async def require_token(request: Request) -> dict[str, Any]:
         or token_expired(token)  # lifecycle: an expired token is dead (audit m-3)
     ):
         raise HTTPException(401, "invalid token")  # generic — no existence oracle
+    return token
+
+
+async def require_images_token(
+    request: Request, token: Annotated[dict[str, Any], Depends(require_token)]
+) -> dict[str, Any]:
+    """`require_token` for a route of the image scans. A token for hosts only gets 403: with it, a
+    host scan could close an inventory with no image, and JAVV would show that nothing runs."""
+    if not token_can(token, PUSH_IMAGES):
+        AUTH_FAILURES.labels("token_scope").inc()
+        log.warning(
+            "scanner token refused",
+            path=request.url.path,
+            cluster_id=token["cluster_id"],
+            scanner=token["scanner"],
+            scope=token["scope"],
+        )
+        raise HTTPException(403, "this token cannot push images")
     return token

@@ -817,7 +817,13 @@ JAVV keeps these settings as data in OpenSearch, in the `system-config` index.
 - JAVV shows the raw token one time only.
 - A new token can have an expiry. A rotation keeps the same expiry: a rotation does not extend a
   token.
-- Command line: `python -m backend.core.tokens --cluster <id> --scanner <trivy|grype>`.
+- A token has a scope, which tells what it can push: images (`push:findings`, the default), hosts
+  (`push:hosts`), or the two of them. A rotation keeps the scope
+  ([The scope of a scanner token](API.md#the-scope-of-a-scanner-token)). This release has no
+  endpoint for the scans of hosts yet.
+- Command line:
+  `python -m backend.core.tokens --cluster <id> --scanner <trivy|grype> [--scope <scope>]`. Put
+  quotes around the scope for the two: `--scope "push:findings push:hosts"`.
 
 ### Users and roles
 

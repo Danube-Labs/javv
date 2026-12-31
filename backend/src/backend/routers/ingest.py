@@ -24,7 +24,13 @@ from pydantic import ValidationError
 from backend.core.errors import store_unavailable
 from backend.core.metrics import FINDINGS_WRITTEN, INGEST_ACCEPTED, INGEST_REJECTED
 from backend.core.rate_limit import SlidingWindowLimiter
-from backend.core.security import hash_token, token_expired, tokens_match
+from backend.core.security import (
+    PUSH_IMAGES,
+    hash_token,
+    token_can,
+    token_expired,
+    tokens_match,
+)
 from backend.core.settings import get_settings
 from backend.jobs.staleness import read_staleness_timers
 from backend.models.envelope import IngestEnvelope
@@ -282,6 +288,8 @@ async def ingest_scan(request: Request) -> dict[str, Any]:
     # recorded for the failed-ingests table under that same scope
     scope = _Scope(cluster_id=token["cluster_id"], scanner=token["scanner"])
     try:
+        if not token_can(token, PUSH_IMAGES):  # before the body: this token can never push it
+            raise _reject(403, "scope_mismatch", "this token cannot push images", scope=scope)
         return await _ingest_authenticated(request, client, docs[0]["_id"], scope)
     except _Rejection as exc:
         await record_ingest_failure(

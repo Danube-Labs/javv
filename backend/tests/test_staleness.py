@@ -34,8 +34,11 @@ async def _seed_token(
     last_ingest: datetime | None,
     disabled: bool = False,
     token_id: str | None = None,
+    last_host: datetime | None = None,
 ) -> None:
     body = {"cluster_id": CLUSTER, "scanner": scanner, "token_hash": "x", "disabled": disabled}
+    if last_host is not None:
+        body["last_host_ingest_at"] = last_host.isoformat()
     if last_ingest is not None:
         body["last_ingest_at"] = last_ingest.isoformat()
     await client.index(
@@ -174,6 +177,16 @@ async def test_scanner_down_stales_everything_even_fresh_looking(real_os) -> Non
 
 
 # --- the hold between N and M --------------------------------------------------
+
+
+@requires_opensearch
+async def test_a_push_of_a_host_does_not_keep_the_images_fresh(real_os) -> None:
+    client, prefix = real_os
+    await _seed_token(client, prefix, last_ingest=NOW - timedelta(days=8), last_host=NOW)
+    await _seed_finding(client, prefix, "f1", last_seen=NOW - timedelta(days=8))
+    result = await run_staleness_sweep(client, now=NOW, prefix=prefix)
+    assert result["staled"] == 1
+    assert (await _get(client, prefix, "f1"))["state"] == "stale"
 
 
 @requires_opensearch

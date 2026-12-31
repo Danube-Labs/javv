@@ -188,7 +188,13 @@ def _held() -> float:
 
 
 async def _token(
-    client: AsyncOpenSearch, prefix: str, cid: str, *, last: datetime | None, made: datetime
+    client: AsyncOpenSearch,
+    prefix: str,
+    cid: str,
+    *,
+    last: datetime | None,
+    made: datetime,
+    last_host: datetime | None = None,
 ) -> None:
     body = {
         "token_hash": f"h-{cid}-{made.timestamp()}",
@@ -201,6 +207,8 @@ async def _token(
     }
     if last is not None:
         body["last_ingest_at"] = last.isoformat()
+    if last_host is not None:
+        body["last_host_ingest_at"] = last_host.isoformat()
     await client.index(index=f"{prefix}system-tokens", body=body, params={"refresh": "true"})
 
 
@@ -254,6 +262,50 @@ async def test_the_sweep_retires_brings_back_and_journals(real_os) -> None:
     )
     assert ("cluster_retire", "c-gone-0001") in actions
     assert ("cluster_unretire", "c-back-0001") in actions
+
+
+@requires_opensearch
+async def test_a_push_of_a_host_counts_as_a_scan_of_the_cluster(real_os) -> None:
+    """A cluster can send hosts only (issue 1458). With the time of the images alone, the sweep
+    retires it, because it never sent an image."""
+    client, prefix = real_os
+    made = _ago(90)
+    await _token(client, prefix, "c-hosts-0001", last=None, last_host=_ago(1), made=made)
+    await _token(client, prefix, "c-image-0001", last=_ago(60), last_host=_ago(2), made=made)
+    await _token(client, prefix, "c-newer-0001", last=_ago(3), last_host=_ago(60), made=made)
+    await _token(client, prefix, "c-none-00001", last=None, made=made)
+    await _token(client, prefix, "c-dead-00001", last=_ago(60), last_host=_ago(70), made=made)
+    await _token(client, prefix, "c-back-0001", last=_ago(60), last_host=_ago(1), made=made)
+    await retire_cluster(
+        client, "c-back-0001", actor="system", mode="auto", at=_ago(5), prefix=prefix
+    )
+
+    activity = await token_activity(client, prefix=prefix)
+    assert {cid: a.last_scan_at for cid, a in activity.items()} == {
+        "c-hosts-0001": _ago(1),
+        "c-image-0001": _ago(2),
+        "c-newer-0001": _ago(3),
+        "c-none-00001": None,
+        "c-dead-00001": _ago(60),
+        "c-back-0001": _ago(1),
+    }
+    counts = await run_retirement_sweep(client, now=NOW, prefix=prefix)
+
+    records = await read_retirements(client, prefix=prefix)
+    assert {cid for cid, r in records.items() if r.returned_at is None} == {
+        "c-none-00001",
+        "c-dead-00001",
+    }
+    assert (counts["retired"], counts["returned"], counts["held"]) == (2, 1, 0)
+
+
+@requires_opensearch
+async def test_a_fleet_that_sends_hosts_only_is_alive(real_os) -> None:
+    client, prefix = real_os
+    await _token(client, prefix, "c-hosts-0001", last=None, last_host=_ago(1), made=_ago(90))
+    await _token(client, prefix, "c-dead-00001", last=_ago(60), made=_ago(90))
+    counts = await run_retirement_sweep(client, now=NOW, prefix=prefix)
+    assert (counts["retired"], counts["held"]) == (1, 0)
 
 
 @requires_opensearch

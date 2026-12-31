@@ -222,6 +222,26 @@ async def test_token_scope_binding_is_enforced() -> None:
     assert r.status_code == 403
 
 
+@pytest.mark.parametrize("scope", ["push:findings", "push:findings push:hosts"])
+async def test_a_token_for_images_pushes_an_image(scope: str) -> None:
+    t = mint_token()
+    fake = FakeOS(token_doc(t) | {"scope": scope})
+    async with app_with(fake) as c:
+        assert (await post(c, gz(GOLDEN), t)).status_code == 202
+    # the time of the images only: a scan of an image says nothing about the hosts
+    [stamp] = [u["body"]["doc"] for u in fake.updates if u["index"] == "system-tokens"]
+    assert stamp.keys() == {"last_ingest_at"}
+
+
+async def test_a_token_for_hosts_only_writes_no_image() -> None:
+    t = mint_token()
+    fake = FakeOS(token_doc(t) | {"scope": "push:hosts"})
+    async with app_with(fake) as c:
+        r = await post(c, gz(GOLDEN), t)
+    assert (r.status_code, r.json()["title"]) == (403, "this token cannot push images")
+    assert (fake.bulks, fake.updates) == ([], [])
+
+
 async def test_disabled_token_rejected() -> None:
     t = mint_token()
     doc = {**token_doc(t), "disabled": True}
@@ -484,6 +504,7 @@ POST_AUTH_REJECTIONS = [
     ("deep_nesting", 400, "bad_json"),
     ("extra_field", 422, "invalid_envelope"),
     ("wrong_scanner", 403, "scope_mismatch"),
+    ("hosts_only", 403, "scope_mismatch"),
     ("unallocated_order", 422, "unallocated_order"),
     ("clock_ahead", 422, "clock_skew"),
     ("clock_behind", 422, "clock_skew"),
@@ -503,6 +524,8 @@ def _stamped(offset: timedelta, envelope: str = GOLDEN) -> str:
 def _rejected_push(case: str, t: str, monkeypatch: Any) -> tuple[dict[str, Any], bytes]:
     """The token doc and body for one POST_AUTH_REJECTIONS case (storage_down patches ingest)."""
     doc = token_doc(t, scanner="grype") if case == "wrong_scanner" else token_doc(t)
+    if case == "hosts_only":
+        doc["scope"] = "push:hosts"
     body = {
         "zip_bomb": gzip.compress(b"0" * (70 * 1024 * 1024)),
         "oversized_wire": b"\x1f\x8b" + b"0" * (11 * 1024 * 1024),
@@ -512,6 +535,7 @@ def _rejected_push(case: str, t: str, monkeypatch: Any) -> tuple[dict[str, Any],
         "deep_nesting": gz('{"a":' * 100_000 + "1" + "}" * 100_000),
         "extra_field": gz(json.dumps({**json.loads(GOLDEN), "extra": 1})),
         "wrong_scanner": gz(GOLDEN),
+        "hosts_only": gz(GOLDEN),
         "storage_down": gz(GOLDEN),
         # an order scan-runs never handed out (made up, or from a poisoned pusher)
         "unallocated_order": gz(json.dumps({**json.loads(GOLDEN), "scan_order": GOLDEN_ORDER + 1})),

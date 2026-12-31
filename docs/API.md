@@ -144,7 +144,7 @@ Each endpoint uses one of four kinds of authentication.
 | Kind | What the request sends | Endpoints |
 |---|---|---|
 | None | Nothing | `/healthz`, `/readyz` and `/metrics`. Control the access to these with your network. Also `POST /auth/login` and `POST /auth/logout`. |
-| Scanner token | `Authorization: Bearer <token>`. Each token is for one cluster and one scanner. JAVV keeps only a hash of the token. | The scanner endpoints: ingest, scan scope, scan runs and inventory runs. A token can send data only for its own cluster and scanner. |
+| Scanner token | `Authorization: Bearer <token>`. Each token is for one cluster and one scanner. JAVV keeps only a hash of the token. | The scanner endpoints: ingest, scan scope, scan runs and inventory runs. A token can send data only for its own cluster and scanner. Its [scope](#the-scope-of-a-scanner-token) tells what it can push. |
 | MCP token | `Authorization: Bearer <token>`. The scheme name `Bearer` can have each case, for example `bearer`. An admin makes the token for one AI agent. JAVV keeps only a hash of the token. | The MCP endpoint only ([The MCP endpoint](#the-mcp-endpoint)). An MCP token never passes the check for scanner tokens, and a scanner token never passes the MCP check. |
 | Session | The `javv_session` cookie from `POST /auth/login` | All other endpoints |
 
@@ -257,7 +257,7 @@ Each answer that is not a success has the same body, with the type `application/
 |---|---|
 | 400 | The ingest body is not valid gzip or JSON. On the other endpoints, a body that is not valid JSON gets 422. |
 | 401 | The request has no valid session or token. |
-| 403 | The user does not have the permission, or must change the password first. A scanner token sent data for a different cluster or scanner. |
+| 403 | The user does not have the permission, or must change the password first. A scanner token sent data for a different cluster or scanner. Or its scope does not permit the endpoint. |
 | 404 | The item does not exist. For an item of a different user, the answer is also 404. |
 | 409 | A different request changed the item first, or the item is not in the necessary state. |
 | 410 | The cursor or the export expired. Do the request again from the start. |
@@ -329,10 +329,27 @@ in a scan cycle.
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
-| POST | `/api/v1/ingest/scan` | token | Accepts the results of one scan ([Ingest a scan](#ingest-a-scan)) |
-| GET | `/api/v1/scan-scope` | token | Gives the scan scope of the cluster of the token |
-| POST | `/api/v1/scan-runs` | token | Gives the next `scan_order` for the cluster and scanner of the token. Each value is larger than the one before. |
-| POST | `/api/v1/inventory-runs` | token | Closes the inventory of a scan cycle. Body: `{scan_run_id, expected_count, started_at}`. The backend counts the images that it received. The run is `committed` only if that count is complete. A repeated call gives the first result again. |
+| POST | `/api/v1/ingest/scan` | token, `push:findings` | Accepts the results of one scan ([Ingest a scan](#ingest-a-scan)) |
+| GET | `/api/v1/scan-scope` | token, `push:findings` | Gives the scan scope of the cluster of the token |
+| POST | `/api/v1/scan-runs` | token, each scope | Gives the next `scan_order` for the cluster and scanner of the token. Each value is larger than the one before. |
+| POST | `/api/v1/inventory-runs` | token, `push:findings` | Closes the inventory of a scan cycle. Body: `{scan_run_id, expected_count, started_at}`. The backend counts the images that it received. The run is `committed` only if that count is complete. A repeated call gives the first result again. |
+
+#### The scope of a scanner token
+
+The `scope` of a token tells what the token can push. You set it when you make the token, and a
+rotation keeps it.
+
+| `scope` | What the token can push |
+|---|---|
+| `push:findings` | The scans of images. This is the default. Each token from an earlier release has it. |
+| `push:hosts` | The scans of hosts. This release has no endpoint for them yet. |
+| `push:findings push:hosts` | The scans of images and of hosts |
+
+A token on an endpoint that its scope does not permit gets 403 `this token cannot push images`.
+The backend logs one `scanner token refused` warning with the `path`, `cluster_id`, `scanner` and
+`scope`. It also increments `javv_auth_failures_total{reason="token_scope"}`. A refused push of an
+image is different: it is a [refused push](#logs-of-a-refused-push) with the `reason`
+`scope_mismatch`.
 
 ### Sign-in and sessions
 
@@ -347,9 +364,9 @@ in a scan cycle.
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
-| GET/POST | `/api/v1/admin/tokens` | `can_manage_tokens` | GET lists the scanner tokens, newest first, with `size` (1 to 1000, default 100), `offset` (0 to 9000) and an optional `cluster_id`. POST makes a token for `{cluster_id, scanner, expiry}`. The answer shows the token one time only. A cluster with a delete that did not finish gets 409. A token for a deleted cluster's ID onboards that cluster again: JAVV then keeps its new data. |
+| GET/POST | `/api/v1/admin/tokens` | `can_manage_tokens` | GET lists the scanner tokens, newest first, with `size` (1 to 1000, default 100), `offset` (0 to 9000) and an optional `cluster_id`. POST makes a token for `{cluster_id, scanner, scope, expiry}`. `scope` and `expiry` are optional ([The scope of a scanner token](#the-scope-of-a-scanner-token)). The answer shows the token one time only. In the list, `last_ingest_at` is the time of the last accepted scan of an image. `last_host_ingest_at` is the same for a host. A cluster with a delete that did not finish gets 409. A token for a deleted cluster's ID onboards that cluster again: JAVV then keeps its new data. |
 | POST | `/api/v1/admin/tokens/{token_id}/revoke` | `can_manage_tokens` | Disables a token |
-| POST | `/api/v1/admin/tokens/{token_id}/rotate` | `can_manage_tokens` | Makes a new token, with a new id, for the same cluster, scanner and expiry. Then it disables the old token. A revoked token and an expired token get 409, and nothing changes. Make a new token for them. |
+| POST | `/api/v1/admin/tokens/{token_id}/rotate` | `can_manage_tokens` | Makes a new token, with a new id, for the same cluster, scanner, scope and expiry. Then it disables the old token. A revoked token and an expired token get 409, and nothing changes. Make a new token for them. |
 | GET/POST | `/api/v1/admin/mcp-tokens` | `can_manage_tokens` | The tokens of AI agents for the MCP endpoint. GET lists them, newest first, with `size` (1 to 1000, default 100) and `offset` (0 to 9000). Each token has `name`, `level`, `created_by`, `created_at`, `expiry`, `disabled` and `last_used_at`. POST makes a token for `{name, level, expiry}`. The name has 3 to 64 lower-case letters, digits, dots, underscores or hyphens. The level is `read` (the default), `write` or `write_risk_accept`. The expiry is necessary, in the future and at most 90 days from now. It must have a time zone, for example `2026-12-01T00:00:00Z`: an expiry with no time zone gets 422. The answer shows the token one time only. A name that a token has, also a revoked token, gets 409. |
 | POST | `/api/v1/admin/mcp-tokens/{name}/revoke` | `can_manage_tokens` | Disables a token. A revoked token gets 409. An expired token can be revoked. A revoke also stops a rotate that comes at the same time. |
 | POST | `/api/v1/admin/mcp-tokens/{name}/rotate` | `can_manage_tokens` | Gives the token a new secret and the new expiry of `{expiry}`, with the same rule as a make. The name and the level stay. The old secret stops at once. A revoked token and an expired token get 409, and nothing changes. If a revoke changes the token during the rotate, the rotate gets 409 and the token stays revoked. |
@@ -442,7 +459,7 @@ These endpoints need a session only. Each one needs `cluster_id`, except
 | GET | `/api/v1/trends/new-findings` | session | The findings first seen in each time interval, for each severity, under the filters of `GET /api/v1/findings` ([Trends](#trends)) |
 | GET | `/api/v1/contributors` | session | The triage work of each user over `days` (1 to 365, default 30): actions, time to fix and SLA results. `totals` gives the same values for the team. |
 | GET | `/api/v1/contributors/export.csv` | `can_export` | The data of `/contributors` as CSV. It has one `action_<name>` column for each triage action. A file larger than `JAVV_EXPORT_MAX_ROWS` rows gets 413. |
-| GET | `/api/v1/scanners/freshness` | session | For each scanner of the cluster: `last_ingest_at` and `silent_for_seconds`. With no push yet, both are `null`. |
+| GET | `/api/v1/scanners/freshness` | session | For each scanner of the cluster: `last_ingest_at` and `silent_for_seconds`. They count the scans of images only. With no push of an image yet, both are `null`. |
 | GET | `/api/v1/scanners/ingest-failures` | session | The pushes that the ingest refused after the token check, newest first. `scanner` is necessary. The range is `days` (1 to 365, default 30) or `window_seconds`, as in [Trends](#trends). `size` is 1 to 100 (default 25). [Failed pushes](#failed-pushes) gives the fields. |
 | GET | `/api/v1/scanners/provenance` | session | For each scanner: the versions and `effective_config` of the last committed run, and the last `runs` runs (1 to 50, default 10). `findings_total` of a run counts findings. A run that JAVV stored before release 0.9.5 counts the entries of the scanner reports. |
 | GET | `/api/v1/audit` | session | The audit log, page by page with a cursor. Filters: `entity_type`, `action`, `actor` and `finding_key`, each with an `exclude_` form except `finding_key`. `entity_type`, `action` and `actor` take several values, for example `actor=a&actor=b`, at most 32 for each filter. A row matches when it has one of the values. An `exclude_` filter with several values leaves out the rows with any of them. `finding_key` also returns each bulk change that included the finding (`action` `bulk_triage`). Such a row lists the changed findings in `target_ids`. `order` is `desc` (default) or `asc`. `keep_open` is as in `/findings`. Each row also shows the CVE, image and scanner of the finding or decision that it changed. |
@@ -597,7 +614,7 @@ request. With `window_seconds`, a push that leaves the range during your read is
 
 - `retired`. A retired cluster is in the list only with `?include_retired=true`. A cluster that
   sent a scan after its retirement is not retired.
-- `last_scan_at`: the newest accepted scan, or `null`.
+- `last_scan_at`: the newest accepted scan of an image or of a host, or `null`.
 - `silent_since`: the start of the retirement countdown. This is the newest accepted scan, else the
   first token, or the return from retirement if that is later.
 - `warns_at` and `retires_at`. `null` means that the cluster never retires.
@@ -892,7 +909,7 @@ The backend does these checks in this order:
 1. The `Authorization` header starts with `Bearer `.
 2. The token is not over its rate limit. The limit applies to each token value, before the backend
    looks for the token.
-3. The token exists, is not disabled, and is not expired.
+3. The token exists, is not disabled, and is not expired. Its scope has `push:findings`.
 4. The compressed body is not larger than its limit. The backend counts the bytes as they arrive,
    and does not trust `Content-Length`.
 5. The body after gzip is not larger than its limit.
@@ -914,7 +931,7 @@ entry, and it counts the finding one time.
 | 202 | The backend accepted the envelope: `{accepted, findings, commit}`. `findings` is the number of findings that the backend wrote. |
 | 400 | The body is not valid gzip, not valid JSON, or deeper than 64 levels. |
 | 401 | The token is missing, not valid, disabled or expired. Each of these gets the same answer. |
-| 403 | The `cluster_id` or the `scanner` of the envelope is not the one of the token. |
+| 403 | The `cluster_id` or the `scanner` of the envelope is not the one of the token. Or the scope of the token does not have `push:findings`. |
 | 413 | The compressed body or the body after gzip is larger than its limit. |
 | 422 | The envelope is not valid. Examples: a field that the schema does not have, a `cluster_id` that is not valid, or counts that do not agree. A time with no time zone and a `schema_version` that is not 3 or 4 also get 422. A `scan_order` that `POST /api/v1/scan-runs` did not give gets 422 with `reason` `unallocated_order`. A `last_seen_at` too far ahead or too old gets `clock_skew`. A value that OpenSearch refuses to store also gets 422. The scanner does not try again. |
 | 429 | The token is over its rate limit. |
@@ -934,7 +951,7 @@ warning has these fields:
 - on a 422 for `unallocated_order`: `scan_order`, and `max_allocated`, the largest order given
 - on a 422 for `clock_skew`: `last_seen_at`, and `freshness_days` when the time is too old
 - on a 503 because OpenSearch is not reachable: `error`, the kind of the connection error
-- on a 403: `payload_cluster_id` and `payload_scanner`.
+- on a 403 for a different cluster or scanner: `payload_cluster_id` and `payload_scanner`.
 
 The backend never logs the token. A 429 writes one warning for each token in each minute, at
 most. A 401 writes no warning, so that a sender with no token cannot fill the log.
@@ -1073,7 +1090,7 @@ A write route that is not in this table has no tool. `test_mcp_read_coverage.py`
 | `javv_limit_rejections_total` | counter | `limit` | Requests that a limit refused: `pit_cap`, `export_rows`, `bulk_targets`, `bulk_inline`, `client_events`, `inspect_bytes`, `dashboard_import` and `mcp_rate` |
 | `javv_pits_open` | gauge | none | The cursors and exports that are open now. A cursor that a client stopped using counts until `JAVV_SEARCH_PIT_KEEP_ALIVE` plus 30 seconds after the last page that the client read, and then stops counting. |
 | `javv_export_rows_total` / `javv_export_bytes_total` | counter | `format` | The rows and bytes that the exports sent. If a client stops the download, the count shows what it received. |
-| `javv_auth_failures_total` | counter | `reason` | `bad_credentials`, `locked_out`, `expired_session`, `missing_capability`, `must_change` (a session with a temporary password) or `session_not_minted` (a password change with no new session). The MCP endpoint adds `mcp_origin` (a request with an `Origin` header) and `mcp_token` (a request with no live MCP token). The labels never show a username. |
+| `javv_auth_failures_total` | counter | `reason` | `bad_credentials`, `locked_out`, `expired_session`, `missing_capability`, `must_change` (a session with a temporary password) or `session_not_minted` (a password change with no new session). `token_scope` is a scanner token on an endpoint that its scope does not permit. The MCP endpoint adds `mcp_origin` (a request with an `Origin` header) and `mcp_token` (a request with no live MCP token). The labels never show a username. |
 | `javv_config_warnings_total` | counter | `setting` | Starts with a weak connection to OpenSearch: `JAVV_OPENSEARCH_VERIFY_CERTS` (the certificate is not checked on `https`) or `JAVV_OPENSEARCH_URL` (a password over plain `http`). Each one also logs a warning at the start. |
 | `javv_past_time_history_reads_total` | counter | `reason` | Reads at a past time that the period rows could not answer. The scan history gave the answer, which takes longer. [The lines of a read at a past time](CONFIGURATION.md#the-lines-of-a-read-at-a-past-time) gives each `reason`. The count goes up after a start of the backend, until the job `periods_sync` runs. A count that goes up all the time means that the job fails or that images wait for it. |
 | `javv_past_time_copies_not_kept_total` | counter | `reason` | Reads of present rows at a past time whose rows the backend did not keep for a later read. `reason` is `too_many_rows` when the read had more rows than `JAVV_PAST_TIME_KEEP_MAX_ROWS`. It is `changed_during_read` when the data of the cluster or the SLA policy changed during the read. Each one also logs `past-time copy not kept`. |

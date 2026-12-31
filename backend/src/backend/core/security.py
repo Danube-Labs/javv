@@ -6,7 +6,18 @@ import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
+
+# What a scanner token can push (issue 1458). The first one is the scan of an image: each token
+# from before the scans of hosts has it
+PUSH_IMAGES = "push:findings"
+PUSH_HOSTS = "push:hosts"
+TokenScope = Literal["push:findings", "push:hosts", "push:findings push:hosts"]
+
+
+def token_can(token: dict[str, Any], scope: str) -> bool:
+    """True when the token doc holds `scope`. A doc with no scope counts as a token for images."""
+    return scope in (token.get("scope") or PUSH_IMAGES).split()
 
 
 def mint_token() -> str:
