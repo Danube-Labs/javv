@@ -113,7 +113,7 @@ def test_tokens_index_matches_index_map() -> None:
     assert p["token_hash"] == {"type": "keyword"}  # peppered SHA-256, never the raw token
     for f in ("cluster_id", "scanner", "scope", "created_by"):
         assert p[f] == {"type": "keyword"}
-    for f in ("created_at", "expiry", "last_ingest_at"):
+    for f in ("created_at", "expiry", "last_ingest_at", "last_host_ingest_at"):
         assert p[f] == {"type": "date"}
     assert p["disabled"] == {"type": "boolean"}
 

@@ -7,6 +7,9 @@ once, in the mint/rotate response; list never exposes hashes. Every auth/token e
 structured row to the system-audit-log write alias (D17; schema owned by M5b, template landed
 early so the appender never writes into a dynamic-mapped index). Real OpenSearch."""
 
+import asyncio
+import os
+import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -18,7 +21,10 @@ from opensearchpy import AsyncOpenSearch
 
 from backend.admin import cluster_delete
 from backend.auth.passwords import hash_password
+from backend.core import tokens as tokens_command
 from backend.core.errors import DELETE_UNFINISHED_TYPE
+from backend.core.security import PUSH_HOSTS, PUSH_IMAGES, hash_token, token_can
+from backend.core.settings import get_settings
 from backend.main import create_app
 from backend.routers import tokens as tokens_router
 from os_env import OS_URL, requires_opensearch
@@ -146,6 +152,151 @@ async def test_rotate_mints_a_sibling_and_disables_the_old(admin_client) -> None
     assert old["disabled"] is True  # rotated out — the staleness sweep dedupes it (M-2)
     assert new["disabled"] is False
     assert (new["cluster_id"], new["scanner"]) == (old["cluster_id"], old["scanner"])
+
+
+BOTH = "push:findings push:hosts"
+
+
+@pytest.mark.parametrize(
+    ("sent", "stored"),
+    [
+        ({}, "push:findings"),  # a script from before the scans of hosts sends no scope
+        ({"scope": "push:findings"}, "push:findings"),
+        ({"scope": "push:hosts"}, "push:hosts"),
+        ({"scope": BOTH}, BOTH),
+    ],
+)
+async def test_a_token_gets_its_scope_and_a_rotation_keeps_it(admin_client, sent, stored) -> None:
+    http, client, _ = admin_client
+    cluster = _cluster()
+
+    mint = await http.post(
+        "/api/v1/admin/tokens", json={"cluster_id": cluster, "scanner": "trivy"} | sent
+    )
+    rotated = await http.post(f"/api/v1/admin/tokens/{mint.json()['id']}/rotate")
+
+    assert (mint.status_code, rotated.status_code) == (201, 201)
+    for made in (mint, rotated):
+        doc = (await client.get(index="system-tokens", id=made.json()["id"]))["_source"]
+        assert doc["scope"] == stored
+    listed = await http.get("/api/v1/admin/tokens", params={"cluster_id": cluster})
+    assert [t["scope"] for t in listed.json()["tokens"]] == [stored, stored]
+
+
+@pytest.mark.parametrize("empty", [{}, {"scope": None}])
+async def test_a_rotation_of_a_token_with_no_scope_makes_one_for_images(
+    admin_client, empty: dict[str, None]
+) -> None:
+    http, client, _ = admin_client
+    body = {"cluster_id": _cluster(), "scanner": "trivy"}
+    token_id = (await http.post("/api/v1/admin/tokens", json=body)).json()["id"]
+    doc = (await client.get(index="system-tokens", id=token_id))["_source"]
+    del doc["scope"]
+    await client.index(
+        index="system-tokens", id=token_id, body=doc | empty, params={"refresh": "true"}
+    )
+
+    r = await http.post(f"/api/v1/admin/tokens/{token_id}/rotate")
+
+    new = (await client.get(index="system-tokens", id=r.json()["id"]))["_source"]
+    assert new["scope"] == "push:findings"
+
+
+@pytest.mark.parametrize("bad", ["", "push:all", "push:hosts push:findings", "hosts", None, [BOTH]])
+async def test_mint_refuses_an_unknown_scope(admin_client, bad) -> None:
+    http, client, _ = admin_client
+    cluster = _cluster()
+    r = await http.post(
+        "/api/v1/admin/tokens", json={"cluster_id": cluster, "scanner": "trivy", "scope": bad}
+    )
+    assert r.status_code == 422
+    q = {"query": {"term": {"cluster_id": cluster}}}
+    assert (await client.count(index="system-tokens", body=q))["count"] == 0
+
+
+async def test_the_list_gives_the_two_times_of_the_last_push(admin_client) -> None:
+    http, client, _ = admin_client
+    cluster = _cluster()
+    body = {"cluster_id": cluster, "scanner": "trivy", "scope": BOTH}
+    token_id = (await http.post("/api/v1/admin/tokens", json=body)).json()["id"]
+
+    async def times() -> tuple[Any, Any]:
+        r = await http.get("/api/v1/admin/tokens", params={"cluster_id": cluster})
+        [row] = r.json()["tokens"]
+        return row["last_ingest_at"], row["last_host_ingest_at"]
+
+    assert await times() == (None, None)
+    at = "2026-12-31T10:00:00+00:00"
+    await client.update(
+        index="system-tokens",
+        id=token_id,
+        body={"doc": {"last_host_ingest_at": at}},
+        params={"refresh": "true"},
+    )
+    assert await times() == (None, at)
+
+
+async def test_the_command_makes_the_token_document_of_the_api(admin_client, monkeypatch) -> None:
+    http, client, _ = admin_client
+    monkeypatch.setattr(tokens_command, "build_client", lambda _: AsyncOpenSearch(hosts=[OS_URL]))
+    cluster = _cluster()
+    await tokens_command.mint(cluster, "trivy")
+    await tokens_command.mint(cluster, "grype", PUSH_HOSTS)
+    body = {"cluster_id": cluster, "scanner": "trivy"}
+    api = (await http.post("/api/v1/admin/tokens", json=body)).json()["id"]
+
+    found = await client.search(
+        index="system-tokens", body={"query": {"term": {"cluster_id": cluster}}}
+    )
+    docs = {
+        (h["_source"]["created_by"], h["_source"]["scanner"]): h["_source"]
+        for h in found["hits"]["hits"]
+    }
+    by_cli = docs["cli", "trivy"]
+    by_api = (await client.get(index="system-tokens", id=api))["_source"]
+    assert by_cli.keys() == by_api.keys()
+    assert (by_cli["scope"], docs["cli", "grype"]["scope"]) == (PUSH_IMAGES, PUSH_HOSTS)
+
+
+@pytest.mark.parametrize(
+    ("option", "stored"),
+    [([], PUSH_IMAGES), (["--scope", PUSH_HOSTS], PUSH_HOSTS), (["--scope", BOTH], BOTH)],
+)
+async def test_the_option_of_the_command_sets_the_scope(admin_client, option, stored) -> None:
+    _, client, _ = admin_client
+    cluster = _cluster()
+    command = [sys.executable, "-m", "backend.core.tokens", "--cluster", cluster]
+    done = await asyncio.create_subprocess_exec(
+        *command,
+        *("--scanner", "trivy", *option),
+        env=os.environ | {"JAVV_OPENSEARCH_URL": OS_URL},
+        stdout=asyncio.subprocess.PIPE,
+    )
+    out, _ = await done.communicate()
+
+    found = await client.search(
+        index="system-tokens", body={"query": {"term": {"cluster_id": cluster}}}
+    )
+    [doc] = [h["_source"] for h in found["hits"]["hits"]]
+    assert (done.returncode, doc["scope"]) == (0, stored)
+    raw = out.decode().split()[-1]  # the token it printed is the one that it stored
+    assert doc["token_hash"] == hash_token(raw, pepper=get_settings().secret_key)
+
+
+@pytest.mark.parametrize(
+    ("doc", "images", "hosts"),
+    [
+        ({"scope": "push:findings"}, True, False),
+        ({"scope": "push:hosts"}, False, True),
+        ({"scope": BOTH}, True, True),
+        ({}, True, False),  # a document with no scope
+        ({"scope": None}, True, False),
+        # a whole word, not a part of one
+        ({"scope": "push:hosts-of-another-kind"}, False, False),
+    ],
+)
+def test_what_a_scope_permits(doc: dict[str, Any], images: bool, hosts: bool) -> None:
+    assert (token_can(doc, PUSH_IMAGES), token_can(doc, PUSH_HOSTS)) == (images, hosts)
 
 
 async def test_unknown_token_id_is_404(admin_client) -> None:

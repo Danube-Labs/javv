@@ -128,7 +128,8 @@ AUTH_FAILURES = Counter(
     "javv_auth_failures_total",
     "Authentication/authorization failures by reason — NEVER labeled by username (PII + unbounded)",
     # bad_credentials | locked_out | expired_session | missing_capability | must_change |
-    # session_not_minted (a password change landed, its new session could not be made)
+    # session_not_minted (a password change landed, its new session could not be made) |
+    # token_scope (a scanner token on a route that its scope does not permit)
     ["reason"],
 )
 

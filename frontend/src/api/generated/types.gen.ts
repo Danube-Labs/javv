@@ -618,6 +618,10 @@ export type MintRequest = {
      * Scanner
      */
     scanner: string;
+    /**
+     * Scope
+     */
+    scope?: 'push:findings' | 'push:hosts' | 'push:findings push:hosts';
 };
 
 /**

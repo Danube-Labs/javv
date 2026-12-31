@@ -119,6 +119,28 @@ async def test_post_rejects_malformed_bodies() -> None:
     assert extra.status_code == 422  # extra=forbid: no payload cluster_id, ever (SEC-3)
 
 
+async def test_a_token_for_hosts_only_closes_no_inventory() -> None:
+    """With 0 images, the inventory would be complete, and JAVV would show that nothing runs."""
+    token = mint_token()
+    fake = FakeOS(_token_doc(token) | {"scope": "push:hosts"})
+    async with _client(fake) as c:
+        r = await c.post(
+            "/api/v1/inventory-runs", json=_body(0), headers={"Authorization": f"Bearer {token}"}
+        )
+    assert (r.status_code, r.json()["title"]) == (403, "this token cannot push images")
+    assert fake.indexed == []
+
+
+async def test_a_token_for_images_and_hosts_closes_an_inventory() -> None:
+    token = mint_token()
+    fake = FakeOS(_token_doc(token) | {"scope": "push:findings push:hosts"}, written=2)
+    async with _client(fake) as c:
+        r = await c.post(
+            "/api/v1/inventory-runs", json=_body(2), headers={"Authorization": f"Bearer {token}"}
+        )
+    assert (r.status_code, r.json()["status"]) == (200, COMMITTED)
+
+
 async def test_post_binds_to_the_tokens_cluster_and_counts_server_side() -> None:
     token = mint_token()
     fake = FakeOS(_token_doc(token), written=2)

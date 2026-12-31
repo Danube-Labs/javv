@@ -33,6 +33,7 @@ The page gives the sequence of calls, the rules for the script, and a reference 
    - `expiry` is optional. A token with no `expiry` does not expire. Send `expiry` with a time
      zone, for example `2026-12-01T00:00:00Z`.
    - The token is in the key `token` of the reply.
+   - The token can push the scans of images. This is the default `scope`, `push:findings`.
 2. **Choose the `cluster_id`.** It is the ID of your environment in JAVV, and it **never changes**.
    It has lowercase letters, digits and hyphens, 8 to 64 characters, and not a hyphen first. JAVV
    stores the data under this ID. The name that the web app shows is a different value, and you can
@@ -292,7 +293,7 @@ have. JAVV refuses the envelope with `422` in these conditions:
 | `202` | JAVV accepted the envelope. | No |
 | `400` | The body is not valid gzip, not valid JSON, or deeper than 64 levels. | No. Correct the body. |
 | `401` | The token is missing, not valid, disabled or expired. | No. Get a new token. |
-| `403` | The `cluster_id` or the `scanner` of the envelope is not the one of the token. | No. Use the correct token. |
+| `403` | The `cluster_id` or the `scanner` of the envelope is not the one of the token. Or the token cannot push images. | No. Use the correct token. |
 | `413` | The body is larger than its limit. | No. Compress the body, or make it smaller. |
 | `422` | The envelope is not valid. | No. Correct the envelope. |
 | `429` | The token sent too many pushes in one minute. The limit is 120 by default. | Yes, after a wait. |

@@ -79,7 +79,9 @@ from opensearchpy import AsyncOpenSearch, RequestError
 #             tells from which time on the history holds each scan that the rows know)
 #          v27 + javv-host-findings and javv-host-scans templates (issue 1458: the vulnerabilities
 #             of the hosts, and one record for each scan of a host)
-MAPPING_VERSION = 27
+#          v28 + last_host_ingest_at on system-tokens (issue 1458: with one time for images and
+#             hosts, the pushes of the hosts hide an image scanner that stopped)
+MAPPING_VERSION = 28
 
 _KW = {"type": "keyword"}
 _DATE = {"type": "date"}
@@ -172,12 +174,13 @@ _TOKENS_PROPERTIES: dict[str, Any] = {
     "token_hash": _KW,  # peppered SHA-256 of a 256-bit random token — never the raw value (D38)
     "cluster_id": _KW,  # authz binding: payload must match token scope (SEC-3)
     "scanner": _KW,
-    "scope": _KW,  # "push:findings"
+    "scope": _KW,  # what it can push: `TokenScope` in core/security.py
     "created_by": _KW,
     "created_at": _DATE,
     "expiry": _DATE,
     "disabled": _BOOL,
-    "last_ingest_at": _DATE,  # scanner-down guard
+    "last_ingest_at": _DATE,  # of an image: the scanner-down guard
+    "last_host_ingest_at": _DATE,  # of a host
 }
 
 # system-mcp-tokens (issue 1096): one doc per MCP token, `_id` = the token name, so the create-only

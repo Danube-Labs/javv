@@ -20,8 +20,9 @@ from backend.admin.scan_scope import ScanScope, read_scan_scope, write_scan_scop
 from backend.audit.writer import append_field_change
 from backend.auth.capabilities import require_capability
 from backend.auth.principal import Principal, get_current_principal
-from backend.core.auth import require_token
+from backend.core.auth import require_push
 from backend.core.identifiers import ClusterId
+from backend.core.security import PUSH_IMAGES
 
 router = APIRouter(prefix="/api/v1", tags=["scan-scope"])
 
@@ -44,7 +45,7 @@ class ScanScopePut(BaseModel):
 
 @router.get("/scan-scope")
 async def get_scan_scope(
-    request: Request, token: Annotated[dict[str, Any], Depends(require_token)]
+    request: Request, token: Annotated[dict[str, Any], Depends(require_push(PUSH_IMAGES))]
 ) -> dict[str, Any]:
     client = cast(Any, request.app.state.opensearch)
     scope = await read_scan_scope(client, token["cluster_id"])

@@ -32,6 +32,8 @@ The only endpoint that parses data a monitored cluster produces. What protects i
    fields are a 422, and scanner vocabulary is canonicalized at the boundary.
 6. **Scope binding:** a token belongs to one `(cluster, scanner)`; a payload claiming another is
    refused (`scope_mismatch`). Everything is routed on the **token's** scope, never the payload's.
+   A token also names what it can push: images, hosts, or the two (issue 1458). Each scanner route
+   checks it with `token_can` or `require_push` (`core/auth.py`).
 7. **Refusals past the token check are recorded** for the failed-ingests view (issue 357), with
    sender-chosen text capped and stripped of control characters.
 

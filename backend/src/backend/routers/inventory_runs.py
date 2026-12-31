@@ -12,7 +12,8 @@ from typing import Annotated, Any, cast
 from fastapi import APIRouter, Depends, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from backend.core.auth import require_token
+from backend.core.auth import require_push
+from backend.core.security import PUSH_IMAGES
 from backend.snapshots.inventory_runs import commit_inventory_run
 
 router = APIRouter(prefix="/api/v1", tags=["inventory-runs"])
@@ -30,7 +31,7 @@ class CommitInventoryRun(BaseModel):
 async def commit_inventory(
     request: Request,
     body: CommitInventoryRun,
-    token: Annotated[dict[str, Any], Depends(require_token)],
+    token: Annotated[dict[str, Any], Depends(require_push(PUSH_IMAGES))],
 ) -> dict[str, Any]:
     client = cast(Any, request.app.state.opensearch)
     return await commit_inventory_run(

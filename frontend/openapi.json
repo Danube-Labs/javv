@@ -1388,6 +1388,16 @@
             "pattern": "^(trivy|grype)$",
             "title": "Scanner",
             "type": "string"
+          },
+          "scope": {
+            "default": "push:findings",
+            "enum": [
+              "push:findings",
+              "push:hosts",
+              "push:findings push:hosts"
+            ],
+            "title": "Scope",
+            "type": "string"
           }
         },
         "required": [
@@ -3214,7 +3224,7 @@
     },
     "/api/v1/admin/tokens/{token_id}/rotate": {
       "post": {
-        "description": "Mint the sibling FIRST, then disable the old \u2014 the scanner is never token-less.\nThe sibling inherits the old token's expiry (rotation is not extension, task E m-7).",
+        "description": "Mint the sibling FIRST, then disable the old \u2014 the scanner is never token-less.\nThe sibling inherits the old token's expiry (rotation is not extension, task E m-7) and\nits scope (issue 1458).",
         "operationId": "rotate_api_v1_admin_tokens__token_id__rotate_post",
         "parameters": [
           {

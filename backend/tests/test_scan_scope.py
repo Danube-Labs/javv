@@ -7,11 +7,15 @@ from uuid import uuid4
 
 import httpx
 import pytest
+import structlog
 from opensearchpy import AsyncOpenSearch, NotFoundError
 from pydantic import ValidationError
 
 from backend.admin.scan_scope import ScanScope, read_scan_scope, write_scan_scope
+from backend.core import auth as core_auth
 from backend.core.bootstrap import bootstrap
+from backend.core.metrics import AUTH_FAILURES
+from backend.core.rate_limit import SlidingWindowLimiter
 from backend.core.security import hash_token, mint_token
 from backend.core.settings import get_settings
 from backend.main import create_app
@@ -91,6 +95,37 @@ async def test_get_returns_empty_scope_when_unconfigured() -> None:
         "exclude_images": [],
         "ignore_kinds": [],
     }
+
+
+async def test_a_token_for_hosts_only_is_refused_counted_and_logged(monkeypatch) -> None:
+    capture = structlog.testing.LogCapture()
+    monkeypatch.setattr(core_auth, "log", structlog.wrap_logger(None, processors=[capture]))
+    monkeypatch.setattr(core_auth, "_refusal_warned", SlidingWindowLimiter())
+    refused = AUTH_FAILURES.labels("token_scope")._value.get
+    before = refused()
+    answers = []
+    for cluster in ("cluster-aaaa", "cluster-bbbb"):
+        token = mint_token()
+        doc = _token_doc(token, cluster) | {"scope": "push:hosts"}
+        async with _client(FakeOS(doc, {"ignore_namespaces": ["kube-system"]})) as c:
+            headers = {"Authorization": f"Bearer {token}"}
+            answers += [await c.get("/api/v1/scan-scope", headers=headers) for _ in range(3)]
+    for r in answers:
+        assert (r.status_code, r.json()["title"]) == (403, "this token cannot push images")
+        assert "kube-system" not in r.text
+    assert refused() == before + 6
+    # these routes have no rate limit: one line for each token, so a sender cannot fill the log
+    assert capture.entries == [
+        {
+            "event": "scanner token refused",
+            "log_level": "warning",
+            "path": "/api/v1/scan-scope",
+            "cluster_id": cluster,
+            "scanner": "trivy",
+            "push_scope": "push:hosts",
+        }
+        for cluster in ("cluster-aaaa", "cluster-bbbb")
+    ]
 
 
 async def test_get_requires_a_valid_token() -> None:

@@ -3,10 +3,11 @@ accepted scan for its retirement window (`admin/cluster_retirement.py`, seeded b
 `JAVV_CLUSTER_RETIRE_AFTER_DAYS`) is retired automatically: it leaves the cluster list and keeps
 its data and its tokens. A retired cluster that scans again is brought back.
 
-Silence is measured against the clock: now minus the newest `last_ingest_at` across the
-cluster's tokens, revoked ones included (the staleness sweep's read). A cluster that never sent a
-scan counts from its first token's `created_at`, so a cluster being onboarded is not silent
-forever, and a cluster brought back from retirement counts from its `returned_at`, so an
+Silence is measured against the clock: now minus the newest push across the cluster's tokens,
+revoked ones included. A push of an image (`last_ingest_at`) and a push of a host
+(`last_host_ingest_at`) count the same: a cluster can send hosts only (issue 1458). A cluster that
+never sent a scan counts from its first token's `created_at`, so a cluster being onboarded is not
+silent forever, and a cluster brought back from retirement counts from its `returned_at`, so an
 un-retire is not undone by the next sweep. The effective window is never shorter than the
 cluster's scanner-down timer, whatever the two settings say, so an outage that only stales
 findings never retires a cluster.
@@ -64,7 +65,7 @@ def _parse_dt(value: Any) -> datetime | None:
 
 @dataclass(frozen=True)
 class TokenActivity:
-    last_scan_at: datetime | None  # the newest accepted scan, any of the cluster's tokens
+    last_scan_at: datetime | None  # the newest accepted scan of an image or a host, any token
     first_token_at: datetime | None  # when its first token was minted
 
 
@@ -172,6 +173,7 @@ async def token_activity(client: AsyncOpenSearch, *, prefix: str = "") -> dict[s
                         "terms": {"field": "cluster_id", "size": _MAX_CLUSTERS},
                         "aggs": {
                             "last": {"max": {"field": "last_ingest_at"}},
+                            "last_host": {"max": {"field": "last_host_ingest_at"}},
                             "first": {"min": {"field": "created_at"}},
                         },
                     }
@@ -181,10 +183,14 @@ async def token_activity(client: AsyncOpenSearch, *, prefix: str = "") -> dict[s
     except NotFoundError:
         return {}
     agg = (resp.get("aggregations") or {}).get("c")
+
+    def at(bucket: dict[str, Any], name: str) -> datetime | None:
+        return _parse_dt(bucket[name].get("value_as_string"))
+
     return {
         b["key"]: TokenActivity(
-            last_scan_at=_parse_dt(b["last"].get("value_as_string")),
-            first_token_at=_parse_dt(b["first"].get("value_as_string")),
+            last_scan_at=max(filter(None, (at(b, "last"), at(b, "last_host"))), default=None),
+            first_token_at=at(b, "first"),
         )
         for b in (agg["buckets"] if agg else [])
     }

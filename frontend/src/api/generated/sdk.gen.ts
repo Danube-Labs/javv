@@ -149,7 +149,8 @@ export const revokeApiV1AdminTokensTokenIdRevokePost = <ThrowOnError extends boo
  * Rotate
  *
  * Mint the sibling FIRST, then disable the old — the scanner is never token-less.
- * The sibling inherits the old token's expiry (rotation is not extension, task E m-7).
+ * The sibling inherits the old token's expiry (rotation is not extension, task E m-7) and
+ * its scope (issue 1458).
  */
 export const rotateApiV1AdminTokensTokenIdRotatePost = <ThrowOnError extends boolean = false>(options: Options<RotateApiV1AdminTokensTokenIdRotatePostData, ThrowOnError>): RequestResult<RotateApiV1AdminTokensTokenIdRotatePostResponses, RotateApiV1AdminTokensTokenIdRotatePostErrors, ThrowOnError> => (options.client ?? client).post<RotateApiV1AdminTokensTokenIdRotatePostResponses, RotateApiV1AdminTokensTokenIdRotatePostErrors, ThrowOnError>({ url: '/api/v1/admin/tokens/{token_id}/rotate', ...options });
 

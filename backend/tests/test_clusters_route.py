@@ -7,6 +7,7 @@ immediately visible in the listing; garbage payloads (extra fields, empty name, 
 cluster_id) → 422, never stored."""
 
 import uuid
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -52,7 +53,7 @@ async def env():
     await client.close()
 
 
-async def _seed_token(client: AsyncOpenSearch, cluster_id: str) -> None:
+async def _seed_token(client: AsyncOpenSearch, cluster_id: str, **over: str) -> None:
     await client.index(
         index="system-tokens",
         id=f"tok-{uuid.uuid4().hex[:12]}",
@@ -64,7 +65,8 @@ async def _seed_token(client: AsyncOpenSearch, cluster_id: str) -> None:
             "created_by": "test",
             "created_at": "2026-07-08T00:00:00+00:00",
             "disabled": False,
-        },
+        }
+        | over,
         params={"refresh": "true"},
     )
 
@@ -91,6 +93,19 @@ async def test_listing_unions_tokens_and_registry_with_id_as_default_name(env) -
     assert r.status_code == 200
     names = _names(r.json())
     assert names[cid] == cid  # token-derived, unnamed → the id is the display name
+
+
+async def test_the_last_scan_of_a_cluster_that_sends_hosts_only(env) -> None:
+    http, client = env
+    cid = f"c-clu-{uuid.uuid4().hex[:8]}"
+    at = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    await _seed_token(client, cid, scope="push:hosts", last_host_ingest_at=at.isoformat())
+
+    rows = (await http.get("/api/v1/clusters")).json()["clusters"]
+
+    [row] = [r for r in rows if r["cluster_id"] == cid]
+    assert datetime.fromisoformat(row["last_scan_at"]) == at
+    assert (row["silent_since"], row["retired"]) == (row["last_scan_at"], False)
 
 
 async def test_rename_is_journaled_and_visible(env) -> None:

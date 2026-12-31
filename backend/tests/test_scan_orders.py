@@ -68,6 +68,15 @@ async def test_post_allocates_the_first_order_for_the_tokens_scope() -> None:
     assert fake.created is not None and fake.created["id"] == "cluster-aaaa:trivy"
 
 
+async def test_a_token_for_hosts_gets_an_order_from_the_same_counter() -> None:
+    token = mint_token()
+    fake = FakeOS(_token_doc(token) | {"scope": "push:hosts"})
+    async with _client(fake) as c:
+        r = await c.post("/api/v1/scan-runs", headers={"Authorization": f"Bearer {token}"})
+    assert (r.status_code, r.json()) == (200, {"scan_order": 1})
+    assert fake.created is not None and fake.created["id"] == "cluster-aaaa:trivy"
+
+
 async def test_post_requires_a_valid_token() -> None:
     fake = FakeOS(None)
     async with _client(fake) as c:

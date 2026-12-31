@@ -21,8 +21,8 @@ from backend.auth.capabilities import require_capability
 from backend.auth.principal import Principal
 from backend.core.errors import delete_unfinished
 from backend.core.identifiers import ClusterId
-from backend.core.security import hash_token, mint_token, token_expired
-from backend.core.settings import get_settings
+from backend.core.security import PUSH_IMAGES, TokenScope, mint_token, token_expired
+from backend.core.tokens import token_doc
 
 router = APIRouter(prefix="/api/v1/admin/tokens", tags=["token-admin"])
 
@@ -36,6 +36,7 @@ _PUBLIC_FIELDS = (  # never token_hash — the hash never leaves the server eith
     "expiry",
     "disabled",
     "last_ingest_at",
+    "last_host_ingest_at",
 )
 
 ManageTokens = Annotated[Principal, Depends(require_capability("can_manage_tokens"))]
@@ -46,6 +47,7 @@ class MintRequest(BaseModel):
 
     cluster_id: ClusterId  # the ONE shared shape (task E / audit M2)
     scanner: str = Field(pattern="^(trivy|grype)$")  # per-scanner is sacred — no other value
+    scope: TokenScope = PUSH_IMAGES  # what it can push: images, hosts, or the two (issue 1458)
     # optional expiry (task E m-7): enforced at ingest since the M3 audit — now settable too
     expiry: datetime | None = None
 
@@ -74,22 +76,21 @@ async def _write_token(
     token_id: str,
     cluster_id: str,
     scanner: str,
+    scope: str,
     created_by: str,
     expiry: str | None = None,
 ) -> str:
     """Write a token doc under a caller-supplied id (so the id can be journaled BEFORE the write,
     audit #188); returns the RAW token — the raw value's only server-side moment."""
     raw = mint_token()
-    doc = {
-        "token_hash": hash_token(raw, pepper=get_settings().secret_key),
-        "cluster_id": cluster_id,
-        "scanner": scanner,
-        "scope": "push:findings",
-        "created_by": created_by,
-        "created_at": datetime.now(UTC).isoformat(),
-        "expiry": expiry,
-        "disabled": False,
-    }
+    doc = token_doc(
+        raw,
+        cluster_id=cluster_id,
+        scanner=scanner,
+        scope=scope,
+        created_by=created_by,
+        expiry=expiry,
+    )
     await client.index(
         index=TOKENS_INDEX, id=token_id, body=doc, params={"op_type": "create", "refresh": "true"}
     )
@@ -149,6 +150,7 @@ async def mint(request: Request, body: MintRequest, principal: ManageTokens) -> 
         token_id=token_id,
         cluster_id=body.cluster_id,
         scanner=body.scanner,
+        scope=body.scope,
         created_by=principal.user_id,
         expiry=body.expiry.isoformat() if body.expiry else None,
     )
@@ -181,7 +183,8 @@ async def revoke(request: Request, token_id: str, principal: ManageTokens) -> di
 @router.post("/{token_id}/rotate", status_code=201)
 async def rotate(request: Request, token_id: str, principal: ManageTokens) -> dict[str, Any]:
     """Mint the sibling FIRST, then disable the old — the scanner is never token-less.
-    The sibling inherits the old token's expiry (rotation is not extension, task E m-7)."""
+    The sibling inherits the old token's expiry (rotation is not extension, task E m-7) and
+    its scope (issue 1458)."""
     client = _os(request)
     old = await _load(client, token_id)
     # the sibling takes the old expiry and is active: rotating a revoked or expired token would
@@ -208,6 +211,7 @@ async def rotate(request: Request, token_id: str, principal: ManageTokens) -> di
         token_id=new_id,
         cluster_id=old["cluster_id"],
         scanner=old["scanner"],
+        scope=old.get("scope") or PUSH_IMAGES,
         created_by=principal.user_id,
         expiry=old.get("expiry"),
     )

@@ -34,6 +34,7 @@ async def _seed_token(
     scanner: str,
     last_ingest_at: str | None,
     disabled: bool = False,
+    **over: str,
 ) -> None:
     await client.index(
         index="system-tokens",
@@ -47,7 +48,8 @@ async def _seed_token(
             "created_at": "2026-07-01T00:00:00+00:00",
             "last_ingest_at": last_ingest_at,
             "disabled": disabled,
-        },
+        }
+        | over,
         params={"refresh": "true"},
     )
 
@@ -114,6 +116,26 @@ async def test_freshness_is_max_per_scanner_and_counts_disabled_tokens(env) -> N
     assert rows["trivy"]["last_ingest_at"].startswith(newer[:19])  # max across tokens
     assert 0 <= rows["trivy"]["silent_for_seconds"] < 300
     assert rows["grype"]["silent_for_seconds"] > 4 * 3600  # ~5h silent
+
+
+async def test_a_push_of_a_host_does_not_hide_an_image_scanner_that_stopped(env) -> None:
+    http, client = env
+    cid = f"c-fresh-{uuid.uuid4().hex[:8]}"
+    now = datetime.now(UTC)
+    old, new = _iso(now - timedelta(days=5)), _iso(now)
+    both = "push:findings push:hosts"
+    await _seed_token(
+        client,
+        cluster_id=cid,
+        scanner="trivy",
+        last_ingest_at=old,
+        scope=both,
+        last_host_ingest_at=new,
+    )
+    r = await http.get("/api/v1/scanners/freshness", params={"cluster_id": cid})
+    [row] = r.json()["scanners"]
+    assert row["last_ingest_at"].startswith(old[:19])
+    assert row["silent_for_seconds"] > 4 * 86_400
 
 
 async def test_never_ingested_scanner_reports_nulls(env) -> None:
