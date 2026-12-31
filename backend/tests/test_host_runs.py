@@ -325,6 +325,9 @@ async def test_a_scanned_host_with_no_push_is_not_scanned(
     (line,) = [line for line in logs if line["log_level"] == "warning"]
     assert (line["event"], line["scan_run_id"]) == ("scanned hosts with no push", "run-1")
     assert (line["hosts"], line["first"]) == (12, [f"lost-{n:02}" for n in range(10)])
+    assert await close_host_run(store, _run(1, TAINTED, *lost)) == done
+    assert missing.get() == before[0] + 12
+    assert len([line for line in logs if line["log_level"] == "warning"]) == 1
 
 
 @requires_opensearch
@@ -419,6 +422,7 @@ async def test_the_next_call_completes_one_that_stopped(
     store: AsyncOpenSearch, monkeypatch: pytest.MonkeyPatch, logs: list[Any], writes: int
 ) -> None:
     await ingest_host(store, host_push._env(1))
+    lost = {"host_id": "lost", "state": "scanned"}
     bulk, sent = store.bulk, []
 
     async def stops(*args: Any, **kw: Any) -> Any:
@@ -430,17 +434,20 @@ async def test_the_next_call_completes_one_that_stopped(
     with monkeypatch.context() as during:
         during.setattr(store, "bulk", stops)
         with pytest.raises(OSConnectionError):
-            await close_host_run(store, _run(1, SCANNED, TAINTED, TALOS))
+            await close_host_run(store, _run(1, SCANNED, TAINTED, TALOS, lost))
     assert await _runs(store) == []  # the record of the cycle comes last: the list is not complete
     (line,) = logs
     assert (line["event"], line["log_level"]) == ("host run stopped", "warning")
     assert (line["scan_run_id"], line["error"]) == ("run-1", "ConnectionError")
     assert {f for f in line if f.endswith("_ms")} == {"total_ms", "read_ms", "write_ms"}
 
-    done = await close_host_run(store, _run(1, SCANNED, TAINTED, TALOS))
-    assert done == HostRunResult({"scanned": 1, "not_scanned": 1, "not_supported": 1}, 0)
-    assert _states(await _hosts(store)) == _ALL
-    assert [run["hosts"] for run in await _runs(store)] == [3]
+    done = await close_host_run(store, _run(1, SCANNED, TAINTED, TALOS, lost))
+    assert done == HostRunResult({"scanned": 1, "not_scanned": 2, "not_supported": 1}, 1)
+    assert _states(await _hosts(store)) == _ALL | {"lost": ("not_scanned", "push_missing")}
+    assert [run["hosts"] for run in await _runs(store)] == [4]
+    # also when the call that stopped wrote the record of this host
+    (warning,) = [line for line in logs if line["event"] == "scanned hosts with no push"]
+    assert warning["first"] == ["lost"]
 
 
 @requires_opensearch

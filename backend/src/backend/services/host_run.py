@@ -47,14 +47,19 @@ async def close_host_run(
     the hosts as they are now. `prefix` isolates index names (tests only)."""
     steps = StepTimes()
     try:
-        repeated, new, hosts = await _write_run(client, run, steps, prefix)
+        repeated, hosts = await _write_run(client, run, steps, prefix)
     except Exception as exc:
         # the last step is the one that failed. The route logs the refusal with its reason
         failed = {"scan_run_id": run.scan_run_id, "error": type(exc).__name__}
         log.warning("host run stopped", **failed, **steps.fields())
         raise
-    missing = [h["host_id"] for h in new if h.get("reason") == PUSH_MISSING]
-    if missing:
+    count = Counter(h["state"] for h in hosts)
+    states: dict[HostState, int] = {state: count[state] for state in get_args(HostState)}
+    missing = [h["host_id"] for h in hosts if h.get("reason") == PUSH_MISSING]
+    if not repeated:
+        for state, number in states.items():
+            HOST_RUN_HOSTS.labels(run.scanner, state).inc(number)
+    if missing and not repeated:
         HOST_RUN_PUSH_MISSING.labels(run.scanner).inc(len(missing))
         log.warning(
             "scanned hosts with no push",
@@ -62,11 +67,6 @@ async def close_host_run(
             hosts=len(missing),
             first=missing[:_NAMES_IN_LOG],
         )
-    count = Counter(h["state"] for h in hosts)
-    states: dict[HostState, int] = {state: count[state] for state in get_args(HostState)}
-    if not repeated:
-        for state, number in states.items():
-            HOST_RUN_HOSTS.labels(run.scanner, state).inc(number)
     log.info(
         "host run committed",
         scan_run_id=run.scan_run_id,
@@ -74,20 +74,20 @@ async def close_host_run(
         **states,
         **steps.fields(),
     )
-    return HostRunResult(states, sum(h.get("reason") == PUSH_MISSING for h in hosts))
+    return HostRunResult(states, len(missing))
 
 
 async def _write_run(
     client: AsyncOpenSearch, run: HostRun, steps: StepTimes, prefix: str
-) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]]]:
-    """(the cycle had its record before, the new records, the records of all hosts of the cycle)"""
+) -> tuple[bool, list[dict[str, Any]]]:
+    """(the cycle had its record before, the records of its hosts)"""
     alias = f"{prefix}{HOST_SCANS_SERIES}-{run.cluster_id}"
     with steps.step("read"):
         await ensure_write_alias(client, alias)
         found = await _read_run(client, alias, run)
     hosts = [record for record in found if record["kind"] == "host"]
     if len(hosts) < len(found):
-        return True, [], hosts
+        return True, hosts
 
     cycle = {
         "@timestamp": run.last_seen_at.isoformat(),
@@ -107,7 +107,7 @@ async def _write_run(
         await _create(client, alias, zip(ids, new, strict=True))
         run_id = f"run:{hash_id(run.scan_run_id, run.scanner)}"
         await _create(client, alias, [(run_id, cycle | {"kind": "run", "hosts": len(hosts)})])
-    return False, new, hosts
+    return False, hosts
 
 
 async def _read_run(client: AsyncOpenSearch, alias: str, run: HostRun) -> list[dict[str, Any]]:
@@ -120,8 +120,7 @@ async def _read_run(client: AsyncOpenSearch, alias: str, run: HostRun) -> list[d
     ]
     body = {
         "size": _PAGE,
-        # the record of the cycle comes first: it has no `host_id`, and a page must not end on it
-        "sort": [{"kind": "desc"}, {"host_id": "asc"}],
+        "sort": [{"host_id": "asc"}],  # the record of the cycle has none, and comes last
         "query": {"bool": {"filter": of_run}},
         "_source": ["kind", "host_id", "state", "reason"],
     }
