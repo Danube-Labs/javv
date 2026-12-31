@@ -12,18 +12,16 @@ the build start again.
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from itertools import batched
 from typing import Any
 
 from opensearchpy import AsyncOpenSearch, ConflictError
 
 from backend.query.paging import search_to_exhaustion
-from backend.repositories.bulk import bulk_write
+from backend.repositories.bulk import bulk_write_pairs
 from backend.snapshots.occurrences import OCCURRENCES_SERIES
 from backend.snapshots.period_sync import (
     ALL_SHARDS,
     KEPT_SCANS,
-    ROWS_PER_BULK,
     of_image,
     periods_index,
     read_state,
@@ -261,6 +259,5 @@ async def _replace(
         for row_id in before.keys() - after.keys()
     ]
     for pairs in (write, delete):
-        for some in batched(pairs, ROWS_PER_BULK, strict=False):
-            await bulk_write(client, [line for pair in some for line in pair])
+        await bulk_write_pairs(client, pairs)
     return len(write), len(delete)

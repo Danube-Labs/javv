@@ -35,6 +35,19 @@ FINDINGS_WRITTEN = Counter(
     "javv_ingest_findings_written_total", "Finding docs written", ["scanner"]
 )
 
+# issue 1458: apart from the counters of the images. If not, the pushes of the hosts hide an image
+# scanner that stopped
+HOST_SCANS_ACCEPTED = Counter(
+    "javv_host_ingest_accepted_total",
+    "Scans of a host accepted",
+    ["scanner", "result"],  # changed | unchanged | late
+)
+HOST_ROWS_WRITTEN = Counter(
+    "javv_host_ingest_rows_written_total",
+    "Rows of the host findings that the scans wrote: new rows, copies and updates",
+    ["scanner"],
+)
+
 PERIOD_WRITE_FAILURES = Counter(
     "javv_period_write_failures_total",
     "Steps of the ingest that could not write the period rows of a scan (issue 1429). The push is"
@@ -219,6 +232,8 @@ __all__ = [
     "EXPORT_BYTES",
     "EXPORT_ROWS",
     "FINDINGS_WRITTEN",
+    "HOST_ROWS_WRITTEN",
+    "HOST_SCANS_ACCEPTED",
     "HTTP_REQUEST_DURATION",
     "INGEST_ACCEPTED",
     "INGEST_FAILURES_UNRECORDED",

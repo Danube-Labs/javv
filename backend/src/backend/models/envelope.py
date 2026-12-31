@@ -19,11 +19,10 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
-    field_validator,
     model_validator,
 )
 
-from backend.core.identifiers import CLUSTER_ID_RE as _CLUSTER_ID
+from backend.core.identifiers import ClusterId
 
 # canonical buckets (D16) + the fixed rank order (OE-5). D46 (#274): the canonical vocabulary
 # is the FULL words — for every standard scanner word canonical == verbatim-lc, and no released
@@ -65,6 +64,8 @@ _CANONICAL = {
 # The paths of a finding (issue 1077, ruling D2), the caps of docs/INGEST-CONTRACT.md: 64 paths in
 # one entry, and also on one stored finding after ingest joins its entries (services.ingest).
 LOCATIONS_CAP = 64
+FINDINGS_CAP = 100_000  # in one push, of an image or of a host
+MAX_HOST_ID = 253  # the longest name of a Kubernetes node
 _UNSHOWN = frozenset({"Cc", "Cf", "Zl", "Zp"})
 
 
@@ -90,7 +91,9 @@ def canonical_severity(raw: str) -> str:
     return _CANONICAL.get(raw.strip().lower(), "unknown")
 
 
-class IngestFinding(BaseModel):
+class _ScannerFinding(BaseModel):
+    """The values that a scanner gives for a finding, in an image or on a host."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     vuln_id: str = Field(min_length=1, max_length=128)
@@ -102,6 +105,9 @@ class IngestFinding(BaseModel):
     fixed_version: str | None = Field(default=None, max_length=256)
     epss: float | None = Field(default=None, ge=0, le=1)  # grype only
     kev: bool = False  # grype only
+
+
+class IngestFinding(_ScannerFinding):
     # package type (M8d/B-1, #241): "os" or the scanner's verbatim-lowercase ecosystem string.
     # Absent in v3 envelopes → None (aggregates as "unknown" until the next sweep re-observes,
     # D30). Untrusted input, lands in a keyword facet field — shape-constrained at the edge.
@@ -177,36 +183,34 @@ class IngestEffectiveConfig(BaseModel):
     scope: IngestScope
 
 
-class IngestEnvelope(BaseModel):
+class ScanEnvelope(BaseModel):
+    """What each push of a scan has, of an image or of a host."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    # v3 + v4 + v5 acceptance (M8d/B-1, #241; issue 1077 D4) — the deliberate departure from the
-    # current-envelope-only rule (D25/D35; v3 itself was a flag day, D44): scanner images are
-    # operator-swapped (D41), so a new field must not brick un-swapped scanners. v3 findings have
-    # no ptype (→ null), v3 and v4 findings no paths (→ null: not reported, issue 1077).
-    schema_version: Literal[3, 4, 5]
-    cluster_id: str
+    cluster_id: ClusterId
     scanner: Literal["trivy", "grype"]  # per-scanner is sacred — no other value exists
-    image_digest: str = Field(pattern=r"^sha256:[a-fA-F0-9]{6,64}$", max_length=128)
-    image_ref: str = Field(max_length=512)
-    namespaces: list[str] = Field(max_length=1024)
-    replicas: int = Field(ge=0)
     scan_run_id: str = Field(min_length=1, max_length=128)
     scan_order: int = Field(ge=0)
     last_seen_at: AwareDatetime  # the contract: every time carries a zone
     scanner_version: str | None = Field(default=None, max_length=128)
     scanner_db_version: str | None = Field(default=None, max_length=128)
     scanner_db_built: AwareDatetime | None = None
+
+
+class IngestEnvelope(ScanEnvelope):
+    # v3 + v4 + v5 acceptance (M8d/B-1, #241; issue 1077 D4) — the deliberate departure from the
+    # current-envelope-only rule (D25/D35; v3 itself was a flag day, D44): scanner images are
+    # operator-swapped (D41), so a new field must not brick un-swapped scanners. v3 findings have
+    # no ptype (→ null), v3 and v4 findings no paths (→ null: not reported, issue 1077).
+    schema_version: Literal[3, 4, 5]
+    image_digest: str = Field(pattern=r"^sha256:[a-fA-F0-9]{6,64}$", max_length=128)
+    image_ref: str = Field(max_length=512)
+    namespaces: list[str] = Field(max_length=1024)
+    replicas: int = Field(ge=0)
     effective_config: IngestEffectiveConfig  # required in v3 (D44) — no silent omission
     counts: IngestCounts
-    findings: list[IngestFinding] = Field(max_length=100_000)
-
-    @field_validator("cluster_id")
-    @classmethod
-    def _cluster_id_shape(cls, v: str) -> str:
-        if not _CLUSTER_ID.fullmatch(v):
-            raise ValueError("cluster_id must be lowercase alnum/hyphen, 8-64 chars")
-        return v
+    findings: list[IngestFinding] = Field(max_length=FINDINGS_CAP)
 
     @model_validator(mode="after")
     def _counts_invariant(self) -> "IngestEnvelope":
@@ -230,3 +234,27 @@ class IngestEnvelope(BaseModel):
         if not isinstance(self.effective_config.tuning, expected):
             raise ValueError(f"effective_config.tuning shape does not match scanner {self.scanner}")
         return self
+
+
+class HostFinding(_ScannerFinding):
+    # A part of the key of the row, so it must not change: the name of the package when the scanner
+    # gives no source (`snapshots/host_rows.py`)
+    source_package: str = Field(min_length=1, max_length=512)
+
+
+# The scan of one host by one scanner (issue 1458). It has no counts: JAVV makes one row from the
+# packages of a source, so only JAVV can count the rows. A comment, because a docstring goes into
+# the published schema
+class HostEnvelope(ScanEnvelope):
+    schema_version: Literal[1]
+    # the name of the node. The shape keeps a separator or a control character out of an `_id`, a
+    # log line and the text of an error
+    host_id: str = Field(max_length=MAX_HOST_ID, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    host_group: str | None = Field(default=None, min_length=1, max_length=256)
+    os: str | None = Field(default=None, max_length=256)
+    kernel: str | None = Field(default=None, max_length=256)
+    restart_needed: bool | None = None  # null: the scanner cannot tell
+    left_out: int = Field(
+        default=0, ge=0, le=10_000_000
+    )  # the findings of the kernels that do not run
+    findings: list[HostFinding] = Field(max_length=FINDINGS_CAP)

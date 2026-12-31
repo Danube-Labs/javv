@@ -9,8 +9,12 @@ The `_id` of an open row is its `finding_key`, so its triage stays on it for its
 value changes, `compare_host_scan` gives a copy of the old values, with its end time, and an update
 of the open row. A finding that a scan does not report stays as an open row with `present: false`.
 JAVV does not keep the pushes, so nothing can build these rows again. No I/O.
+
+The functions are steps (`query/cpu.py`): a push of 50,000 findings gives the event loop turns.
 """
 
+import hashlib
+import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -18,6 +22,7 @@ from typing import Any
 
 from backend.core.identifiers import hash_id
 from backend.models.envelope import SEVERITY_RANK, canonical_severity
+from backend.query.cpu import PAUSE_EVERY, Step
 from backend.services.merge import HUMAN_FIELDS
 from backend.snapshots.periods import OPEN_END, time_of
 
@@ -87,14 +92,18 @@ def _group_values(findings: list[Mapping[str, Any]]) -> dict[str, Any]:
 
 def host_rows(
     scan: Mapping[str, Any], findings: Iterable[Mapping[str, Any]]
-) -> dict[str, dict[str, Any]]:
+) -> Step[dict[str, dict[str, Any]]]:
     """The rows of a scan by their `finding_key`, with the fields that come from the scanner."""
     groups: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-    for finding in findings:
+    for n, finding in enumerate(findings, 1):
+        if n % PAUSE_EVERY == 0:
+            yield
         group = finding["vuln_id"], source_name(finding["source_package"])
         groups.setdefault(group, []).append(finding)
     rows: dict[str, dict[str, Any]] = {}
-    for (cve_id, source_package), group in groups.items():
+    for n, ((cve_id, source_package), group) in enumerate(groups.items(), 1):
+        if n % PAUSE_EVERY == 0:
+            yield
         key = hash_id(scan["cluster_id"], scan["host_id"], scan["scanner"], cve_id, source_package)
         rows[key] = {
             "kind": "finding",
@@ -110,14 +119,25 @@ def host_rows(
     return rows
 
 
+def result_digest(rows: Mapping[str, Mapping[str, Any]]) -> Step[str]:
+    """The same digest tells that a scan found the same rows (`host_rows`) as the one before it."""
+    digest = hashlib.sha256()
+    for n, key in enumerate(sorted(rows), 1):
+        if n % PAUSE_EVERY == 0:
+            yield
+        digest.update(json.dumps(rows[key], sort_keys=True).encode())
+    return digest.hexdigest()
+
+
 def compare_host_scan(
     scan: Mapping[str, Any],
-    findings: Iterable[Mapping[str, Any]],
+    rows: Mapping[str, dict[str, Any]],
     open_rows: Iterable[Mapping[str, Any]],
     left_over: Iterable[Mapping[str, Any]] = (),
-) -> HostChange:
-    """What the scan `scan` changes. `open_rows` are all open rows of its host and scanner. The
-    scan must be the newest one: a scan with a lower `scan_order` changes no row.
+) -> Step[HostChange]:
+    """What the scan `scan` changes. `rows` are its rows (`host_rows`), and `open_rows` are all open
+    rows of its host and scanner. The scan must be the newest one: a scan with a lower `scan_order`
+    changes no row.
 
     After a push that stopped, `left_over` are the copies that end at or after the time of that
     push. A copy whose open row did not change then counts beside that row."""
@@ -140,8 +160,9 @@ def compare_host_scan(
             change.ended.append(old | {"valid_to": at})
         change.updates[key] = update | {"valid_from": at}
 
-    seen = host_rows(scan, findings)
-    for key, row in seen.items():
+    for n, (key, row) in enumerate(rows.items(), 1):
+        if n % PAUSE_EVERY == 0:
+            yield
         old = current.get(key)
         if old is None:
             times = {"first_seen_at": at, "sla_clock_at": at, "valid_from": at}
@@ -154,7 +175,9 @@ def compare_host_scan(
             end(old, update | {"present": True})
         elif update:
             change.updates[key] = update
-    for key, old in current.items():
-        if key not in seen and (old["present"] or key in not_updated):
+    for n, (key, old) in enumerate(current.items(), 1):
+        if n % PAUSE_EVERY == 0:
+            yield
+        if key not in rows and (old["present"] or key in not_updated):
             end(old, {"present": False})
     return change

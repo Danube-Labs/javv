@@ -1,7 +1,9 @@
-"""POST /api/v1/ingest/scan — the hardened untrusted-input surface (M1, SEC-3/D38).
+"""POST /api/v1/ingest/scan (the scan of an image) and /ingest/host (the scan of a host, issue 1458)
+— the hardened untrusted-input surface (M1, SEC-3/D38). The two share each defense; `_Push` has
+what is different.
 
 Order of defenses: rate limit → bearer token (peppered-SHA-256 lookup, constant-time) → the scope
-of the token (images, issue 1458) → streamed compressed-size cap (Content-Length is never trusted)
+of the token (images or hosts) → streamed compressed-size cap (Content-Length is never trusted)
 → gzip decompression cap (zip bomb) → JSON depth cap → JSON parse → full-envelope `extra="forbid"`
 validation → token↔payload scope binding (a team-A token cannot push team-B data) →
 commit-then-cache writes. 401 is generic (no token-existence oracle); tokens are never logged.
@@ -13,9 +15,11 @@ import json
 import re
 import uuid
 import zlib
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import accumulate
-from typing import Any, TypedDict, cast
+from typing import Any, Required, TypedDict, cast
 
 import structlog
 from fastapi import APIRouter, HTTPException, Request
@@ -24,13 +28,20 @@ from pydantic import ValidationError
 
 from backend.core.auth import cannot_push, live_token
 from backend.core.errors import store_unavailable
-from backend.core.metrics import FINDINGS_WRITTEN, INGEST_ACCEPTED, INGEST_REJECTED
+from backend.core.metrics import (
+    FINDINGS_WRITTEN,
+    HOST_ROWS_WRITTEN,
+    HOST_SCANS_ACCEPTED,
+    INGEST_ACCEPTED,
+    INGEST_REJECTED,
+)
 from backend.core.rate_limit import SlidingWindowLimiter
-from backend.core.security import PUSH_IMAGES, hash_token, token_can
+from backend.core.security import PUSH_HOSTS, PUSH_IMAGES, hash_token, token_can
 from backend.core.settings import get_settings
 from backend.jobs.staleness import read_staleness_timers
-from backend.models.envelope import IngestEnvelope
+from backend.models.envelope import MAX_HOST_ID, HostEnvelope, IngestEnvelope, ScanEnvelope
 from backend.repositories.bulk import BulkError
+from backend.services.host_ingest import ingest_host as write_host_scan
 from backend.services.ingest import ingest_envelope
 from backend.services.ingest_failures import clean_text, record_ingest_failure
 from backend.services.scan_orders import max_allocated
@@ -43,6 +54,30 @@ class _Scope(TypedDict):
 
     cluster_id: str
     scanner: str
+
+
+class _Known(TypedDict, total=False):
+    """What a rejection can name: the scope, and the image or the host when the body gives it."""
+
+    scope: Required[_Scope]
+    image_ref: str
+    host_id: str
+
+
+@dataclass(frozen=True)
+class _Push[E: ScanEnvelope]:
+    """What is different between the push of an image and the push of a host."""
+
+    needs: str  # the scope that the token must have
+    envelope: type[E]
+    names: str  # the field that names the image or the host
+    stamp: str  # the field of the token with the time of its last push
+    commit: Callable[[Any, E], Awaitable[dict[str, Any]]]  # writes, and gives the answer
+
+    def known(self, scope: _Scope, name: Any) -> _Known:
+        """`name` is the image or the host. A body that is not valid can hold any value there."""
+        named = {self.names: name} if isinstance(name, str) else {}
+        return cast(_Known, {"scope": scope, **named})
 
 
 class _Rejection(HTTPException):
@@ -73,6 +108,7 @@ def _reject(
     scope: _Scope | None = None,
     record: str | None = None,
     image_ref: str | None = None,
+    host_id: str | None = None,
     **fields: Any,
 ) -> _Rejection:
     """Count + raise, and log a warning unless `warn=False`. `reason` is a bounded metric label
@@ -82,24 +118,18 @@ def _reject(
     `scope` = the rejection came after the token check. Only those are recorded for the
     failed-ingests table, so only they get a `failure_id`: the warning carries it and the record
     is written under it, which joins a table row to its log line. `record` is the table's Error
-    text when it says more than `detail`."""
+    text when it says more than `detail`. The table has a column for the image only, so its Error
+    text names the host."""
     INGEST_REJECTED.labels(reason=reason).inc()
     failure_id = None if scope is None else uuid.uuid4().hex
     if scope is not None:
         fields |= {"failure_id": failure_id, **scope}
+    if host_id is not None:
+        fields["host_id"] = host_id = clean_text(host_id)[:MAX_HOST_ID]
+        record = f"host {host_id}: {record or detail}"
     if warn:
         log.warning("ingest rejected", reason=reason, status=status, **fields)
     return _Rejection(status, detail, reason, record or detail, image_ref, failure_id)
-
-
-def _image_ref_of(parsed: Any) -> str | None:
-    """Best-effort image for a body that parsed but failed validation — untrusted, so only a
-    string is taken, and the recorder caps and strips it."""
-    if isinstance(parsed, dict):
-        ref = cast(dict[str, Any], parsed).get("image_ref")
-        if isinstance(ref, str):
-            return ref
-    return None
 
 
 def _first_error(exc: ValidationError) -> str:
@@ -144,7 +174,7 @@ def _mapping_refusal(exc: BulkError) -> str | None:
     return None
 
 
-async def _check_clock(client: Any, env: IngestEnvelope, scope: _Scope) -> None:
+async def _check_clock(client: Any, env: ScanEnvelope, known: _Known) -> None:
     """The scanner's clock decides `last_seen_at`, and so when a finding goes stale (issue 832).
     Ahead past the tolerance, the finding would stay open until that date; older than the
     cluster's staleness period, it would go stale on the next sweep."""
@@ -155,9 +185,8 @@ async def _check_clock(client: Any, env: IngestEnvelope, scope: _Scope) -> None:
             422,
             "clock_skew",
             "last_seen_at is ahead of the server's clock",
-            image_ref=env.image_ref,
             last_seen_at=env.last_seen_at.isoformat(),
-            scope=scope,
+            **known,
         )
     timers = await read_staleness_timers(client, cluster_id=env.cluster_id)
     if env.last_seen_at < now - timedelta(days=timers.freshness_days):
@@ -165,10 +194,9 @@ async def _check_clock(client: Any, env: IngestEnvelope, scope: _Scope) -> None:
             422,
             "clock_skew",
             "last_seen_at is older than the staleness period",
-            image_ref=env.image_ref,
             last_seen_at=env.last_seen_at.isoformat(),
             freshness_days=timers.freshness_days,
-            scope=scope,
+            **known,
         )
 
 
@@ -209,8 +237,41 @@ def _decompress_capped(raw: bytes, cap: int, scope: _Scope) -> bytes:
     return out
 
 
-async def _store_envelope(client: Any, env: IngestEnvelope, scope: _Scope) -> int:
-    """The checks that read the store, then the writes. Returns the findings written."""
+async def _commit_image(client: Any, env: IngestEnvelope) -> dict[str, Any]:
+    written = await ingest_envelope(client, env)
+    INGEST_ACCEPTED.labels(scanner=env.scanner).inc()
+    FINDINGS_WRITTEN.labels(scanner=env.scanner).inc(written)
+    # findings = the findings written to the cache (0 for a stale scan_order); entries = the rows
+    # of the scanner report, which repeat a finding once per file that holds it (issue 1076)
+    log.info(
+        "ingest committed",
+        scan_run_id=env.scan_run_id,
+        findings=written,
+        entries=len(env.findings),
+    )
+    return {"accepted": True, "findings": written, "commit": env.scan_run_id}
+
+
+async def _commit_host(client: Any, env: HostEnvelope) -> dict[str, Any]:
+    done = await write_host_scan(client, env)
+    HOST_SCANS_ACCEPTED.labels(scanner=env.scanner, result=done.result).inc()
+    HOST_ROWS_WRITTEN.labels(scanner=env.scanner).inc(done.written)
+    return {
+        "accepted": True,
+        "result": done.result,
+        "findings": done.rows,
+        "commit": env.scan_run_id,
+    }
+
+
+_IMAGE = _Push(PUSH_IMAGES, IngestEnvelope, "image_ref", "last_ingest_at", _commit_image)
+_HOST = _Push(PUSH_HOSTS, HostEnvelope, "host_id", "last_host_ingest_at", _commit_host)
+
+
+async def _store_envelope[E: ScanEnvelope](
+    client: Any, push: _Push[E], env: E, known: _Known
+) -> dict[str, Any]:
+    """The checks that read the store, then the writes. Returns the answer."""
     # the contract's "do not make up a value": an order above what scan-runs handed out would move
     # the pair's sequence past every real cycle, up to where scan-runs can allocate no more
     # (issue 831)
@@ -220,17 +281,16 @@ async def _store_envelope(client: Any, env: IngestEnvelope, scope: _Scope) -> in
             422,
             "unallocated_order",
             "scan_order was not handed out by POST /api/v1/scan-runs",
-            image_ref=env.image_ref,
             scan_order=env.scan_order,
             max_allocated=allocated,
-            scope=scope,
+            **known,
         )
 
-    await _check_clock(client, env, scope)
+    await _check_clock(client, env, known)
 
     structlog.contextvars.bind_contextvars(cluster_id=env.cluster_id, scanner=env.scanner)
     try:
-        written = await ingest_envelope(client, env)
+        return await push.commit(client, env)
     except BulkError as exc:
         refused = _mapping_refusal(exc)
         if refused is not None:  # the data can never be stored: a retry would fail the same way
@@ -239,21 +299,27 @@ async def _store_envelope(client: Any, env: IngestEnvelope, scope: _Scope) -> in
                 "invalid_envelope",
                 "envelope rejected: the store refused a field",
                 record=f"the store refused a field: {refused}",
-                image_ref=env.image_ref,
-                scope=scope,
+                **known,
             ) from exc
         raise _reject(
             503,
             "storage_error",
             "storage temporarily unavailable",
-            image_ref=env.image_ref,
-            scope=scope,
+            **known,
         ) from exc
-    return written
 
 
 @router.post("/scan", status_code=202)
 async def ingest_scan(request: Request) -> dict[str, Any]:
+    return await _ingest(request, _IMAGE)
+
+
+@router.post("/host", status_code=202)
+async def ingest_host(request: Request) -> dict[str, Any]:
+    return await _ingest(request, _HOST)
+
+
+async def _ingest(request: Request, push: _Push[Any]) -> dict[str, Any]:
     settings = get_settings()
     auth = request.headers.get("authorization", "")
     if not auth.startswith("Bearer ") or len(auth) > 512:
@@ -275,15 +341,15 @@ async def ingest_scan(request: Request) -> dict[str, Any]:
     token_doc_id, token = found
     scope = _Scope(cluster_id=token["cluster_id"], scanner=token["scanner"])
     try:
-        if not token_can(token, PUSH_IMAGES):  # before the body: this token can never push it
+        if not token_can(token, push.needs):  # before the body: this token can never push it
             raise _reject(
                 403,
                 "scope_mismatch",
-                cannot_push(PUSH_IMAGES),
+                cannot_push(push.needs),
                 push_scope=token["scope"],
                 scope=scope,
             )
-        return await _ingest_authenticated(request, client, token_doc_id, scope)
+        return await _ingest_authenticated(request, push, client, token_doc_id, scope)
     except _Rejection as exc:
         await record_ingest_failure(
             client,
@@ -301,7 +367,7 @@ async def ingest_scan(request: Request) -> dict[str, Any]:
 
 
 async def _ingest_authenticated(
-    request: Request, client: Any, token_doc_id: str, scope: _Scope
+    request: Request, push: _Push[Any], client: Any, token_doc_id: str, scope: _Scope
 ) -> dict[str, Any]:
     settings = get_settings()
     raw = await _read_capped(request, settings.ingest_max_compressed_bytes, scope)
@@ -326,33 +392,33 @@ async def _ingest_authenticated(
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
         raise _reject(400, "bad_json", "body is not valid JSON", scope=scope) from exc
     try:
-        env = IngestEnvelope.model_validate(parsed)
+        env = push.envelope.model_validate(parsed)
     except ValidationError as exc:
+        name = cast(dict[str, Any], parsed).get(push.names) if isinstance(parsed, dict) else None
         detail = f"envelope rejected: {exc.error_count()} error(s)"
         raise _reject(
             422,
             "invalid_envelope",
             detail,
             record=f"{detail}; first: {_first_error(exc)}",
-            image_ref=_image_ref_of(parsed),
             errors=exc.error_count(),
-            scope=scope,
+            **push.known(scope, name),
         ) from exc
 
+    known = push.known(scope, getattr(env, push.names))
     # authz binding (SEC-3): the token's scope must match the payload it pushes
     if env.cluster_id != scope["cluster_id"] or env.scanner != scope["scanner"]:
         raise _reject(
             403,
             "scope_mismatch",
             "token not valid for this cluster/scanner",
-            image_ref=env.image_ref,
             payload_cluster_id=env.cluster_id,
             payload_scanner=env.scanner,
-            scope=scope,
+            **known,
         )
 
     try:
-        written = await _store_envelope(client, env, scope)
+        answer = await _store_envelope(client, push, env, known)
     except TransportError as exc:
         if not store_unavailable(exc):
             raise
@@ -361,21 +427,9 @@ async def _ingest_authenticated(
             503,
             "storage_error",
             "storage temporarily unavailable",
-            image_ref=env.image_ref,
             error=type(exc).__name__,
-            scope=scope,
+            **known,
         ) from exc
-
-    INGEST_ACCEPTED.labels(scanner=env.scanner).inc()
-    FINDINGS_WRITTEN.labels(scanner=env.scanner).inc(written)
-    # findings = the findings written to the cache (0 for a stale scan_order); entries = the rows
-    # of the scanner report, which repeat a finding once per file that holds it (issue 1076)
-    log.info(
-        "ingest committed",
-        scan_run_id=env.scan_run_id,
-        findings=written,
-        entries=len(env.findings),
-    )
 
     # server-side timestamp — the scanner-down guard must not be gameable by a client clock (M-3);
     # this records when the backend last accepted a push, not the scanner's self-reported scan
@@ -386,9 +440,9 @@ async def _ingest_authenticated(
         await client.update(
             index="system-tokens",
             id=token_doc_id,
-            body={"doc": {"last_ingest_at": datetime.now(UTC).isoformat()}},
+            body={"doc": {push.stamp: datetime.now(UTC).isoformat()}},
             params={"retry_on_conflict": "3"},
         )
     except ConflictError:
-        log.warning("last_ingest_at stamp lost a write race — a racer stamped fresher")
-    return {"accepted": True, "findings": written, "commit": env.scan_run_id}
+        log.warning("push time not written: a racer stamped a newer one", field=push.stamp)
+    return answer

@@ -30,11 +30,12 @@ from backend.core.settings import get_settings
 from backend.decisions.lifecycle import DecisionPayload, create_decision
 from backend.jobs import periods_sync, report_drain
 from backend.main import create_app
-from backend.models.envelope import IngestEnvelope
+from backend.models.envelope import HostEnvelope, IngestEnvelope
 from backend.query import as_of_t
 from backend.query.as_of import register_as_of_t
 from backend.query.as_of_t import AsOfTQuery
 from backend.query.search import SearchFilters
+from backend.services.host_ingest import ingest_host
 from backend.services.ingest import ingest_envelope
 from backend.services.ingest_failures import record_ingest_failure
 from backend.snapshots.period_build import build_image
@@ -413,13 +414,8 @@ async def test_a_read_that_refuses_a_past_time_is_on_the_list(
         assert (await http.get(path, params={**params, **at})).status_code == status, read
 
 
-async def test_a_scan_with_no_change_writes_two_documents_for_each_finding(
-    answers: list[int], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A row in the scan history and an update of the current finding, by design. The other two are
-    the scan and its image. A change of this number is a decision, not a detail. The records of the
-    scan order and of the period rows are requests of their own, whose number does not grow."""
-    client = AsyncOpenSearch(hosts=[OS_URL])
+def _documents(client: AsyncOpenSearch, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The documents of each bulk request and of each `update_by_query` of `client`."""
     written: list[int] = []
     real_bulk, real_update = client.bulk, client.update_by_query
 
@@ -435,6 +431,17 @@ async def test_a_scan_with_no_change_writes_two_documents_for_each_finding(
 
     monkeypatch.setattr(client, "bulk", bulk)
     monkeypatch.setattr(client, "update_by_query", update_by_query)
+    return written
+
+
+async def test_a_scan_with_no_change_writes_two_documents_for_each_finding(
+    answers: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row in the scan history and an update of the current finding, by design. The other two are
+    the scan and its image. A change of this number is a decision, not a detail. The records of the
+    scan order and of the period rows are requests of their own, whose number does not grow."""
+    client = AsyncOpenSearch(hosts=[OS_URL])
+    written = _documents(client, monkeypatch)
     requests: set[int] = set()
     for findings in (30, 120):
         cluster = f"c-grow-{uuid.uuid4().hex[:8]}"
@@ -447,6 +454,53 @@ async def test_a_scan_with_no_change_writes_two_documents_for_each_finding(
         requests.add(len(answers))
     await client.close()
     assert len(requests) == 1, requests
+
+
+async def test_the_scan_of_a_host_with_no_change_writes_no_row(
+    answers: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The two documents are the record of the scan and the state row of the host. A push with a
+    change also writes the state row before its rows. The number of requests does not grow with the
+    findings, also when each row changes."""
+    client = AsyncOpenSearch(hosts=[OS_URL])
+    written = _documents(client, monkeypatch)
+    requests: dict[str, set[int]] = {"changed": set(), "unchanged": set()}
+    for findings in (30, 120):
+        cluster = f"c-grow-{uuid.uuid4().hex[:8]}"
+        for order, scan, result in (
+            (1, "a", "changed"),
+            (2, "b", "changed"),
+            (3, "b", "unchanged"),
+        ):
+            entry = {"vuln_id": "CVE-2026-1", "package_name": "p", "package_version": scan}
+            entries = [
+                entry | {"source_package": f"s-{n}", "severity": "LOW"} for n in range(findings)
+            ]
+            env = HostEnvelope.model_validate(
+                {
+                    "schema_version": 1,
+                    "cluster_id": cluster,
+                    "scanner": "trivy",
+                    "host_id": "node-1",
+                    "scan_run_id": f"run-{order}",
+                    "scan_order": order,
+                    "last_seen_at": (FIRST_SCAN + timedelta(hours=order)).isoformat(),
+                    "findings": entries,
+                }
+            )
+            answers.clear()
+            written.clear()
+            assert (await ingest_host(client, env)).result == result
+            # a changed row: a copy of the old one, and an update of the open one
+            rows = {1: findings, 2: 2 * findings, 3: 0}[order]
+            assert sum(written) == rows + (3 if rows else 2)
+            if order > 1:  # the first push makes the indices
+                requests[result].add(len(answers))
+    await client.close()
+    assert {result: len(numbers) for result, numbers in requests.items()} == {
+        "changed": 1,
+        "unchanged": 1,
+    }, requests
 
 
 async def test_the_export_of_the_report_job_reads_the_period_rows_in_pages(

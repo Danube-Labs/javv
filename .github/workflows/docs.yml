@@ -15,6 +15,7 @@ on:
       - docs/runbooks/*.md
       - docs/use/**
       - docs/ingest-envelope.schema.json
+      - docs/ingest-host.schema.json
       - SECURITY.md
       - CHANGELOG.md
       - README.md

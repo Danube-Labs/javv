@@ -138,9 +138,10 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   parts. The operator did not decide yet about the permission to start pods in a monitored
   cluster. Issues 1459 and 1460 wait for that decision.
 - Issue 1458, the store and the push for host scans: comment 8251213135 has the plan in five slices.
-  - PR 1477 (slice 1): the two indices and the functions for their rows. No code writes the
-    indices before slice 3.
-  - Slice 2: a token has a scope (images, hosts, or the two), and each scanner route checks it.
+  - PR 1477 (slice 1): the two indices and the functions for their rows.
+  - PR 1479 (slice 2): a token has a scope (images, hosts, or the two), and each scanner route checks it.
+  - Slice 3: `POST /api/v1/ingest/host` takes the scan of a host and writes its rows.
+  - Slices 4 and 5 are open: the hosts of a scan cycle, and the choice in the window for a new token.
 
 Apart from this, the operator chooses the next step from the tables below.
 

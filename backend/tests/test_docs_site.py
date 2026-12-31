@@ -78,6 +78,7 @@ PAGES = {
 # Files the pages link to, published as they are.
 FILES = {
     "docs/ingest-envelope.schema.json",
+    "docs/ingest-host.schema.json",
     "versions.yaml",
     "deploy/compose/compose.yaml",
 }

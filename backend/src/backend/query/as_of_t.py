@@ -54,6 +54,7 @@ from opensearchpy import AsyncOpenSearch, NotFoundError
 
 from backend.core.metrics import PAST_TIME_COPIES_NOT_KEPT, PAST_TIME_HISTORY_READS
 from backend.core.settings import get_settings
+from backend.core.step_times import StepTimes
 from backend.decisions.projection import project
 from backend.models.envelope import SEVERITY_RANK, canonical_severity
 from backend.query.aggs import (
@@ -159,7 +160,7 @@ def _rss_mib() -> float | None:
     return round(pages * os.sysconf("SC_PAGE_SIZE") / 2**20, 1)
 
 
-class _Steps:
+class _Steps(StepTimes):
     """The step times of one read at a past T, for its `past-time read` line (issue 1318). The
     request line has only the total, and a deployment's log must name the slow step. A time is
     wall time, so it also holds the wait for the event loop while other reads of the screen run.
@@ -172,13 +173,10 @@ class _Steps:
     failed read would stay for the life of the backend (issue 1371)."""
 
     def __init__(self, read: str, cluster_id: str, t: datetime) -> None:
+        super().__init__()
         self.read = read
         self.cluster_id = cluster_id
         self.t = t
-        self.started = time.perf_counter()
-        self.ms: dict[
-            str, float
-        ] = {}  # only the steps that ran, so a missing field means "not run"
         self.pairs = 0
         self.rows = 0
         self.runs: int | None = None  # only a read whose rows come from a rebuild of the history
@@ -232,11 +230,8 @@ class _Steps:
     @contextmanager
     def step(self, name: str) -> Iterator[None]:
         self.announce()
-        started = time.perf_counter()
-        try:
+        with super().step(name):
             yield
-        finally:
-            self.ms[name] = self.ms.get(name, 0.0) + (time.perf_counter() - started) * 1000
 
     def _write_end_line(self) -> None:
         log.info(
@@ -246,7 +241,6 @@ class _Steps:
             as_of=self.t.isoformat(),
             rows=self.rows,
             pairs=self.pairs,
-            total_ms=round((time.perf_counter() - self.started) * 1000, 1),
             shared=self.shared,
             kept=self.kept_age_s is not None,
             path=self.path,
@@ -257,7 +251,7 @@ class _Steps:
             **({} if self.wait_ms is None else {"wait_ms": round(self.wait_ms, 1)}),
             **({} if self.kept_age_s is None else {"kept_age_s": round(self.kept_age_s, 1)}),
             **({} if self.runs is None else {"runs": self.runs}),
-            **{f"{name}_ms": round(ms, 1) for name, ms in self.ms.items()},
+            **self.fields(),
         )
 
 

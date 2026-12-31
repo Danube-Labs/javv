@@ -34,6 +34,8 @@ const HISTORY_FAMILIES = [
   'javv-inventory-runs',
   'javv-ingest-failures',
   'javv-finding-periods',
+  'javv-host-scans',
+  'javv-host-findings',
   'system-audit-log',
   'javv-metrics',
 ] as const

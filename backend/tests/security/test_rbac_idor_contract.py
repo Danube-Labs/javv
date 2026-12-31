@@ -344,6 +344,7 @@ EXEMPT_ROUTE_PATHS: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/auth/logout"),  # session regime (test_auth_routes)
         ("POST", "/auth/password"),  # session regime + must_change escape hatch
         ("POST", "/api/v1/ingest/scan"),  # machine token + SEC-3 binding (test_ingest_route)
+        ("POST", "/api/v1/ingest/host"),  # the same for the scan of a host (test_host_ingest)
         ("POST", "/api/v1/scan-runs"),  # machine token (test_scan_orders route tests)
         # M8a slice 2 — machine token + SEC-3 binding: the manifest is always for the token's own
         # cluster; written_count is counted server-side, never client-reported (test_inventory_runs)
@@ -521,6 +522,7 @@ _NOT_SESSION_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/readyz"),
         ("GET", "/metrics"),
         ("POST", "/api/v1/ingest/scan"),
+        ("POST", "/api/v1/ingest/host"),
         ("GET", "/api/v1/scan-scope"),
         ("POST", "/api/v1/scan-runs"),
         ("POST", "/api/v1/inventory-runs"),
@@ -533,6 +535,7 @@ _NOT_SESSION_ROUTES: frozenset[tuple[str, str]] = frozenset(
 # counter of `scan_order` (test_scan_orders)
 _SCANNER_ROUTE_NEEDS: dict[tuple[str, str], str | None] = {
     ("POST", "/api/v1/ingest/scan"): PUSH_IMAGES,
+    ("POST", "/api/v1/ingest/host"): PUSH_HOSTS,
     ("GET", "/api/v1/scan-scope"): PUSH_IMAGES,
     ("POST", "/api/v1/inventory-runs"): PUSH_IMAGES,
     ("POST", "/api/v1/scan-runs"): None,

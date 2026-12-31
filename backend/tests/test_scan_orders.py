@@ -135,6 +135,26 @@ async def test_forward_self_heal_continues_above_committed_orders(
 
 
 @requires_opensearch
+async def test_the_self_heal_also_reads_the_scans_of_the_hosts(
+    real_os: tuple[AsyncOpenSearch, str],
+) -> None:
+    """Images and hosts share the counter (issue 1458). A cluster can send only hosts."""
+    client, prefix = real_os
+    newest = {"cluster-aaaa": (3, 8), "cluster-bbbb": (8, 3), "cluster-cccc": (None, 8)}
+    for cluster, orders in newest.items():
+        for series, order in zip(("javv-scan-events", "javv-host-scans"), orders, strict=True):
+            if order is not None:
+                await client.index(
+                    index=f"{prefix}{series}-{cluster}-000001",
+                    body={"scanner": "trivy", "scan_order": order, "cluster_id": cluster},
+                    params={"refresh": "true"},
+                )
+    for cluster in newest:
+        assert await allocate_scan_order(client, cluster, "trivy", prefix=prefix) == 9, cluster
+        assert await allocate_scan_order(client, cluster, "grype", prefix=prefix) == 1, cluster
+
+
+@requires_opensearch
 async def test_self_heal_floor_is_exact_for_giant_pre_d45_orders(
     real_os: tuple[AsyncOpenSearch, str],
 ) -> None:
