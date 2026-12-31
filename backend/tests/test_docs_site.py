@@ -79,6 +79,7 @@ PAGES = {
 FILES = {
     "docs/ingest-envelope.schema.json",
     "docs/ingest-host.schema.json",
+    "docs/ingest-host-run.schema.json",
     "versions.yaml",
     "deploy/compose/compose.yaml",
 }

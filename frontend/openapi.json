@@ -11238,6 +11238,29 @@
         ]
       }
     },
+    "/api/v1/ingest/host-run": {
+      "post": {
+        "operationId": "ingest_host_run_api_v1_ingest_host_run_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Ingest Host Run Api V1 Ingest Host Run Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ingest Host Run",
+        "tags": [
+          "ingest"
+        ]
+      }
+    },
     "/api/v1/ingest/scan": {
       "post": {
         "operationId": "ingest_scan_api_v1_ingest_scan_post",

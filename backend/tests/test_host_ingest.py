@@ -22,6 +22,7 @@ from opensearchpy import AsyncOpenSearch, NotFoundError
 from opensearchpy.exceptions import ConnectionError as OSConnectionError
 from pydantic import ValidationError
 
+from backend.core import key_lock
 from backend.core.bootstrap import INDEX_TEMPLATES
 from backend.core.metrics import (
     HOST_ROWS_WRITTEN,
@@ -338,12 +339,18 @@ REFUSED: list[tuple[str, bytes, dict[str, Any], int, str, str]] = [
 
 
 async def _refused(
-    store: FakeStore, token: str, body: bytes, logs: list[Any], status: int, reason: str
+    store: FakeStore,
+    token: str,
+    body: bytes,
+    logs: list[Any],
+    status: int,
+    reason: str,
+    path: str = "host",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Sends a push that the route must refuse. Gives its warning and its failure record."""
     count = INGEST_REJECTED.labels(reason=reason)._value
     before = count.get()
-    r = await _post(store, token, body)
+    r = await _post(store, token, body, path)
     assert (r.status_code, count.get()) == (status, before + 1)
     (line,) = [e for e in logs if e["event"] == "ingest rejected"]
     (write,) = store.indexed
@@ -537,7 +544,8 @@ async def test_the_first_scan_writes_its_rows_its_record_and_its_state(
     assert datetime.now(UTC) - arrived < timedelta(minutes=1)
     assert record == host | system | counts | {
         "@timestamp": _at(3),
-        "kind": "scan",
+        "kind": "host",
+        "state": "scanned",
         "scan_run_id": "run-3",
         "scan_order": 3,
         "scanner_version": "0.124.0",
@@ -657,7 +665,7 @@ async def test_a_host_with_more_rows_than_a_page(
     store: AsyncOpenSearch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(host_ingest, "_PAGE", 7)
-    monkeypatch.setattr(host_ingest, "_ROWS_PER_REQUEST", 5)
+    monkeypatch.setattr(host_ingest, "ROWS_PER_SHORT_BULK", 5)
     many = [_finding(f"source-{n}", f"package-{n}") for n in range(23)]
     real_bulk = store.bulk
     sizes: list[int] = []
@@ -711,7 +719,7 @@ async def test_a_push_waits_for_the_one_before_it(store: AsyncOpenSearch) -> Non
     done = await asyncio.gather(*(ingest_host(store, env) for _ in range(4)))
     assert sorted(d.result for d in done) == ["changed", "unchanged", "unchanged", "unchanged"]
     # no lock stays for a host with no push. A case that failed before this one can hold its own
-    assert not [key for key in host_ingest._locks if key.startswith(CLUSTER)]
+    assert not [key for key in key_lock._locks if CLUSTER in key]
     await _assert_rows(store, _at(1), env)
 
 

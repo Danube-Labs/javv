@@ -48,6 +48,18 @@ HOST_ROWS_WRITTEN = Counter(
     ["scanner"],
 )
 
+HOST_RUN_HOSTS = Counter(
+    "javv_host_run_hosts_total",
+    "Hosts of the scan cycles, by their state",
+    ["scanner", "state"],  # scanned | not_scanned | not_supported
+)
+HOST_RUN_PUSH_MISSING = Counter(
+    "javv_host_run_push_missing_total",
+    "Hosts that the scanner reported as scanned, with no scan in JAVV. They count as not_scanned"
+    " too",
+    ["scanner"],
+)
+
 PERIOD_WRITE_FAILURES = Counter(
     "javv_period_write_failures_total",
     "Steps of the ingest that could not write the period rows of a scan (issue 1429). The push is"
@@ -233,6 +245,8 @@ __all__ = [
     "EXPORT_ROWS",
     "FINDINGS_WRITTEN",
     "HOST_ROWS_WRITTEN",
+    "HOST_RUN_HOSTS",
+    "HOST_RUN_PUSH_MISSING",
     "HOST_SCANS_ACCEPTED",
     "HTTP_REQUEST_DURATION",
     "INGEST_ACCEPTED",

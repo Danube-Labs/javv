@@ -19,22 +19,20 @@ rows. Only a request that lands after the next scan can put old values into the 
 between two scans is much longer than a request waits.
 """
 
-import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
-from weakref import WeakValueDictionary
 
 import structlog
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
-from backend.core.identifiers import hash_id
+from backend.core.key_lock import lock_for
 from backend.core.step_times import StepTimes
 from backend.models.envelope import HostEnvelope
 from backend.query.cpu import run_cpu
 from backend.query.paging import search_to_exhaustion
-from backend.repositories.bulk import bulk_write_pairs, update_pair
+from backend.repositories.bulk import ROWS_PER_SHORT_BULK, bulk_write_pairs, update_pair
 from backend.services.aliases import ensure_write_alias
 from backend.services.ingest import count_findings
 from backend.snapshots.host_rows import (
@@ -42,6 +40,7 @@ from backend.snapshots.host_rows import (
     HOST_SCANS_SERIES,
     HostChange,
     compare_host_scan,
+    host_record_id,
     host_rows,
     result_digest,
 )
@@ -51,11 +50,6 @@ from backend.snapshots.periods import OPEN_END, period_id, time_of
 log = structlog.get_logger()
 
 _PAGE = 10_000
-# the client makes the body of a request with no turn for the event loop, so a request is small
-_ROWS_PER_REQUEST = 5_000
-# one push at a time for each host and scanner: a push compares with the rows that the one before it
-# wrote. JAVV runs one backend. The dictionary drops a lock that no push holds
-_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 @dataclass(frozen=True)
@@ -71,8 +65,8 @@ async def ingest_host(
     """Write the scan of one host. `prefix` isolates index names (tests only)."""
     steps = StepTimes()
     names = {"host_id": env.host_id, "scan_run_id": env.scan_run_id}
-    key = f"{prefix}{env.cluster_id}:{env.host_id}:{env.scanner}"
-    lock = _locks.setdefault(key, asyncio.Lock())
+    # a push compares with the rows that the one before it wrote
+    lock = lock_for(f"host:{prefix}{env.cluster_id}:{env.host_id}:{env.scanner}")
     with steps.step("wait"):
         await lock.acquire()
     try:
@@ -146,7 +140,8 @@ async def _write_scan(
         **system,
         **counts,
         "ingested_at": datetime.now(UTC).isoformat(),
-        "kind": "scan",
+        "kind": "host",
+        "state": "scanned",
         "scan_run_id": env.scan_run_id,
         "scan_order": env.scan_order,
         "scanner_version": env.scanner_version,
@@ -158,12 +153,12 @@ async def _write_scan(
         "schema_version": env.schema_version,
     }
     with steps.step("record"):
-        record_id = hash_id(env.scan_run_id, env.host_id, env.scanner)
+        record_id = host_record_id(env.scan_run_id, env.host_id, env.scanner)
         # the same scan again replaces its record. But when it is late by now, its first record
         # stays: the rows had that scan
-        op = "create" if result == "late" else "index"
-        line = {op: {"_index": records, "_id": record_id, "require_alias": True}}
-        await bulk_write_pairs(client, [(line, record)], skip_conflicts=True)
+        if result != "late" or not await _has_scan(client, records, env, record_id):
+            line = {"index": {"_index": records, "_id": record_id, "require_alias": True}}
+            await bulk_write_pairs(client, [(line, record)])
         if result != "late":
             new_state = {
                 **host,
@@ -178,6 +173,23 @@ async def _write_scan(
             await _write_state(client, index, env, new_state)
     written = len(change.new) + len(change.ended) + len(change.updates)
     return HostScanResult(result, len(rows), written), change
+
+
+async def _has_scan(
+    client: AsyncOpenSearch, records: str, env: HostEnvelope, record_id: str
+) -> bool:
+    """True when the host has the record of a scan in this cycle. The record can also tell that
+    nobody scanned the host (`services/host_run.py`): a late scan replaces that one."""
+    scan = [
+        {"term": {"cluster_id": env.cluster_id}},
+        {"ids": {"values": [record_id]}},
+        {"term": {"state": "scanned"}},
+    ]
+    index = f"{records}-*"  # the index can roll over in a cycle
+    await client.indices.refresh(index=index)
+    body = {"size": 1, "query": {"bool": {"filter": scan}}, "_source": False}
+    found = await client.search(index=index, body=body, params=ALL_SHARDS)
+    return bool(found["hits"]["hits"])
 
 
 def _state_id(env: HostEnvelope) -> str:
@@ -237,6 +249,6 @@ async def _write_rows(client: AsyncOpenSearch, index: str, change: HostChange) -
 
     rows = [(line("create", row["finding_key"]), row) for row in change.new]
     rows += [(line("index", period_id(row)), row) for row in change.ended]
-    await bulk_write_pairs(client, rows, per_request=_ROWS_PER_REQUEST)
+    await bulk_write_pairs(client, rows, per_request=ROWS_PER_SHORT_BULK)
     updates = [update_pair(index, key, fields) for key, fields in change.updates.items()]
-    await bulk_write_pairs(client, updates, per_request=_ROWS_PER_REQUEST)
+    await bulk_write_pairs(client, updates, per_request=ROWS_PER_SHORT_BULK)

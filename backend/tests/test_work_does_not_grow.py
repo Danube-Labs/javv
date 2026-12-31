@@ -30,12 +30,13 @@ from backend.core.settings import get_settings
 from backend.decisions.lifecycle import DecisionPayload, create_decision
 from backend.jobs import periods_sync, report_drain
 from backend.main import create_app
-from backend.models.envelope import HostEnvelope, IngestEnvelope
+from backend.models.envelope import HostEnvelope, HostRun, IngestEnvelope
 from backend.query import as_of_t
 from backend.query.as_of import register_as_of_t
 from backend.query.as_of_t import AsOfTQuery
 from backend.query.search import SearchFilters
 from backend.services.host_ingest import ingest_host
+from backend.services.host_run import close_host_run
 from backend.services.ingest import ingest_envelope
 from backend.services.ingest_failures import record_ingest_failure
 from backend.snapshots.period_build import build_image
@@ -501,6 +502,40 @@ async def test_the_scan_of_a_host_with_no_change_writes_no_row(
         "changed": 1,
         "unchanged": 1,
     }, requests
+
+
+async def test_the_end_of_a_host_cycle_writes_one_record_for_each_host(
+    answers: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And one for the cycle. The number of requests does not grow with the hosts."""
+    client = AsyncOpenSearch(hosts=[OS_URL])
+    written = _documents(client, monkeypatch)
+    cluster = f"c-grow-{uuid.uuid4().hex[:8]}"
+    requests: list[int] = []
+    for order, hosts in ((1, 1), (2, 30), (3, 120)):  # the first one makes the index
+        run = HostRun.model_validate(
+            {
+                "schema_version": 1,
+                "cluster_id": cluster,
+                "scanner": "trivy",
+                "scan_run_id": f"run-{order}",
+                "scan_order": order,
+                "last_seen_at": FIRST_SCAN.isoformat(),
+                "hosts": [
+                    {"host_id": f"node-{n}", "state": "scanned"}
+                    if n % 2  # JAVV looks for the scan of each one
+                    else {"host_id": f"node-{n}", "state": "not_scanned", "reason": "tainted"}
+                    for n in range(hosts)
+                ],
+            }
+        )
+        answers.clear()
+        written.clear()
+        await close_host_run(client, run)
+        assert sum(written) == hosts + 1
+        requests.append(len(answers))
+    await client.close()
+    assert requests[1] == requests[2], requests
 
 
 async def test_the_export_of_the_report_job_reads_the_period_rows_in_pages(

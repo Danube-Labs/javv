@@ -193,7 +193,7 @@ The report drain writes one line when an export ends. Each line gives `report_id
 |---|---|---|
 | `JAVV_INGEST_MAX_COMPRESSED_BYTES` | `10485760` (10 MiB) | The largest push as it arrives, still compressed. The backend counts the bytes while it reads them. |
 | `JAVV_INGEST_MAX_BODY_BYTES` | `62914560` (60 MiB) | The largest push after decompression. This limit stops a zip bomb. |
-| `JAVV_INGEST_RATE_LIMIT_PER_MINUTE` | `120` | Pushes for each token in one minute. The scans of images and of hosts count together. |
+| `JAVV_INGEST_RATE_LIMIT_PER_MINUTE` | `120` | Pushes for each token in one minute. The scans of images, the scans of hosts and the ends of host cycles count together. |
 | `JAVV_INGEST_FUTURE_TOLERANCE_MINUTES` | `15` | How far ahead of the backend's clock a scan time (`last_seen_at`) can be. A push with a later time gets 422 (`clock_skew`): with it, the finding would stay open until that date. A scan time older than the cluster's staleness period also gets 422, so a wrong clock cannot make findings stale either. |
 
 ### Triage, search and exports
@@ -775,7 +775,8 @@ JAVV keeps these settings as data in OpenSearch, in the `system-config` index.
 - JAVV refuses a window that is not longer than the scanner-down timer of the cluster
   ([Staleness](#staleness)), with 422. The sweep never uses a window shorter than that timer. Thus
   an outage that is only long enough to make findings stale never retires a cluster.
-- The silence starts at the newest accepted scan, of an image or of a host. For a cluster that
+- The silence starts at the newest accepted scan, of an image or of a host. The end of a scan cycle
+  of hosts counts too. For a cluster that
   never sent a scan, it starts when JAVV made its first token. When a cluster returns from retirement, JAVV writes `returned_at`
   on the record, and the silence starts again from that time. Thus the next sweep does not retire
   the cluster again at once.

@@ -16,6 +16,7 @@ on:
       - docs/use/**
       - docs/ingest-envelope.schema.json
       - docs/ingest-host.schema.json
+      - docs/ingest-host-run.schema.json
       - SECURITY.md
       - CHANGELOG.md
       - README.md

@@ -12,7 +12,8 @@ the packages of a machine.
 - For a Docker host, use the tested containers of
   [Scan a Docker Compose host](../deploy/docker/README.md).
 - The machine-readable schema is **[`ingest-envelope.schema.json`](ingest-envelope.schema.json)**.
-  For the scan of a host, it is **[`ingest-host.schema.json`](ingest-host.schema.json)**.
+  For the scan of a host, it is **[`ingest-host.schema.json`](ingest-host.schema.json)**. For the end
+  of a scan cycle of hosts, it is **[`ingest-host-run.schema.json`](ingest-host-run.schema.json)**.
 - JAVV makes each schema from the model that the backend uses to validate each push.
 - A CI test compares the two, and a second CI test compares the field tables on this page with the
   model. Thus the schemas and this page always agree with the backend.
@@ -116,8 +117,8 @@ JAVV.
   header `Content-Encoding: gzip`. The limit is 100,000 findings for each envelope.
 - **Keep the JSON 64 levels deep or less.** JAVV refuses a body with objects and arrays nested
   deeper than 64 levels. The reply is `400`. An envelope needs about 8 levels.
-- **Compress only the envelopes.** Only `POST /api/v1/ingest/scan` and `POST /api/v1/ingest/host`
-  accept `Content-Encoding: gzip`.
+- **Compress only the envelopes.** Only `POST /api/v1/ingest/scan`, `POST /api/v1/ingest/host` and
+  `POST /api/v1/ingest/host-run` accept `Content-Encoding: gzip`.
   `POST /api/v1/inventory-runs` gets `400` for a compressed body.
 - **Keep the token secret.** Do not write the token in a log or in the envelope.
 
@@ -271,6 +272,30 @@ send that prefix. See [Push the scan of a host](#push-the-scan-of-a-host).
 | `host.findings[].epss` | optional | number or null | 0 to 1 | The EPSS probability. Default: `null`. |
 | `host.findings[].kev` | optional | boolean | | `true` when the vulnerability is in the CISA list of known exploited vulnerabilities. Default: `false`. |
 
+### Body of the end of a host cycle
+
+The body of `POST /api/v1/ingest/host-run`. In this table, `run.` is in front of each field name. Do not
+send that prefix. See [Push the scan of a host](#push-the-scan-of-a-host).
+
+| Field | Level | Type | Limits | Meaning and example |
+|---|---|---|---|---|
+| `run.schema_version` | required | integer | `1` | The version of this body. |
+| `run.cluster_id` | required | string | Lowercase letters, digits and hyphens, 8 to 64 characters, not a hyphen first | The ID of your environment. It must be the cluster of the token. |
+| `run.scanner` | required | string | `trivy` or `grype` | The scanner of the cycle. It must be the scanner of the token. |
+| `run.scan_run_id` | required | string | 1 to 128 characters | The `scan_run_id` of the cycle, as in the envelope of each host. |
+| `run.scan_order` | required | integer | 0 or more. Not larger than the last value from `POST /api/v1/scan-runs`. | The `scan_order` of the cycle, as in the envelope of each host. |
+| `run.last_seen_at` | required | string | A date and time with a time zone | The time of the scan, as in the envelope of each host. |
+| `run.hosts` | required | array of objects | 1 to 10,000 items. Each host one time only. | All the hosts of the cycle, also the ones with no scan. |
+| `run.hosts[].host_id` | required | string | 1 to 253 characters. Letters, digits and `.`, `_`, `-`, and a letter or digit first. | The name of the host, as in its envelope. |
+| `run.hosts[].state` | required | string | `scanned`, `not_scanned` or `not_supported` | `scanned`: you scanned the host and sent its push. Send it also when JAVV refused that push. `not_scanned`: the host can have a scan, but this cycle made none. `not_supported`: the scanner cannot read the packages of this host. |
+| `run.hosts[].reason` | optional | string or null | 1 to 64 characters. Lowercase letters, digits and `_`, and a letter first. | A short code for the cause. Send it for each host that is not `scanned`, and only for these. Do not send `push_missing`: only JAVV gives this code. Default: `null`. Examples: `tainted`, `not_ready`, `no_package_database`. |
+| `run.hosts[].host_group` | optional | string or null | 1 to 256 characters | The group of the host. Default: `null`. |
+| `run.hosts[].os` | optional | string or null | 256 characters at most | The operating system. Default: `null`. |
+| `run.hosts[].kernel` | optional | string or null | 256 characters at most | The kernel that runs. Default: `null`. |
+
+JAVV uses `host_group`, `os` and `kernel` only for a host with no scan. A scanned host has them from its
+envelope.
+
 ## Push the scan of a host
 
 A host is a machine with packages of its own, for example a Kubernetes node. JAVV stores the scans of
@@ -280,10 +305,13 @@ hosts, but this release has no screen that shows them.
    kinds of scan. Only the API and the command line can make it now
    ([The scope of a scanner token](API.md#the-scope-of-a-scanner-token)).
 2. **Start the cycle** with `POST /api/v1/scan-runs`, as for images. Images and hosts share the
-   sequence of `scan_order`.
+   sequence of `scan_order`. Choose a new `scan_run_id` for each cycle.
 3. **Push one envelope for each host** with `POST /api/v1/ingest/host`. The reply is `202` with
    `{"accepted", "result", "findings", "commit"}`
    ([Ingest the scan of a host](API.md#ingest-the-scan-of-a-host)).
+4. **Complete the cycle** with `POST /api/v1/ingest/host-run`, after the reply to the last push. Send
+   all the hosts, each with its state
+   ([Close a scan cycle of hosts](API.md#close-a-scan-cycle-of-hosts)).
 
 The rules of the images for the clock, the severity word, the size, the token and the repeat of a push
 also apply here. These rules are different:
@@ -297,6 +325,12 @@ also apply here. These rules are different:
 - **Send only the kernel that runs.** Leave out the findings of the other installed kernels, and send
   their number in `left_out`.
 - **Do not send counts.** JAVV counts the rows itself.
+- **Send each host in step 4, also a host with no scan.** If a host is not in the list, JAVV cannot tell
+  you that nobody scanned it.
+- **Send the complete list the first time.** After JAVV accepted step 4, a second call for the cycle
+  changes nothing. The next cycle corrects a wrong list.
+- **Do not send step 4 when the script has no complete list of the hosts.** A list with some of the
+  hosts looks like a cluster that lost the others.
 - **Do not send an inventory run for hosts.** `POST /api/v1/inventory-runs` is for images only.
 
 This example is a complete envelope with two findings of one source package. JAVV makes one row from
@@ -341,6 +375,28 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
       "fixable": true,
       "fixed_version": "3.0.13-0ubuntu3.2"
     }
+  ]
+}
+EOF
+```
+
+This example completes the cycle of the example before it. The cycle has three hosts, and one of them has
+a scan.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  https://javv.example/api/v1/ingest/host-run -d @- <<EOF
+{
+  "schema_version": 1,
+  "cluster_id": "my-nomad-fleet-01",
+  "scanner": "trivy",
+  "scan_run_id": "hosts-2026-07-10-a",
+  "scan_order": $ORDER,
+  "last_seen_at": "2026-07-10T12:00:00Z",
+  "hosts": [
+    {"host_id": "worker-1", "state": "scanned"},
+    {"host_id": "worker-2", "state": "not_scanned", "reason": "not_ready", "host_group": "workers"},
+    {"host_id": "talos-1", "state": "not_supported", "reason": "no_package_database", "os": "Talos"}
   ]
 }
 EOF

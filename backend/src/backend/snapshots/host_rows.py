@@ -59,6 +59,12 @@ class HostChange:
     updates: dict[str, dict[str, Any]]  # `finding_key` -> a partial document for the open row
 
 
+def host_record_id(scan_run_id: str, host_id: str, scanner: str) -> str:
+    """The `_id` in `javv-host-scans`. A host has one record for each cycle: the push of its scan
+    replaces the record that tells that nobody scanned it."""
+    return hash_id(scan_run_id, host_id, scanner)
+
+
 def source_name(name: str) -> str:
     return _SIGNED_KERNEL.sub(r"linux\1", name)
 

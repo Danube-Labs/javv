@@ -15,6 +15,9 @@ from backend.core.metrics import OS_BACKOFF_RETRIES, OS_REQUEST_ERRORS
 RETRYABLE = {429, 503}
 # one request must stay below the 100 MB that OpenSearch takes: a push can hold 100,000 findings
 ROWS_PER_BULK = 20_000
+# the client makes the body of a request with no turn for the event loop. A write that a scanner
+# waits for uses this size
+ROWS_PER_SHORT_BULK = 5_000
 
 
 def race_backoff_delay(attempt: int, *, base: float = 0.02, cap: float = 2.0) -> float:

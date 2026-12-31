@@ -331,6 +331,7 @@ in a scan cycle.
 |---|---|---|---|
 | POST | `/api/v1/ingest/scan` | token, `push:findings` | Accepts the scan of one image ([Ingest a scan](#ingest-a-scan)) |
 | POST | `/api/v1/ingest/host` | token, `push:hosts` | Accepts the scan of one host ([Ingest the scan of a host](#ingest-the-scan-of-a-host)) |
+| POST | `/api/v1/ingest/host-run` | token, `push:hosts` | Closes a scan cycle of hosts, with the state of each host ([Close a scan cycle of hosts](#close-a-scan-cycle-of-hosts)) |
 | GET | `/api/v1/scan-scope` | token, `push:findings` | Gives the scan scope of the cluster of the token |
 | POST | `/api/v1/scan-runs` | token, each scope | Gives the next `scan_order` for the cluster and scanner of the token. Each value is larger than the one before. |
 | POST | `/api/v1/inventory-runs` | token, `push:findings` | Closes the inventory of a scan cycle. Body: `{scan_run_id, expected_count, started_at}`. The backend counts the images that it received. The run is `committed` only if that count is complete. A repeated call gives the first result again. |
@@ -949,7 +950,7 @@ entry, and it counts the finding one time.
 the fields and an example. No other endpoint gives the data of the hosts yet, and no screen shows it.
 
 The backend does the checks of [Ingest a scan](#ingest-a-scan), in the same order and with the same
-limits. Only the scope is different: the token needs `push:hosts`. The two endpoints share the rate
+limits. Only the scope is different: the token needs `push:hosts`. The endpoints share the rate
 limit of a token. A refused push gets the same status as there.
 
 Then the backend makes one row for each vulnerability in each source package, and it compares the
@@ -961,9 +962,9 @@ of these values:
 |---|---|
 | `changed` | The changed rows, and a record of the scan |
 | `unchanged` | Only a record of the scan. The last scan had the same rows. |
-| `late` | Only a record of the scan. A scan with a larger `scan_order` came before this one. |
+| `late` | Only a record of the scan. A scan with a larger `scan_order` came before this one. If the host has a scan in this cycle, that record stays. |
 
-A host has one record for each `scan_run_id`. A second scan of the host in the same cycle replaces it.
+A host has one record for each `scan_run_id`. A second scan of the host in the same cycle replaces it, but a `late` one does not.
 
 - The backend writes the scans of one host and one scanner one after the other. A second push waits
   for the first one.
@@ -986,6 +987,43 @@ A host has one record for each `scan_run_id`. A second scan of the host in the s
 A push that stops writes a `host scan stopped` warning with the same times and the kind of the
 error. The last step in the line is the one that failed.
 
+### Close a scan cycle of hosts
+
+`POST /api/v1/ingest/host-run` accepts the hosts of one scan cycle from one scanner, each with its state.
+The scanner sends it one time, after the last push of the cycle. The body can have
+`Content-Encoding: gzip`. [Body of the end of a host cycle](INGEST-CONTRACT.md#body-of-the-end-of-a-host-cycle)
+gives the fields. No other endpoint gives this data yet, and no screen shows it.
+
+The backend does the checks of [Ingest a scan](#ingest-a-scan), in the same order and with the same
+limits. The token needs `push:hosts`. The call counts for the rate limit of the token, and a refused call
+gets the same status as a refused push. The answer is 202 with these fields:
+
+| Field | What it is |
+|---|---|
+| `accepted` | `true` |
+| `hosts` | The number of hosts in the cycle |
+| `scanned`, `not_scanned`, `not_supported` | The number of hosts in each state. Their sum is `hosts`. |
+| `push_missing` | The hosts with the reason `push_missing`. They also count in `not_scanned`. |
+| `commit` | The `scan_run_id` |
+
+- A host with a scan in this cycle is `scanned`, whatever the list tells.
+- When the list tells `scanned` and the backend has no scan of the host, the host is `not_scanned` with
+  the reason `push_missing`. If the push arrives later, the host becomes `scanned`. This
+  also applies to a `late` push.
+- A host with no scan has no counts. So it never looks like a host with 0 findings.
+- A second call for the same cycle writes nothing. Its answer has the hosts as they are now. After a 503,
+  the next call completes the list. Two calls for one cycle run one after the other.
+- A `scan_run_id` that belongs to a cycle with another `scan_order` gets 422. The backend then writes no
+  host.
+- The call sets the time of the last push of hosts, `last_host_ingest_at`. So a cluster whose hosts are
+  all `not_supported` does not retire.
+
+Each accepted call writes one `host run committed` line to the log. It gives `scan_run_id`, `repeated`, the
+number of hosts in each state, `total_ms`, `wait_ms`, `read_ms` and `write_ms`. When a scanned host has no push, the
+backend also writes a `scanned hosts with no push` warning. It gives the number of these `hosts`, and the
+`first` ten names. A call that stops writes a `host run stopped` warning with the times and the kind of the
+error.
+
 ### Logs of a refused push
 
 Each refused push increments `javv_ingest_rejected_total{reason}`. A push that the backend refused
@@ -1000,7 +1038,8 @@ warning has these fields:
 - on a 503 because OpenSearch is not reachable: `error`, the kind of the connection error
 - on a 403 for a different cluster or scanner: `payload_cluster_id` and `payload_scanner`
 - on a 403 for a token that cannot push images or hosts: `push_scope`, the scope of the token
-- on a push of a host: `host_id`, when the body gives it.
+- on a push of a host: `host_id`, when the body gives it
+- on the end of a host cycle: `scan_run_id`, when the body gives it.
 
 The backend never logs the token. A 429 writes one warning for each token in each minute, at
 most. A 401 writes no warning, so that a sender with no token cannot fill the log.
@@ -1012,7 +1051,7 @@ The backend also keeps each push that it refused after the token check. It write
 ingests** table on the **Scanner status** page and `GET /api/v1/scanners/ingest-failures` show
 these documents. A 401 and a 429 make no
 record. For the push of a host, `image_ref` is `null`, and the text of `error` starts with the name of
-the host.
+the host. For the end of a host cycle, it starts with the `scan_run_id`.
 
 The answer to the scanner does not depend on the record. If the backend cannot write the record,
 it logs `ingest failure not recorded` with the `failure_id`. It also increments
@@ -1130,7 +1169,9 @@ A write route that is not in this table has no tool. `test_mcp_read_coverage.py`
 | `javv_ingest_accepted_total` | counter | `scanner` | Scans of images that the backend accepted and wrote |
 | `javv_host_ingest_accepted_total` | counter | `scanner`, `result` | Scans of hosts that the backend accepted. `result` is `changed`, `unchanged` or `late` ([Ingest the scan of a host](#ingest-the-scan-of-a-host)). |
 | `javv_host_ingest_rows_written_total` | counter | `scanner` | Rows that the scans of hosts wrote. A changed row counts two times: the copy of the old row, and the new values. |
-| `javv_ingest_rejected_total` | counter | `reason` | Pushes of images and of hosts that the backend refused. `reason` is `bad_token`, `rate_limited`, `too_large`, `bad_gzip`, `bad_json`, `invalid_envelope`, `unallocated_order`, `clock_skew`, `scope_mismatch` or `storage_error`. |
+| `javv_host_run_hosts_total` | counter | `scanner`, `state` | Hosts of the scan cycles, by their state: `scanned`, `not_scanned` or `not_supported` ([Close a scan cycle of hosts](#close-a-scan-cycle-of-hosts)). A second call for a cycle does not count. |
+| `javv_host_run_push_missing_total` | counter | `scanner` | Hosts that the scanner reported as scanned, but JAVV had no scan of them. They also count as `not_scanned`. |
+| `javv_ingest_rejected_total` | counter | `reason` | Pushes of images and of hosts that the backend refused, and refused ends of host cycles. `reason` is `bad_token`, `rate_limited`, `too_large`, `bad_gzip`, `bad_json`, `invalid_envelope`, `unallocated_order`, `clock_skew`, `scope_mismatch` or `storage_error`. |
 | `javv_ingest_failures_unrecorded_total` | counter | `reason` | Refused pushes with no record ([Records of a refused push](#records-of-a-refused-push)). A value larger than 0 means that the **Failed ingests** table does not show all the refused pushes. |
 | `javv_period_write_failures_total` | counter | none | Steps of a push that could not write the period rows of the scan, or that took longer than their time limit ([the index](runbooks/indices-and-data.md#the-current-state-and-the-settings)). JAVV accepts the push, because the history is complete without these rows. Each one also logs `period rows not written`. The job `periods_sync` writes the rows later. |
 | `javv_ingest_findings_written_total` | counter | `scanner` | Findings that the backend wrote. Two entries of an envelope for one finding count one time. |
