@@ -493,11 +493,13 @@ run makes the deleted files again.
   not affected. On a host with no TLS, set `JAVV_SESSION_COOKIE_SECURE=false`
   (`docs/DEPLOYING.md`, "http or https").
 - **Ingest 403 `scope_mismatch`** — the token's `cluster_id`/`scanner` must equal the envelope's
-  (SEC-3 binding). Mint a token for the exact pair you're pushing.
+  (SEC-3 binding). Mint a token for the exact pair you're pushing. With the text `this token cannot
+  push images`, the token has the scope `push:hosts` only. Mint one with `push:findings`.
 - **Ingest 401**: wrong/expired token, or `JAVV_SECRET_KEY` differs between the process that
   minted the token and the running backend. Keep the secret key stable.
 - **Scanner "scan scope unavailable (backend unreachable) — skipping cycle"** — the backend is unreachable from the
-  scanner, or the token 401s the scope fetch. Fail-closed is intentional.
+  scanner, or it answered 401 (the token is not valid) or 403 (the token is for hosts only).
+  Fail-closed is intentional.
 - **Scanner finds nothing** — no running pods matched the scope, or `kubectl get pods -A` is empty.
   Deploy something (B1).
 - **Bootstrap admin didn't seed** — `JAVV_BOOTSTRAP_ADMIN_PASSWORD` was empty at startup (seed is

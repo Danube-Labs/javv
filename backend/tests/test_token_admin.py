@@ -7,6 +7,9 @@ once, in the mint/rotate response; list never exposes hashes. Every auth/token e
 structured row to the system-audit-log write alias (D17; schema owned by M5b, template landed
 early so the appender never writes into a dynamic-mapped index). Real OpenSearch."""
 
+import asyncio
+import os
+import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -20,7 +23,8 @@ from backend.admin import cluster_delete
 from backend.auth.passwords import hash_password
 from backend.core import tokens as tokens_command
 from backend.core.errors import DELETE_UNFINISHED_TYPE
-from backend.core.security import PUSH_HOSTS, PUSH_IMAGES, token_can
+from backend.core.security import PUSH_HOSTS, PUSH_IMAGES, hash_token, token_can
+from backend.core.settings import get_settings
 from backend.main import create_app
 from backend.routers import tokens as tokens_router
 from os_env import OS_URL, requires_opensearch
@@ -179,13 +183,18 @@ async def test_a_token_gets_its_scope_and_a_rotation_keeps_it(admin_client, sent
     assert [t["scope"] for t in listed.json()["tokens"]] == [stored, stored]
 
 
-async def test_a_rotation_of_a_token_with_no_scope_makes_one_for_images(admin_client) -> None:
+@pytest.mark.parametrize("empty", [{}, {"scope": None}])
+async def test_a_rotation_of_a_token_with_no_scope_makes_one_for_images(
+    admin_client, empty: dict[str, None]
+) -> None:
     http, client, _ = admin_client
     body = {"cluster_id": _cluster(), "scanner": "trivy"}
     token_id = (await http.post("/api/v1/admin/tokens", json=body)).json()["id"]
     doc = (await client.get(index="system-tokens", id=token_id))["_source"]
     del doc["scope"]
-    await client.index(index="system-tokens", id=token_id, body=doc, params={"refresh": "true"})
+    await client.index(
+        index="system-tokens", id=token_id, body=doc | empty, params={"refresh": "true"}
+    )
 
     r = await http.post(f"/api/v1/admin/tokens/{token_id}/rotate")
 
@@ -250,17 +259,43 @@ async def test_the_command_makes_the_token_document_of_the_api(admin_client, mon
 
 
 @pytest.mark.parametrize(
-    ("scope", "images", "hosts"),
+    ("option", "stored"),
+    [([], PUSH_IMAGES), (["--scope", PUSH_HOSTS], PUSH_HOSTS), (["--scope", BOTH], BOTH)],
+)
+async def test_the_option_of_the_command_sets_the_scope(admin_client, option, stored) -> None:
+    _, client, _ = admin_client
+    cluster = _cluster()
+    command = [sys.executable, "-m", "backend.core.tokens", "--cluster", cluster]
+    done = await asyncio.create_subprocess_exec(
+        *command,
+        *("--scanner", "trivy", *option),
+        env=os.environ | {"JAVV_OPENSEARCH_URL": OS_URL},
+        stdout=asyncio.subprocess.PIPE,
+    )
+    out, _ = await done.communicate()
+
+    found = await client.search(
+        index="system-tokens", body={"query": {"term": {"cluster_id": cluster}}}
+    )
+    [doc] = [h["_source"] for h in found["hits"]["hits"]]
+    assert (done.returncode, doc["scope"]) == (0, stored)
+    raw = out.decode().split()[-1]  # the token it printed is the one that it stored
+    assert doc["token_hash"] == hash_token(raw, pepper=get_settings().secret_key)
+
+
+@pytest.mark.parametrize(
+    ("doc", "images", "hosts"),
     [
-        ("push:findings", True, False),
-        ("push:hosts", False, True),
-        (BOTH, True, True),
-        (None, True, False),  # a document with no scope
-        ("push:hosts-of-another-kind", False, False),  # a whole word, not a part of one
+        ({"scope": "push:findings"}, True, False),
+        ({"scope": "push:hosts"}, False, True),
+        ({"scope": BOTH}, True, True),
+        ({}, True, False),  # a document with no scope
+        ({"scope": None}, True, False),
+        # a whole word, not a part of one
+        ({"scope": "push:hosts-of-another-kind"}, False, False),
     ],
 )
-def test_what_a_scope_permits(scope: str | None, images: bool, hosts: bool) -> None:
-    doc = {"scope": scope} if scope else {}
+def test_what_a_scope_permits(doc: dict[str, Any], images: bool, hosts: bool) -> None:
     assert (token_can(doc, PUSH_IMAGES), token_can(doc, PUSH_HOSTS)) == (images, hosts)
 
 

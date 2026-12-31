@@ -346,10 +346,10 @@ rotation keeps it.
 | `push:findings push:hosts` | The scans of images and of hosts |
 
 A token on an endpoint that its scope does not permit gets 403 `this token cannot push images`.
-The backend logs one `scanner token refused` warning with the `path`, `cluster_id`, `scanner` and
-`scope`. It also increments `javv_auth_failures_total{reason="token_scope"}`. A refused push of an
-image is different: it is a [refused push](#logs-of-a-refused-push) with the `reason`
-`scope_mismatch`.
+Each refusal increments `javv_auth_failures_total{reason="token_scope"}`. The backend also logs a
+`scanner token refused` warning, at most one for each token in each minute. It has the `path`, the
+`cluster_id`, the `scanner` and `push_scope`, the scope of the token. A refused push of an image is
+different: it is a [refused push](#logs-of-a-refused-push) with the `reason` `scope_mismatch`.
 
 ### Sign-in and sessions
 
@@ -951,7 +951,8 @@ warning has these fields:
 - on a 422 for `unallocated_order`: `scan_order`, and `max_allocated`, the largest order given
 - on a 422 for `clock_skew`: `last_seen_at`, and `freshness_days` when the time is too old
 - on a 503 because OpenSearch is not reachable: `error`, the kind of the connection error
-- on a 403 for a different cluster or scanner: `payload_cluster_id` and `payload_scanner`.
+- on a 403 for a different cluster or scanner: `payload_cluster_id` and `payload_scanner`
+- on a 403 for a token that cannot push images: `push_scope`, the scope of the token.
 
 The backend never logs the token. A 429 writes one warning for each token in each minute, at
 most. A 401 writes no warning, so that a sender with no token cannot fill the log.

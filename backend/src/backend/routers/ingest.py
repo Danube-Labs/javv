@@ -1,11 +1,12 @@
 """POST /api/v1/ingest/scan — the hardened untrusted-input surface (M1, SEC-3/D38).
 
-Order of defenses: rate limit → bearer token (peppered-SHA-256 lookup, constant-time) → streamed
-compressed-size cap (Content-Length is never trusted) → gzip decompression cap (zip bomb) → JSON
-depth cap → JSON parse → full-envelope `extra="forbid"` validation → token↔payload scope binding (a
-team-A token cannot push team-B data) → commit-then-cache writes. 401 is generic (no token-existence
-oracle); tokens are never logged. Every rejection past the token check is also recorded for the
-failed-ingests table (`services/ingest_failures.py`, issue 357) without changing the response.
+Order of defenses: rate limit → bearer token (peppered-SHA-256 lookup, constant-time) → the scope
+of the token (images, issue 1458) → streamed compressed-size cap (Content-Length is never trusted)
+→ gzip decompression cap (zip bomb) → JSON depth cap → JSON parse → full-envelope `extra="forbid"`
+validation → token↔payload scope binding (a team-A token cannot push team-B data) →
+commit-then-cache writes. 401 is generic (no token-existence oracle); tokens are never logged.
+Every rejection past the token check is also recorded for the failed-ingests table
+(`services/ingest_failures.py`, issue 357) without changing the response.
 """
 
 import json
@@ -21,16 +22,11 @@ from fastapi import APIRouter, HTTPException, Request
 from opensearchpy.exceptions import ConflictError, TransportError
 from pydantic import ValidationError
 
+from backend.core.auth import cannot_push, live_token
 from backend.core.errors import store_unavailable
 from backend.core.metrics import FINDINGS_WRITTEN, INGEST_ACCEPTED, INGEST_REJECTED
 from backend.core.rate_limit import SlidingWindowLimiter
-from backend.core.security import (
-    PUSH_IMAGES,
-    hash_token,
-    token_can,
-    token_expired,
-    tokens_match,
-)
+from backend.core.security import PUSH_IMAGES, hash_token, token_can
 from backend.core.settings import get_settings
 from backend.jobs.staleness import read_staleness_timers
 from backend.models.envelope import IngestEnvelope
@@ -269,28 +265,25 @@ async def ingest_scan(request: Request) -> dict[str, Any]:
         raise _reject(429, "rate_limited", "rate limit exceeded", warn=first_in_window)
 
     client = cast(Any, request.app.state.opensearch)
-    hits = await client.search(
-        index="system-tokens",
-        body={"query": {"term": {"token_hash": candidate}}, "size": 1},
-    )
-    docs = hits["hits"]["hits"]
-    token = docs[0]["_source"] if docs else None
-    if (
-        token is None
-        or not tokens_match(candidate, token["token_hash"])  # constant-time, belt & braces
-        or token.get("disabled")
-        or token_expired(token)  # lifecycle: an expired token is dead (audit m-3)
-    ):
+    found = await live_token(client, candidate)
+    if found is None:
         raise _reject(401, "bad_token", "invalid token", warn=False)  # generic — no oracle
 
     # authenticated from here on, and already rate-limited per token: every rejection below logs
     # a bounded warning naming whose scanner it was (the token's scope, never the token), and is
     # recorded for the failed-ingests table under that same scope
+    token_doc_id, token = found
     scope = _Scope(cluster_id=token["cluster_id"], scanner=token["scanner"])
     try:
         if not token_can(token, PUSH_IMAGES):  # before the body: this token can never push it
-            raise _reject(403, "scope_mismatch", "this token cannot push images", scope=scope)
-        return await _ingest_authenticated(request, client, docs[0]["_id"], scope)
+            raise _reject(
+                403,
+                "scope_mismatch",
+                cannot_push(PUSH_IMAGES),
+                push_scope=token["scope"],
+                scope=scope,
+            )
+        return await _ingest_authenticated(request, client, token_doc_id, scope)
     except _Rejection as exc:
         await record_ingest_failure(
             client,

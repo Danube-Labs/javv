@@ -233,11 +233,13 @@ async def test_a_token_for_images_pushes_an_image(scope: str) -> None:
     assert stamp.keys() == {"last_ingest_at"}
 
 
-async def test_a_token_for_hosts_only_writes_no_image() -> None:
+@pytest.mark.parametrize("body", [gz(GOLDEN), b"not-gzip", gz("{not json")])
+async def test_a_token_for_hosts_only_writes_no_image(body: bytes) -> None:
+    """The refusal comes before the body: this token can never push it."""
     t = mint_token()
     fake = FakeOS(token_doc(t) | {"scope": "push:hosts"})
     async with app_with(fake) as c:
-        r = await post(c, gz(GOLDEN), t)
+        r = await post(c, body, t)
     assert (r.status_code, r.json()["title"]) == (403, "this token cannot push images")
     assert (fake.bulks, fake.updates) == ([], [])
 
@@ -586,6 +588,8 @@ async def test_every_rejection_after_the_token_check_logs_a_warning(
         assert line["payload_scanner"] == "trivy"
     if case == "extra_field":
         assert line["errors"] >= 1
+    if case == "hosts_only":  # the reason is also the one of a wrong scanner: this tells them apart
+        assert line["push_scope"] == "push:hosts" and "payload_scanner" not in line
 
 
 # --- failed-ingest records (issue 357) -------------------------------------------------------
