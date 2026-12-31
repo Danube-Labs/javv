@@ -140,7 +140,7 @@ async def _read_run(client: AsyncOpenSearch, alias: str, run: HostRun) -> list[d
     ]
     body = {
         "size": _PAGE,
-        # the record of the cycle has no `host_id`, and comes last
+        # the record of the cycle has no `host_id`, and comes last. A host can have two records
         "sort": [{"host_id": "asc"}, {"ingested_at": "asc"}],
         "query": {"bool": {"filter": of_run}},
         "_source": ["kind", "host_id", "state", "reason", "scan_order"],
@@ -152,13 +152,12 @@ async def _read_run(client: AsyncOpenSearch, alias: str, run: HostRun) -> list[d
 
 def _one_for_each_host(records: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """An `_id` is unique in one index only. So a host has two records when its second one came
-    after a rollover. A scan counts more than a record with no scan, then the newer one counts."""
+    after a rollover. A scan counts more than a record with no scan."""
     hosts: dict[str, dict[str, Any]] = {}
-    for record in records:  # the older one first
+    for record in records:
         if record["kind"] != "host":
             continue
-        before = hosts.get(record["host_id"])
-        if before is None or record["state"] == "scanned" or before["state"] != "scanned":
+        if record["host_id"] not in hosts or record["state"] == "scanned":
             hosts[record["host_id"]] = record
     return list(hosts.values())
 

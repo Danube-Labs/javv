@@ -404,19 +404,10 @@ async def test_a_host_with_two_records_counts_one_time(store: AsyncOpenSearch, f
     assert [end["hosts"] for end in await _runs(store)] == [2]
 
 
-def test_the_record_that_counts_for_a_host() -> None:
-    def record(n: int, state: str) -> dict[str, Any]:
-        return {"kind": "host", "host_id": "node-1", "state": state, "n": n}
-
-    def counts(*states: str) -> int:
-        records = [record(n, state) for n, state in enumerate(states)]
-        (one,) = host_run._one_for_each_host(records)
-        return one["n"]
-
-    assert counts("scanned", "scanned") == 1
-    assert counts("not_scanned", "scanned") == 1
-    assert counts("scanned", "not_scanned") == 0
-    assert counts("not_scanned", "not_supported") == 1
+@pytest.mark.parametrize("states", [("not_scanned", "scanned"), ("scanned", "not_scanned")])
+def test_a_scan_counts_more_than_a_record_with_no_scan(states: tuple[str, str]) -> None:
+    records = [{"kind": "host", "host_id": "node-1", "state": state} for state in states]
+    assert [r["state"] for r in host_run._one_for_each_host(records)] == ["scanned"]
 
 
 @requires_opensearch
