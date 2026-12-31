@@ -1351,6 +1351,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Scanner endpoints">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-scope-of-a-scanner-token" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The scope of a scanner token
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1949,6 +1966,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Scanner endpoints">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-scope-of-a-scanner-token" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The scope of a scanner token
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2457,7 +2491,7 @@ slots (<a href="#exports-and-reports">Exports and reports</a>):
 <tr>
 <td>Scanner token</td>
 <td><code>Authorization: Bearer &lt;token&gt;</code>. Each token is for one cluster and one scanner. JAVV keeps only a hash of the token.</td>
-<td>The scanner endpoints: ingest, scan scope, scan runs and inventory runs. A token can send data only for its own cluster and scanner.</td>
+<td>The scanner endpoints: ingest, scan scope, scan runs and inventory runs. A token can send data only for its own cluster and scanner. Its <a href="#the-scope-of-a-scanner-token">scope</a> tells what it can push.</td>
 </tr>
 <tr>
 <td>MCP token</td>
@@ -2645,7 +2679,7 @@ a hyphen.</p>
 </tr>
 <tr>
 <td>403</td>
-<td>The user does not have the permission, or must change the password first. A scanner token sent data for a different cluster or scanner.</td>
+<td>The user does not have the permission, or must change the password first. A scanner token sent data for a different cluster or scanner. Or its scope does not permit the endpoint.</td>
 </tr>
 <tr>
 <td>404</td>
@@ -2796,29 +2830,59 @@ in a scan cycle.</p>
 <tr>
 <td>POST</td>
 <td><code>/api/v1/ingest/scan</code></td>
-<td>token</td>
+<td>token, <code>push:findings</code></td>
 <td>Accepts the results of one scan (<a href="#ingest-a-scan">Ingest a scan</a>)</td>
 </tr>
 <tr>
 <td>GET</td>
 <td><code>/api/v1/scan-scope</code></td>
-<td>token</td>
+<td>token, <code>push:findings</code></td>
 <td>Gives the scan scope of the cluster of the token</td>
 </tr>
 <tr>
 <td>POST</td>
 <td><code>/api/v1/scan-runs</code></td>
-<td>token</td>
+<td>token, each scope</td>
 <td>Gives the next <code>scan_order</code> for the cluster and scanner of the token. Each value is larger than the one before.</td>
 </tr>
 <tr>
 <td>POST</td>
 <td><code>/api/v1/inventory-runs</code></td>
-<td>token</td>
+<td>token, <code>push:findings</code></td>
 <td>Closes the inventory of a scan cycle. Body: <code>{scan_run_id, expected_count, started_at}</code>. The backend counts the images that it received. The run is <code>committed</code> only if that count is complete. A repeated call gives the first result again.</td>
 </tr>
 </tbody>
 </table>
+<h4 id="the-scope-of-a-scanner-token">The scope of a scanner token<a class="headerlink" href="#the-scope-of-a-scanner-token" title="Permanent link">&para;</a></h4>
+<p>The <code>scope</code> of a token tells what the token can push. You set it when you make the token, and a
+rotation keeps it.</p>
+<table>
+<thead>
+<tr>
+<th><code>scope</code></th>
+<th>What the token can push</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>push:findings</code></td>
+<td>The scans of images. This is the default. Each token from an earlier release has it.</td>
+</tr>
+<tr>
+<td><code>push:hosts</code></td>
+<td>The scans of hosts. This release has no endpoint for them yet.</td>
+</tr>
+<tr>
+<td><code>push:findings push:hosts</code></td>
+<td>The scans of images and of hosts</td>
+</tr>
+</tbody>
+</table>
+<p>A token on an endpoint that its scope does not permit gets 403 <code>this token cannot push images</code>.
+Each refusal increments <code>javv_auth_failures_total{reason="token_scope"}</code>. The backend also logs a
+<code>scanner token refused</code> warning, at most one for each token in each minute. It has the <code>path</code>, the
+<code>cluster_id</code>, the <code>scanner</code> and <code>push_scope</code>, the scope of the token. A refused push of an image is
+different: it is a <a href="#logs-of-a-refused-push">refused push</a> with the <code>reason</code> <code>scope_mismatch</code>.</p>
 <h3 id="sign-in-and-sessions">Sign-in and sessions<a class="headerlink" href="#sign-in-and-sessions" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -2871,7 +2935,7 @@ in a scan cycle.</p>
 <td>GET/POST</td>
 <td><code>/api/v1/admin/tokens</code></td>
 <td><code>can_manage_tokens</code></td>
-<td>GET lists the scanner tokens, newest first, with <code>size</code> (1 to 1000, default 100), <code>offset</code> (0 to 9000) and an optional <code>cluster_id</code>. POST makes a token for <code>{cluster_id, scanner, expiry}</code>. The answer shows the token one time only. A cluster with a delete that did not finish gets 409. A token for a deleted cluster's ID onboards that cluster again: JAVV then keeps its new data.</td>
+<td>GET lists the scanner tokens, newest first, with <code>size</code> (1 to 1000, default 100), <code>offset</code> (0 to 9000) and an optional <code>cluster_id</code>. POST makes a token for <code>{cluster_id, scanner, scope, expiry}</code>. <code>scope</code> and <code>expiry</code> are optional (<a href="#the-scope-of-a-scanner-token">The scope of a scanner token</a>). The answer shows the token one time only. In the list, <code>last_ingest_at</code> is the time of the last accepted scan of an image. <code>last_host_ingest_at</code> is the same for a host. A cluster with a delete that did not finish gets 409. A token for a deleted cluster's ID onboards that cluster again: JAVV then keeps its new data.</td>
 </tr>
 <tr>
 <td>POST</td>
@@ -2883,7 +2947,7 @@ in a scan cycle.</p>
 <td>POST</td>
 <td><code>/api/v1/admin/tokens/{token_id}/rotate</code></td>
 <td><code>can_manage_tokens</code></td>
-<td>Makes a new token, with a new id, for the same cluster, scanner and expiry. Then it disables the old token. A revoked token and an expired token get 409, and nothing changes. Make a new token for them.</td>
+<td>Makes a new token, with a new id, for the same cluster, scanner, scope and expiry. Then it disables the old token. A revoked token and an expired token get 409, and nothing changes. Make a new token for them.</td>
 </tr>
 <tr>
 <td>GET/POST</td>
@@ -3131,7 +3195,7 @@ cron expressions.</p>
 <td>GET</td>
 <td><code>/api/v1/scanners/freshness</code></td>
 <td>session</td>
-<td>For each scanner of the cluster: <code>last_ingest_at</code> and <code>silent_for_seconds</code>. With no push yet, both are <code>null</code>.</td>
+<td>For each scanner of the cluster: <code>last_ingest_at</code> and <code>silent_for_seconds</code>. They count the scans of images only. With no push of an image yet, both are <code>null</code>.</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3379,7 +3443,7 @@ request. With <code>window_seconds</code>, a push that leaves the range during y
 <ul>
 <li><code>retired</code>. A retired cluster is in the list only with <code>?include_retired=true</code>. A cluster that
   sent a scan after its retirement is not retired.</li>
-<li><code>last_scan_at</code>: the newest accepted scan, or <code>null</code>.</li>
+<li><code>last_scan_at</code>: the newest accepted scan of an image or of a host, or <code>null</code>.</li>
 <li><code>silent_since</code>: the start of the retirement countdown. This is the newest accepted scan, else the
   first token, or the return from retirement if that is later.</li>
 <li><code>warns_at</code> and <code>retires_at</code>. <code>null</code> means that the cluster never retires.</li>
@@ -4003,7 +4067,7 @@ and an example.</p>
 <li>The <code>Authorization</code> header starts with <code>Bearer</code>.</li>
 <li>The token is not over its rate limit. The limit applies to each token value, before the backend
    looks for the token.</li>
-<li>The token exists, is not disabled, and is not expired.</li>
+<li>The token exists, is not disabled, and is not expired. Its scope has <code>push:findings</code>.</li>
 <li>The compressed body is not larger than its limit. The backend counts the bytes as they arrive,
    and does not trust <code>Content-Length</code>.</li>
 <li>The body after gzip is not larger than its limit.</li>
@@ -4041,7 +4105,7 @@ entry, and it counts the finding one time.</p>
 </tr>
 <tr>
 <td>403</td>
-<td>The <code>cluster_id</code> or the <code>scanner</code> of the envelope is not the one of the token.</td>
+<td>The <code>cluster_id</code> or the <code>scanner</code> of the envelope is not the one of the token. Or the scope of the token does not have <code>push:findings</code>.</td>
 </tr>
 <tr>
 <td>413</td>
@@ -4073,7 +4137,8 @@ warning has these fields:</p>
 <li>on a 422 for <code>unallocated_order</code>: <code>scan_order</code>, and <code>max_allocated</code>, the largest order given</li>
 <li>on a 422 for <code>clock_skew</code>: <code>last_seen_at</code>, and <code>freshness_days</code> when the time is too old</li>
 <li>on a 503 because OpenSearch is not reachable: <code>error</code>, the kind of the connection error</li>
-<li>on a 403: <code>payload_cluster_id</code> and <code>payload_scanner</code>.</li>
+<li>on a 403 for a different cluster or scanner: <code>payload_cluster_id</code> and <code>payload_scanner</code></li>
+<li>on a 403 for a token that cannot push images: <code>push_scope</code>, the scope of the token.</li>
 </ul>
 <p>The backend never logs the token. A 429 writes one warning for each token in each minute, at
 most. A 401 writes no warning, so that a sender with no token cannot fill the log.</p>
@@ -4454,7 +4519,7 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td><code>javv_auth_failures_total</code></td>
 <td>counter</td>
 <td><code>reason</code></td>
-<td><code>bad_credentials</code>, <code>locked_out</code>, <code>expired_session</code>, <code>missing_capability</code>, <code>must_change</code> (a session with a temporary password) or <code>session_not_minted</code> (a password change with no new session). The MCP endpoint adds <code>mcp_origin</code> (a request with an <code>Origin</code> header) and <code>mcp_token</code> (a request with no live MCP token). The labels never show a username.</td>
+<td><code>bad_credentials</code>, <code>locked_out</code>, <code>expired_session</code>, <code>missing_capability</code>, <code>must_change</code> (a session with a temporary password) or <code>session_not_minted</code> (a password change with no new session). <code>token_scope</code> is a scanner token on an endpoint that its scope does not permit. The MCP endpoint adds <code>mcp_origin</code> (a request with an <code>Origin</code> header) and <code>mcp_token</code> (a request with no live MCP token). The labels never show a username.</td>
 </tr>
 <tr>
 <td><code>javv_config_warnings_total</code></td>
