@@ -66,28 +66,38 @@ def _key(source: str = "openssl", cve: str = "CVE-2026-0001", **over: str) -> st
 
 
 class Store:
-    """The rows of one host in memory. It writes a change as OpenSearch does."""
+    """The rows of one host in memory, and the mark of a push in work. OpenSearch handles each row
+    of a bulk request on its own, so a write can stop after each row."""
 
     def __init__(self) -> None:
         self.by_id: dict[str, dict[str, Any]] = {}
+        self.in_work_from: str | None = None
 
     def open(self) -> list[dict[str, Any]]:
         return [dict(r) for r in self.by_id.values() if r["valid_to"] == OPEN_END]
 
+    def left_over(self) -> list[dict[str, Any]]:
+        since = self.in_work_from
+        ended = [r for r in self.by_id.values() if r["valid_to"] != OPEN_END]
+        return [r for r in ended if since and time_of(r["valid_to"]) >= time_of(since)]
+
     def write(self, change: HostChange, *, stop_after: int | None = None) -> None:
-        """With `stop_after`, the write stops after that number of rows. A copy and its update are
-        one step, because they go in one bulk request."""
-        for row in change.new[:stop_after]:
-            assert row["finding_key"] not in self.by_id
-            self.by_id[row["finding_key"]] = dict(row)
-        left = None if stop_after is None else max(stop_after - len(change.new), 0)
-        for row in change.changed[:left]:
-            if row.ended is not None:
-                self.by_id[period_id(row.ended)] = dict(row.ended)
-            self.by_id[row.finding_key].update(row.update)
+        """With `stop_after`, the write stops after that number of rows."""
+        self.in_work_from = min(self.in_work_from or change.at, change.at, key=time_of)
+        steps: list[tuple[str, dict[str, Any]]] = [(r["finding_key"], r) for r in change.new]
+        assert not any(key in self.by_id for key, _ in steps)
+        steps += [(period_id(row), row) for row in change.ended]
+        steps += list(change.updates.items())
+        for row_id, row in steps[:stop_after]:
+            self.by_id[row_id] = self.by_id.get(row_id, {}) | row
+        if stop_after is None:
+            self.in_work_from = None
+
+    def compare(self, at: str, *findings: dict[str, Any], **over: Any) -> HostChange:
+        return compare_host_scan(_scan(at, **over), findings, self.open(), self.left_over())
 
     def scan(self, at: str, *findings: dict[str, Any], **over: Any) -> HostChange:
-        change = compare_host_scan(_scan(at, **over), findings, self.open())
+        change = self.compare(at, *findings, **over)
         self.write(change)
         return change
 
@@ -197,6 +207,9 @@ def test_the_order_of_the_findings_does_not_count() -> None:
         ("linux-signed-amd64", "linux"),
         ("linux-signed-arm64", "linux"),
         ("linux-signed-i386", "linux"),
+        ("linux-signed-6.12-amd64", "linux-6.12"),
+        ("linux-signed-5.10-arm64", "linux-5.10"),
+        ("linux-6.12", "linux-6.12"),
         ("linux-meta", "linux-meta"),
         ("efilinux-signed", "efilinux-signed"),
         ("grub2-signed", "grub2-signed"),
@@ -229,7 +242,7 @@ def test_the_key_holds_the_cluster_the_host_and_the_scanner(field: str) -> None:
 def test_a_new_finding_starts_an_open_row() -> None:
     store = Store()
     change = store.scan(_at(1), _finding())
-    assert (change.at, change.changed) == (_at(1), [])
+    assert (change.at, change.ended, change.updates) == (_at(1), [], {})
     (row,) = store.open()
     assert {
         f: v for f, v in row.items() if f not in host_rows(_scan(_at(1)), [_finding()])[_key()]
@@ -251,7 +264,7 @@ def test_a_new_finding_starts_an_open_row() -> None:
 def test_the_same_result_changes_nothing() -> None:
     store = Store()
     store.scan(_at(1), _finding("a"), _finding("b"))
-    assert store.scan(_at(2), _finding("b"), _finding("a")) == HostChange(_at(2), [], [])
+    assert store.scan(_at(2), _finding("b"), _finding("a")) == HostChange(_at(2), [], [], {})
 
 
 @pytest.mark.parametrize(
@@ -271,9 +284,8 @@ def test_a_changed_value_ends_a_copy_of_the_old_row(field: str, value: Any, also
     (before,) = store.open()
     change = store.scan(_at(2), _finding(**{field: value}))
 
-    (row,) = change.changed
     new = also | ({} if field == "package_version" else {field: value})
-    assert row.update == new | {"present": True, "valid_from": _at(2)}
+    assert change.updates == {_key(): new | {"present": True, "valid_from": _at(2)}}
     assert store.periods(_key()) == [(_at(1), _at(2), True), (_at(2), OPEN_END, True)]
     (old,) = store.at(_at(1)).values()
     assert all(old[f] == before[f] for f in old if f != "valid_to")
@@ -290,36 +302,40 @@ def test_another_package_of_the_source_is_a_change() -> None:
 def test_a_new_epss_value_makes_no_copy() -> None:
     store = Store()
     store.scan(_at(1), _finding(epss=0.1))
-    (row,) = store.scan(_at(2), _finding(epss=0.2)).changed
-    assert (row.ended, row.update) == (None, {"epss": 0.2})
+    change = store.scan(_at(2), _finding(epss=0.2))
+    assert (change.ended, change.updates) == ([], {_key(): {"epss": 0.2}})
     assert store.periods(_key()) == [(_at(1), OPEN_END, True)]
 
 
 def test_a_new_node_pool_makes_no_copy() -> None:
     store = Store()
     store.scan(_at(1), _finding())
-    (row,) = store.scan(_at(2), _finding(), host_group="large").changed
-    assert (row.ended, row.update) == (None, {"host_group": "large"})
+    change = store.scan(_at(2), _finding(), host_group="large")
+    assert (change.ended, change.updates) == ([], {_key(): {"host_group": "large"}})
+
+
+def test_a_scan_that_sends_no_node_pool_has_none() -> None:
+    scan = _scan(_at(1))
+    del scan["host_group"]
+    assert host_rows(scan, [_finding()])[_key()]["host_group"] is None
 
 
 def test_a_finding_that_a_scan_does_not_report_is_gone() -> None:
     store = Store()
     store.scan(_at(1), _finding(), _finding("curl", source="curl"))
-    (row,) = store.scan(_at(2), _finding()).changed
-    assert (row.finding_key, row.update) == (
-        _key("curl"),
-        {"present": False, "valid_from": _at(2)},
-    )
+    change = store.scan(_at(2), _finding())
+    assert change.updates == {_key("curl"): {"present": False, "valid_from": _at(2)}}
     assert store.periods(_key("curl")) == [(_at(1), _at(2), True), (_at(2), OPEN_END, False)]
     assert set(store.at(_at(1))) == {_key(), _key("curl")}
     assert set(store.at(_at(2))) == {_key()}
-    assert store.scan(_at(3), _finding()).changed == []  # gone one time only
+    # gone one time only
+    assert store.scan(_at(3), _finding()) == HostChange(_at(3), [], [], {})
 
 
 def test_a_clean_scan_ends_each_finding() -> None:
     store = Store()
     store.scan(_at(1), _finding(), _finding("curl", source="curl"))
-    assert len(store.scan(_at(2)).changed) == 2
+    assert len(store.scan(_at(2)).updates) == 2
     assert store.at(_at(2)) == {}
 
 
@@ -353,9 +369,10 @@ def test_no_scan_changes_the_triage_and_no_copy_holds_it() -> None:
     store.scan(_at(1), _finding())
     store.by_id[_key()] |= human
     for hour, findings in ((2, [_finding(cvss=9.9)]), (3, []), (4, [_finding(epss=0.5)])):
-        for row in store.scan(_at(hour), *findings).changed:
-            assert not row.update.keys() & human.keys()
-            assert row.ended is not None and not row.ended.keys() & (human.keys() | {"epss"})
+        change = store.scan(_at(hour), *findings)
+        (copy,), (update,) = change.ended, change.updates.values()
+        assert not update.keys() & human.keys()
+        assert not copy.keys() & (human.keys() | {"epss"})
     assert {f: store.by_id[_key()][f] for f in human} == human
 
 
@@ -387,6 +404,52 @@ def test_two_times_with_other_offsets_are_compared_as_times() -> None:
     store = Store()
     store.scan("2026-12-31T06:00:00+02:00", _finding())  # 04:00 UTC
     assert store.scan(_at(5), _finding(cvss=9.9)).at == _at(5)
+    # the same time in another zone: no T shows the row that ends now
+    assert store.scan("2026-12-31T07:00:00+02:00", _finding(cvss=1.0)).ended == []
+
+
+@pytest.mark.parametrize("now", [[_finding()], [_finding(cvss=9.8)], [_finding(cvss=1.0)], []])
+@pytest.mark.parametrize("hour", [1, 2, 3])
+def test_a_copy_with_no_update_gets_a_new_end(now: list[dict[str, Any]], hour: int) -> None:
+    """The scan of 02:00 stops after the copy. The next one can have the old values again, and its
+    clock can be behind."""
+    store = Store()
+    store.scan(_at(1), _finding())
+    store.write(store.compare(_at(2), _finding(cvss=9.8)), stop_after=1)
+    assert [p[:2] for p in store.periods(_key())] == [(_at(1), _at(2)), (_at(1), OPEN_END)]
+
+    change = store.scan(_at(hour), *now)
+
+    assert change.at == _at(hour)
+    assert [p[:2] for p in store.periods(_key())] == [
+        (_at(1), _at(hour)),
+        (_at(hour), OPEN_END),
+    ]
+    for t in (_at(1), _at(1, 30), _at(2), _at(2, 30), _at(3)):
+        store.at(t)  # one row at most
+    assert store.scan(_at(4), *now) == HostChange(_at(4), [], [], {})
+
+
+def test_a_copy_of_a_gone_finding_with_no_update_gets_a_new_end() -> None:
+    store = Store()
+    store.scan(_at(1), _finding())
+    store.scan(_at(2))
+    store.write(store.compare(_at(3), _finding()), stop_after=1)  # back again, and it stops
+    store.scan(_at(4))
+    assert store.periods(_key()) == [
+        (_at(1), _at(2), True),
+        (_at(2), _at(4), False),
+        (_at(4), OPEN_END, False),
+    ]
+
+
+def test_a_push_that_stopped_does_not_touch_the_rows_that_it_completed() -> None:
+    store = Store()
+    store.scan(_at(1), _finding(), _finding("curl", source="curl"))
+    late = store.compare(_at(2), _finding(cvss=9.8), _finding("curl", source="curl", cvss=9.8))
+    store.write(late, stop_after=3)  # the two copies, and one of the updates
+    change = store.scan(_at(3), _finding(cvss=9.8), _finding("curl", source="curl", cvss=9.8))
+    assert len(change.ended) == len(change.updates) == 1
 
 
 def _content(rows: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -412,85 +475,111 @@ def _random_findings(rng: random.Random) -> list[dict[str, Any]]:
     ]
 
 
-@pytest.mark.parametrize("seed", range(30))
+@pytest.mark.parametrize("seed", range(60))
 def test_the_rows_at_each_time_are_the_rows_of_the_scan_of_that_time(seed: int) -> None:
-    """Each scan can stop in the middle of its write. Then the same scan comes again."""
+    """Some pushes stop after some rows. Then the same scan comes again, or only the next one."""
     rng, store = random.Random(seed), Store()
     first: dict[str, str] = {}
-    scans = [(_at(hour), _random_findings(rng)) for hour in range(1, 13)]
-    for at, findings in scans:
-        if rng.random() < 0.4:
-            store.write(
-                compare_host_scan(_scan(at), findings, store.open()), stop_after=rng.randrange(6)
-            )
+    scans: list[tuple[str, list[dict[str, Any]]]] = []
+    for hour in range(1, 13):
+        at, findings = _at(hour), _random_findings(rng)
+        # the last push completes: until the next one, a push that stopped can leave two rows
+        if hour < 12 and rng.random() < 0.5:
+            store.write(store.compare(at, *findings), stop_after=rng.randrange(20))
+            if rng.random() < 0.5:
+                for key in host_rows(_scan(at), findings).keys() & store.by_id.keys():
+                    first.setdefault(key, at)
+                continue
         store.scan(at, *findings)
+        scans.append((at, findings))
         for key in host_rows(_scan(at), findings):
             first.setdefault(key, at)
-        assert store.scan(at, *findings) == HostChange(at, [], [])
+        assert store.scan(at, *findings) == HostChange(at, [], [], {})
+    assert len(scans) > 4
     for at, findings in scans:
         want = host_rows(_scan(at), findings)
         assert _content(store.at(at)) == _content(want)
-        assert {k: r["first_seen_at"] for k, r in store.at(at).items()} == {
-            k: first[k] for k in want
-        }
+        seen = {k: r["first_seen_at"] for k, r in store.at(at).items()}
+        assert seen == {k: first[k] for k in want}
         assert store.at(at.replace(":00:00", ":30:00")) == store.at(at)
 
 
-@pytest.mark.parametrize("seed", range(30))
+@pytest.mark.parametrize("seed", range(60))
 def test_with_any_clock_the_newest_scan_is_the_state_of_now(seed: int) -> None:
     rng, store = random.Random(seed), Store()
     for _ in range(12):
         at, findings = _at(rng.randrange(6)), _random_findings(rng)
-        if rng.random() < 0.4:  # a scan that stopped and does not come again
-            store.write(
-                compare_host_scan(_scan(at), _random_findings(rng), store.open()),
-                stop_after=rng.randrange(6),
-            )
+        while rng.random() < 0.4:  # one push or more that stop, and do not come again
+            other = _at(rng.randrange(6))
+            change = store.compare(other, *_random_findings(rng))
+            store.write(change, stop_after=rng.randrange(20))
         change = store.scan(at, *findings)
         assert _content(store.at(change.at)) == _content(host_rows(_scan(at), findings))
         for hour in range(7):
             store.at(_at(hour, 30))  # one row for each finding at most
-    for row in store.by_id.values():
-        assert time_of(row["valid_from"]) < time_of(row["valid_to"])
 
 
 # --- the mapping and the store --------------------------------------------------------------
 
 
+_KW = {"type": "keyword"}
+_SHOWN = {"type": "keyword", "index": False, "doc_values": False}  # never searched
+_DATE = {"type": "date"}
+_FLAG = {"type": "boolean"}
+_COUNTS = {
+    count: {"type": "integer"}
+    for count in ("crit", "high", "med", "low", "negligible", "unknown", "total", "fixable")
+}
+# an index that exists keeps its types, and the rows of the hosts have no rollover
+_TYPES = {
+    HOST_FINDINGS_SERIES: {
+        **dict.fromkeys(("kind", "cluster_id", "host_id", "host_group", "scanner"), _KW),
+        **dict.fromkeys(("finding_key", "cve_id", "source_package", "fixed_version"), _KW),
+        "packages": {"properties": {"name": _KW, "version": _SHOWN}},
+        "package_count": {"type": "integer"},
+        "severity": _SHOWN,
+        "severity_canonical": _KW,
+        "severity_rank": {"type": "byte"},
+        "cvss": {"type": "float"},
+        "epss": {"type": "float"},
+        **dict.fromkeys(("kev", "fixable", "present", "restart_needed"), _FLAG),
+        **dict.fromkeys(("first_seen_at", "sla_clock_at", "valid_from", "valid_to"), _DATE),
+        **dict.fromkeys(("state", "vex_justification", "assignee", "pre_stale_status"), _KW),
+        "state_decision_id": _KW,
+        "notes": {"type": "text"},
+        "scan_order": {"type": "long"},
+        **dict.fromkeys(("scan_run_id", "result_digest", "os", "kernel"), _KW),
+        **dict.fromkeys(("last_scan_at", "in_work_from"), _DATE),
+        "counts": {"properties": _COUNTS},
+    },
+    HOST_SCANS_SERIES: {
+        **dict.fromkeys(("@timestamp", "ingested_at", "scanner_db_built"), _DATE),
+        **dict.fromkeys(("kind", "scan_run_id", "cluster_id", "scanner", "scanner_version"), _KW),
+        **dict.fromkeys(("scanner_db_version", "host_id", "host_group", "os", "kernel"), _KW),
+        **dict.fromkeys(("scan_order", "report_entries", "left_out"), {"type": "long"}),
+        **dict.fromkeys(("restart_needed", "applied"), _FLAG),
+        **_COUNTS,
+        "schema_version": {"type": "short"},
+    },
+}
+
+
+@pytest.mark.parametrize("series", _TYPES)
+def test_each_field_has_its_type(series: str) -> None:
+    template = INDEX_TEMPLATES[series]
+    assert template["index_patterns"] == [f"{series}-*"]
+    assert template["template"]["mappings"]["properties"] == _TYPES[series]
+
+
 def test_the_mapping_holds_each_field_of_a_row() -> None:
-    template = INDEX_TEMPLATES[HOST_FINDINGS_SERIES]
-    assert template["index_patterns"] == [f"{HOST_FINDINGS_SERIES}-*"]
-    mapped = template["template"]["mappings"]["properties"]
     store = Store()
     store.scan(_at(1), _finding())
-    of_the_state_row = {
-        "scan_order",
-        "scan_run_id",
-        "last_scan_at",
-        "result_digest",
-        "os",
-        "kernel",
-        "restart_needed",
-        "counts",
-    }
-    assert set(mapped) == set(store.open()[0]) | of_the_state_row
+    (row,) = store.open()
+    assert row.keys() <= _TYPES[HOST_FINDINGS_SERIES].keys()
     # a value of a finding has the type that the same value has for an image
     of_images = MUTABLE_INDEXES["findings"]["mappings"]["properties"]
-    for field in (mapped.keys() & of_images.keys()) - {"severity"}:
-        assert mapped[field] == of_images[field], field
-    # shown, never searched
-    assert mapped["severity"] == {"type": "keyword", "index": False, "doc_values": False}
-    assert mapped["packages"] == {"type": "object", "enabled": False}
-
-
-def test_the_record_of_a_scan_has_the_age_basis_of_the_retention() -> None:
-    template = INDEX_TEMPLATES[HOST_SCANS_SERIES]
-    assert template["index_patterns"] == [f"{HOST_SCANS_SERIES}-*"]
-    mapped = template["template"]["mappings"]["properties"]
-    assert mapped["ingested_at"] == mapped["@timestamp"] == {"type": "date"}
-    assert mapped["scan_order"] == {"type": "long"}
-    assert mapped["applied"] == {"type": "boolean"}
-    assert "packages" not in mapped and "cve_id" not in mapped  # the counts, not the findings
+    for field in (_TYPES[HOST_FINDINGS_SERIES].keys() & of_images.keys()) - {"severity"}:
+        assert _TYPES[HOST_FINDINGS_SERIES][field] == of_images[field], field
 
 
 @requires_opensearch
@@ -508,11 +597,14 @@ async def test_a_real_store_gives_the_state_at_each_time(real_os: Any) -> None:
         lines: list[dict[str, Any]] = []
         for row in change.new:
             lines += [{"create": {"_index": index, "_id": row["finding_key"]}}, row]
-        for row in change.changed:
-            if row.ended is not None:
-                lines += [{"index": {"_index": index, "_id": period_id(row.ended)}}, row.ended]
-            lines += [{"update": {"_index": index, "_id": row.finding_key}}, {"doc": row.update}]
+        for row in change.ended:
+            lines += [{"index": {"_index": index, "_id": period_id(row)}}, row]
         await bulk_write(client, lines)
+        updates: list[dict[str, Any]] = []
+        for key, doc in change.updates.items():
+            at_key = {"_index": index, "_id": key, "retry_on_conflict": 3}
+            updates += [{"update": at_key}, {"doc": doc}]
+        await bulk_write(client, updates)
         await client.indices.refresh(index=index)
         return change
 
@@ -530,7 +622,7 @@ async def test_a_real_store_gives_the_state_at_each_time(real_os: Any) -> None:
     await client.update(index=index, id=_key(), body={"doc": {"state": "acknowledged"}})
     await client.indices.refresh(index=index)
     # the values come back from the store as they went in, so the same result writes nothing
-    assert await push(_at(2), _finding(), curl) == HostChange(_at(2), [], [])
+    assert await push(_at(2), _finding(), curl) == HostChange(_at(2), [], [], {})
     await push(_at(3), _finding(cvss=9.8, epss=0.33))
 
     assert {k: r["cvss"] for k, r in (await at_time(_at(2))).items()} == {
@@ -541,6 +633,7 @@ async def test_a_real_store_gives_the_state_at_each_time(real_os: Any) -> None:
     assert set(now) == {_key()}
     assert (now[_key()]["cvss"], now[_key()]["epss"]) == (9.8, 0.33)
     assert now[_key()]["state"] == "acknowledged"
-    # a store with the template filters on a value and does not search the packages
     assert len(await search({"term": {"severity_canonical": "high"}})) == 4
-    assert await search({"term": {"packages.name": "curl"}}) == []
+    # the name of an installed package finds its rows, and the source has another name
+    of_libssl = await search({"term": {"packages.name": "libssl3"}})
+    assert {r["finding_key"] for r in of_libssl} == {_key()}

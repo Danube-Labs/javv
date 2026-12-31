@@ -637,7 +637,8 @@ _HOST_FINDINGS_PROPERTIES: dict[str, Any] = {
     "cve_id": _KW,
     "source_package": _KW,
     # the values of the scanner: a change makes a copy of the old row, but not a change of `epss`
-    "packages": {"type": "object", "enabled": False},  # [{name, version}]: shown, never searched
+    # [{name, version}]: a filter can find a row by the name of an installed package
+    "packages": {"properties": {"name": _KW, "version": _STORED_ONLY}},
     "package_count": _INT,
     "severity": _STORED_ONLY,  # the word of the scanner (D16): shown, never searched
     "severity_canonical": _KW,
@@ -657,7 +658,10 @@ _HOST_FINDINGS_PROPERTIES: dict[str, Any] = {
     "scan_order": {"type": "long"},  # a scan with a lower one changes no row
     "scan_run_id": _KW,
     "last_scan_at": _DATE,
-    "result_digest": _KW,  # the same digest again: no row can change
+    # set before the first write of a push, and null after the last one. After a push that stopped,
+    # it is the earliest time that its copies can end
+    "in_work_from": _DATE,
+    "result_digest": _KW,  # the same digest again changes no row, but only with no `in_work_from`
     "os": _KW,
     "kernel": _KW,  # the one that runs
     "restart_needed": _BOOL,  # a newer kernel is installed than the one that runs

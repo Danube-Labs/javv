@@ -481,16 +481,29 @@ for the push of a host comes later in issue 1458.
   The versions of the packages are not in the key. So a package update keeps the row, its triage and its first seen
   time. A new node with the name of an old one keeps the rows of the old one.
 - **A changed value** makes a copy of the old row and updates the open row. The `_id` of the copy is
-  `finding_key` + `:` + `valid_from`. The two go in one bulk request, with the copy first. An update with no copy
-  loses the old values.
+  `finding_key` + `:` + `valid_from`. A push writes all copies first. It sends the updates only after each copy is in
+  the store, because an update with no copy loses the old values. An update has `retry_on_conflict`, because a user can
+  change the triage of the row at the same time.
+- **A push that stops** can leave copies whose open row did not change. Then a finding has two rows for the time of
+  the copy. So a push sets `in_work_from` in the state row before its first write, and clears it after the last one.
+  If the mark is there already, it keeps the earlier time. The next push also reads the copies that end at or after the
+  mark, and gives them a new end. While the state row has the mark, a read at a past time can count a finding two
+  times.
+- **A push with the digest of the last one** changes no row, so the push stops there. This is true only when
+  `in_work_from` is null. If not, the rows of a push that stopped stay in the state of now.
 - **A finding that a scan does not report** gets a copy too, and its open row gets `present: false`. When the finding
   comes back, the open row keeps its triage and its first seen time.
 - **Two changes make no copy:** a new `epss` value and a new `host_group`. EPSS changes each day, and a copy for each
   change makes the index much larger. So a read at a past time shows no EPSS value, as for images. It shows the node
   pool that the host had at the last change of the row, or a later one.
-- **A copy has no human fields.** At a past time, the triage comes from the audit log, as for images.
-- **The names of the kernel:** `linux-signed` counts as `linux`, and `linux-signed-aws` as `linux-aws`. On Debian,
-  `linux-signed-amd64` also counts as `linux`.
+- **A copy has no human fields.** At a past time, the triage comes from the audit log, as for images. A row that is
+  still open also counts at an old T, and it holds the triage and the EPSS value of now. So a read at a past time must
+  not use the human fields or `epss` of any row.
+- **The source package** is a part of the key, so it must not change. When the scanner gives no source, it is the name
+  of the package. It is never empty. The rows hold the packages of the system only, and not those of a language, such
+  as Python.
+- **The names of the kernel:** `linux-signed` counts as `linux`, and `linux-signed-aws` as `linux-aws`. Debian adds the
+  architecture. So `linux-signed-amd64` counts as `linux`, and `linux-signed-6.12-amd64` as `linux-6.12`.
 - **A clock that goes back:** the changes of the scan count from the start of the newest open row. So no row ends
   before it starts.
 - **JAVV does not keep the pushes** (ruling of 2026-12-31). The rows are the only source of the past, and nothing can
@@ -509,7 +522,7 @@ finding_key       keyword
 cve_id            keyword
 source_package    keyword
 -- the values of the scanner: a change of one makes a copy, but not a change of epss --
-packages          object (enabled:false)  [{name, version}], sorted: shown, never searched
+packages          object         [{name, version}], sorted. `packages.name` is a keyword, so a filter finds a row by an installed package. `packages.version` is index:false + doc_values:false
 package_count     integer        the number of packages in the row
 severity          keyword        the word of the scanner (D16): index:false + doc_values:false. When the packages of a row have two, the highest one
 severity_canonical keyword       D46: the QUERY key, derived from `severity`
@@ -536,7 +549,8 @@ state_decision_id keyword
 scan_order        long           of the newest scan in the rows: a scan with a lower one changes no row
 scan_run_id       keyword
 last_scan_at      date
-result_digest     keyword        the same digest again: no row can change
+in_work_from      date           set from the first write of a push to the last one: the earliest time that its copies can end. null = the rows are right
+result_digest     keyword        of the result in the rows. It counts only when `in_work_from` is null
 os                keyword
 kernel            keyword        the kernel that runs
 restart_needed    boolean        a newer kernel is installed than the one that runs

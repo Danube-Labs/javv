@@ -33,31 +33,29 @@ _OPEN_ROW_ONLY = HUMAN_FIELDS | {"epss"}
 _NO_COPY = {"epss", "host_group"}
 
 # The signed kernel is a source package of its own, with the same code. Ubuntu names it
-# `linux-signed` or `linux-signed-aws`. Debian adds the architecture: `linux-signed-amd64`
-_SIGNED_KERNEL = re.compile(r"^linux-signed(-(amd64|arm64|i386)$)?")
-
-
-@dataclass(frozen=True)
-class RowChange:
-    """A change of one open row. Send `ended` and `update` in one bulk request, `ended` first.
-    An update with no copy loses the old values, and nothing can build them again."""
-
-    finding_key: str  # the `_id` of the open row
-    ended: dict[str, Any] | None  # the old values. Its `_id` is `period_id`
-    update: dict[str, Any]  # a partial document: the human fields are never in it
+# `linux-signed` or `linux-signed-aws`. Debian adds the architecture at the end:
+# `linux-signed-amd64` or `linux-signed-6.12-amd64`
+_SIGNED_KERNEL = re.compile(r"^linux-signed(.*?)(-(amd64|arm64|i386))?$")
 
 
 @dataclass(frozen=True)
 class HostChange:
-    """What one scan changes in the rows of its host."""
+    """What one scan changes in the rows of its host.
+
+    Write `new` and `ended` first, and `updates` only after each of these is in the store. An update
+    with no copy loses the old values, and nothing can build them again. A write that stops leaves
+    copies with no update: the next comparison takes them as `left_over`. An update holds no triage
+    field, so OpenSearch can repeat it when a user changes the row at the same time
+    (`retry_on_conflict`)."""
 
     at: str  # the time from which the changes count
     new: list[dict[str, Any]]  # the `_id` of each one is its `finding_key`
-    changed: list[RowChange]
+    ended: list[dict[str, Any]]  # copies of old rows. The `_id` of each one is `period_id`
+    updates: dict[str, dict[str, Any]]  # `finding_key` -> a partial document for the open row
 
 
 def source_name(name: str) -> str:
-    return _SIGNED_KERNEL.sub("linux", name)
+    return _SIGNED_KERNEL.sub(r"linux\1", name)
 
 
 def _highest(values: Iterable[float | None]) -> float | None:
@@ -68,7 +66,7 @@ def _group_values(findings: list[Mapping[str, Any]]) -> dict[str, Any]:
     """The values of one row. The order of the findings must not count: if it does, the same
     result in another order changes the row."""
     word = min(
-        (f["severity"] or "" for f in findings),
+        (f["severity"] for f in findings),
         key=lambda w: (-SEVERITY_RANK[canonical_severity(w)], w),
     )
     severity = canonical_severity(word)
@@ -116,37 +114,47 @@ def compare_host_scan(
     scan: Mapping[str, Any],
     findings: Iterable[Mapping[str, Any]],
     open_rows: Iterable[Mapping[str, Any]],
+    left_over: Iterable[Mapping[str, Any]] = (),
 ) -> HostChange:
     """What the scan `scan` changes. `open_rows` are all open rows of its host and scanner. The
     scan must be the newest one: a scan with a lower `scan_order` changes no row.
 
-    The same scan again gives only what a write that stopped left out."""
+    After a push that stopped, `left_over` are the copies that end at or after the time of that
+    push. A copy whose open row did not change then counts beside that row."""
     current = {row["finding_key"]: row for row in open_rows}
     # a clock can go back. No row can end before it starts, so the changes then count from the
     # start of the newest row
     at: str = max((scan["@timestamp"], *(r["valid_from"] for r in current.values())), key=time_of)
+    not_updated = {
+        copy["finding_key"]
+        for copy in left_over
+        if copy["valid_from"] == current.get(copy["finding_key"], {}).get("valid_from")
+    }
+    change = HostChange(at=at, new=[], ended=[], updates={})
 
-    def ended(row: Mapping[str, Any]) -> dict[str, Any] | None:
-        if time_of(row["valid_from"]) == time_of(at):
-            return None  # no T shows it
-        return {f: v for f, v in row.items() if f not in _OPEN_ROW_ONLY} | {"valid_to": at}
+    def end(row: Mapping[str, Any], update: dict[str, Any]) -> None:
+        key = row["finding_key"]
+        # no T shows a row that ends when it starts. But a copy that is there must get this end
+        if time_of(row["valid_from"]) < time_of(at) or key in not_updated:
+            old = {f: v for f, v in row.items() if f not in _OPEN_ROW_ONLY}
+            change.ended.append(old | {"valid_to": at})
+        change.updates[key] = update | {"valid_from": at}
 
-    new: list[dict[str, Any]] = []
-    changed: list[RowChange] = []
     seen = host_rows(scan, findings)
     for key, row in seen.items():
         old = current.get(key)
         if old is None:
             times = {"first_seen_at": at, "sla_clock_at": at, "valid_from": at}
-            new.append(row | _HUMAN_DEFAULTS | times | {"present": True, "valid_to": OPEN_END})
+            change.new.append(
+                row | _HUMAN_DEFAULTS | times | {"present": True, "valid_to": OPEN_END}
+            )
             continue
         update = {f: v for f, v in row.items() if old.get(f) != v}
-        if not old["present"] or update.keys() - _NO_COPY:
-            update |= {"present": True, "valid_from": at}
-            changed.append(RowChange(key, ended(old), update))
+        if not old["present"] or update.keys() - _NO_COPY or key in not_updated:
+            end(old, update | {"present": True})
         elif update:
-            changed.append(RowChange(key, None, update))
+            change.updates[key] = update
     for key, old in current.items():
-        if old["present"] and key not in seen:
-            changed.append(RowChange(key, ended(old), {"present": False, "valid_from": at}))
-    return HostChange(at=at, new=new, changed=changed)
+        if key not in seen and (old["present"] or key in not_updated):
+            end(old, {"present": False})
+    return change
