@@ -706,7 +706,8 @@ JAVV keeps these settings as data in OpenSearch, in the `system-config` index.
   does not hold the sessions, because a restored copy could make an ended session valid again.
 - A snapshot does not hold the scan history (`javv-finding-occurrences-*`, `javv-scan-events-*`,
   `javv-inventory-runs-*` and `javv-ingest-failures-*`). Time travel reads this history. A snapshot
-  also does not hold `javv-scan-orders` and `javv-scan-watermarks`. Thus a restore from a snapshot
+  also does not hold `javv-scan-orders`, `javv-scan-watermarks`, `javv-host-scans-*` and
+  `javv-host-findings-*`. The triage of the hosts is in the last one. Thus a restore from a snapshot
   does not bring back the history.
 - JAVV does not make scheduled snapshots yet.
 

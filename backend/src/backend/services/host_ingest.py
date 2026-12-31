@@ -3,7 +3,7 @@
 The order of the writes, in one push:
 
 1. The mark `in_work_from` in the state row of the host. It names the earliest time that a copy of
-   this push can end.
+   this push can end. The `scan_order` comes with it, so an older scan cannot change these rows.
 2. The new rows and the copies of the old values.
 3. The updates of the open rows, only after each copy is in the store. An update with no copy loses
    the old values, and nothing can build them again.
@@ -13,9 +13,10 @@ A push that stops leaves its mark, and the scanner sends the same scan again. Th
 next scan, reads the copies that end at or after the mark and completes the rows. It compares all
 rows also when the result is the one of the last scan.
 
-A request to OpenSearch that timed out can still land later. From the same scan it writes the same
-values. Only a request that lands after the next scan can put back old values, and the time between
-two scans is much longer than a request waits.
+A request to OpenSearch that timed out can still land later. From the same scan, it writes the same
+values into the rows. A late mark puts back the old state row, and the next push then compares all
+rows. Only a request that lands after the next scan can put old values into the rows, and the time
+between two scans is much longer than a request waits.
 """
 
 import asyncio
@@ -131,7 +132,8 @@ async def _write_scan(
         # a push that stopped can have an earlier time: its copies must stay in the next read
         mark = at if mark is None else min(mark, at, key=time_of)
         with steps.step("mark"):
-            await _write_state(client, index, env, {**state, **host, "in_work_from": mark})
+            in_work = {"scan_order": env.scan_order, "in_work_from": mark}
+            await _write_state(client, index, env, {**state, **host, **in_work})
         with steps.step("read"):
             open_rows, left_over = await _read_rows(client, index, env, mark)
         with steps.step("compare"):
@@ -157,9 +159,11 @@ async def _write_scan(
     }
     with steps.step("record"):
         record_id = hash_id(env.scan_run_id, env.host_id, env.scanner)
-        create = {"create": {"_index": records, "_id": record_id, "require_alias": True}}
-        # a conflict: the same scan came again, and its first record stays
-        await bulk_write_pairs(client, [(create, record)], skip_conflicts=True)
+        # the same scan again replaces its record. But when it is late by now, its first record
+        # stays: the rows had that scan
+        op = "create" if result == "late" else "index"
+        line = {op: {"_index": records, "_id": record_id, "require_alias": True}}
+        await bulk_write_pairs(client, [(line, record)], skip_conflicts=True)
         if result != "late":
             new_state = {
                 **host,
@@ -191,13 +195,9 @@ async def _read_state(client: AsyncOpenSearch, index: str, env: HostEnvelope) ->
 async def _write_state(
     client: AsyncOpenSearch, index: str, env: HostEnvelope, state: Mapping[str, Any]
 ) -> None:
-    await client.index(
-        index=index,
-        id=_state_id(env),
-        body={**state, "kind": "state"},
-        # after a cluster delete, a write must not make an index with the name of the alias
-        params={"require_alias": "true"},
-    )
+    # after a cluster delete, a write must not make an index with the name of the alias
+    line = {"index": {"_index": index, "_id": _state_id(env), "require_alias": True}}
+    await bulk_write_pairs(client, [(line, {**state, "kind": "state"})])
 
 
 async def _read_rows(

@@ -350,8 +350,9 @@ A token on an endpoint that its scope does not permit gets 403 `this token canno
 `this token cannot push hosts`.
 Each refusal increments `javv_auth_failures_total{reason="token_scope"}`. The backend also logs a
 `scanner token refused` warning, at most one for each token in each minute. It has the `path`, the
-`cluster_id`, the `scanner` and `push_scope`, the scope of the token. A refused push of an image is
-different: it is a [refused push](#logs-of-a-refused-push) with the `reason` `scope_mismatch`.
+`cluster_id`, the `scanner` and `push_scope`, the scope of the token. The push of an image or
+of a host is different. It is a [refused push](#logs-of-a-refused-push) with the `reason`
+`scope_mismatch`, and it does not increment this metric.
 
 ### Sign-in and sessions
 
@@ -961,6 +962,8 @@ of these values:
 | `changed` | The changed rows, and a record of the scan |
 | `unchanged` | Only a record of the scan. The last scan had the same rows. |
 | `late` | Only a record of the scan. A scan with a larger `scan_order` came before this one. |
+
+A host has one record for each `scan_run_id`. A second scan of the host in the same cycle replaces it.
 
 - The backend writes the scans of one host and one scanner one after the other. A second push waits
   for the first one.

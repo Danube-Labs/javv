@@ -459,8 +459,9 @@ async def test_a_scan_with_no_change_writes_two_documents_for_each_finding(
 async def test_the_scan_of_a_host_with_no_change_writes_no_row(
     answers: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its record is the one document of a bulk request. The state row of the host is a request of
-    its own. The number of requests does not grow with the findings, also when each row changes."""
+    """The two documents are the record of the scan and the state row of the host. A push with a
+    change also writes the state row before its rows. The number of requests does not grow with the
+    findings, also when each row changes."""
     client = AsyncOpenSearch(hosts=[OS_URL])
     written = _documents(client, monkeypatch)
     requests: dict[str, set[int]] = {"changed": set(), "unchanged": set()}
@@ -492,7 +493,7 @@ async def test_the_scan_of_a_host_with_no_change_writes_no_row(
             assert (await ingest_host(client, env)).result == result
             # a changed row: a copy of the old one, and an update of the open one
             rows = {1: findings, 2: 2 * findings, 3: 0}[order]
-            assert sum(written) == rows + 1
+            assert sum(written) == rows + (3 if rows else 2)
             if order > 1:  # the first push makes the indices
                 requests[result].add(len(answers))
     await client.close()

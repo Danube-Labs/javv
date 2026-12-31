@@ -225,6 +225,9 @@ def written(monkeypatch: pytest.MonkeyPatch) -> list[HostEnvelope]:
     pushes: list[HostEnvelope] = []
 
     async def write(_: Any, env: HostEnvelope) -> HostScanResult:
+        # each line of the push names the cluster and the scanner through these
+        bound = structlog.contextvars.get_contextvars()
+        assert (bound["cluster_id"], bound["scanner"]) == (env.cluster_id, env.scanner)
         pushes.append(env)
         return HostScanResult("changed", rows=7, written=9)
 
@@ -615,16 +618,19 @@ async def test_a_late_scan_changes_no_row(store: AsyncOpenSearch) -> None:
 
 
 @requires_opensearch
-async def test_the_same_push_again_keeps_its_first_record(store: AsyncOpenSearch) -> None:
+async def test_a_scan_has_one_record_with_its_newest_result(store: AsyncOpenSearch) -> None:
     env = _env(1, _finding())
     await ingest_host(store, env)
-    first = await _all(store, HOST_SCANS_SERIES)
     assert (await ingest_host(store, env)).result == "unchanged"
+    # a second scan of the host in the same cycle
+    both = _env(1, _finding(), _finding("curl"))
+    assert (await ingest_host(store, both)).result == "changed"
+    (record,) = await _all(store, HOST_SCANS_SERIES)
+    assert (record["total"], record["applied"]) == (2, True)
     await ingest_host(store, _env(2))
     # now it is late, but the rows had it
-    assert (await ingest_host(store, env)).result == "late"
-    kept = await _all(store, HOST_SCANS_SERIES, {"term": {"scan_order": 1}})
-    assert kept == first and kept[0]["applied"]
+    assert (await ingest_host(store, both)).result == "late"
+    assert await _all(store, HOST_SCANS_SERIES, {"term": {"scan_order": 1}}) == [record]
 
 
 @requires_opensearch
@@ -653,12 +659,48 @@ async def test_a_host_with_more_rows_than_a_page(
     monkeypatch.setattr(host_ingest, "_PAGE", 7)
     monkeypatch.setattr(host_ingest, "_ROWS_PER_REQUEST", 5)
     many = [_finding(f"source-{n}", f"package-{n}") for n in range(23)]
+    real_bulk = store.bulk
+    sizes: list[int] = []
+
+    async def bulk(body: list[dict[str, Any]]) -> Any:
+        sizes.append(len(body) // 2)
+        return await real_bulk(body=body)
+
+    monkeypatch.setattr(store, "bulk", bulk)
     await ingest_host(store, _env(1, *many))
     newer = [f | {"cvss": 9.9} for f in many[:-1]]
     done = await ingest_host(store, _env(2, *newer))
     assert done.written == 2 * 23
+    assert max(sizes) == 5
     await _assert_rows(store, _at(1), _env(1, *many))
     await _assert_rows(store, _at(2), _env(2, *newer))
+
+
+@requires_opensearch
+async def test_the_read_gives_each_copy_of_a_finding(
+    store: AsyncOpenSearch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """More copies of one finding than a page holds."""
+    for order in range(1, 7):
+        await ingest_host(store, _env(order, _finding(cvss=order)))
+    monkeypatch.setattr(host_ingest, "_PAGE", 2)
+    index = f"{HOST_FINDINGS_SERIES}-{CLUSTER}"
+    open_rows, copies = await host_ingest._read_rows(store, index, _env(7), _at(1))
+    assert [row["cvss"] for row in open_rows] == [6]
+    assert [row["cvss"] for row in copies] == [1, 2, 3, 4, 5]
+
+
+@requires_opensearch
+async def test_a_new_row_that_is_there_already_stops_the_push(store: AsyncOpenSearch) -> None:
+    """The read did not give the row, so the comparison is wrong. A push that goes on writes the
+    values of this scan nowhere."""
+    await ingest_host(store, _env(1))
+    (key,) = _want(_env(2, _finding()))
+    index = f"{HOST_FINDINGS_SERIES}-{CLUSTER}"
+    await store.index(index=index, id=key, body={"kind": "finding", "host_id": "node-2"})
+    with pytest.raises(BulkError) as refused:
+        await ingest_host(store, _env(2, _finding()))
+    assert [item["status"] for item in refused.value.items] == [409]
 
 
 @requires_opensearch
@@ -692,7 +734,7 @@ async def test_a_write_makes_no_index_after_a_cluster_delete(
     async def no_check(*_: Any) -> None: ...
 
     monkeypatch.setattr(host_ingest, "ensure_write_alias", no_check)
-    with pytest.raises(Exception):  # noqa: B017, PT011 - which error it is does not count here
+    with pytest.raises(BulkError):  # the route answers 503, and it records the refusal
         await ingest_host(store, _env(1, _finding()))
     assert not await store.indices.exists(index=f"{HOST_FINDINGS_SERIES}-{CLUSTER}")
 
@@ -704,10 +746,9 @@ async def test_the_guards_of_each_request(
     """Each guard is for a fault that a test cannot make: a shard that does not answer, a cluster
     delete in the middle of a push, and a user who changes the row at the same time."""
     await ingest_host(store, _env(1, *_FIRST))
-    real_search, real_bulk, real_index = store.search, store.bulk, store.index
+    real_search, real_bulk = store.search, store.bulk
     searches: list[Any] = []
     actions: list[dict[str, Any]] = []
-    states: list[Any] = []
 
     async def search(**kw: Any) -> Any:
         searches.append(kw["params"])
@@ -717,19 +758,14 @@ async def test_the_guards_of_each_request(
         actions.extend(body[::2])
         return await real_bulk(body=body)
 
-    async def index(**kw: Any) -> Any:
-        states.append(kw["params"])
-        return await real_index(**kw)
-
     monkeypatch.setattr(store, "search", search)
     monkeypatch.setattr(store, "bulk", bulk)
-    monkeypatch.setattr(store, "index", index)
     await ingest_host(store, _env(2, *_SECOND))
     assert searches == [{"allow_partial_search_results": "false"}] * 2
-    assert states == [{"require_alias": "true"}] * 2
+    # the mark, the new row, the copies, then the updates, the record and the state. Each one goes
+    # through the shared writer, which waits and tries again when the store is busy
     ops = [op for action in actions for op in action]
-    # the updates come after each copy, and the record of the scan comes last
-    assert ops == ["create", "index", "index", "update", "update", "create"]
+    assert ops == ["index", "create", "index", "index", "update", "update", "index", "index"]
     values = [value for action in actions for value in action.values()]
     assert all(value["require_alias"] for value in values)
     assert [v["retry_on_conflict"] for v in values if "retry_on_conflict" in v] == [3, 3]
@@ -743,10 +779,7 @@ async def _stops_after(client: Any, documents: int) -> AsyncIterator[None]:
     """OpenSearch takes this number of documents, then the connection breaks. OpenSearch handles
     each row of a bulk request on its own, so the stop can be in the middle of one."""
     left = documents
-    real_bulk, real_index = client.bulk, client.index
-
-    def broken() -> OSConnectionError:
-        return OSConnectionError("N/A", "stopped", None)
+    real_bulk = client.bulk
 
     async def bulk(body: list[dict[str, Any]]) -> Any:
         nonlocal left
@@ -754,21 +787,14 @@ async def _stops_after(client: Any, documents: int) -> AsyncIterator[None]:
         left -= take
         answer = await real_bulk(body=body[: 2 * take]) if take else None
         if 2 * take < len(body):
-            raise broken()
+            raise OSConnectionError("N/A", "stopped", None)
         return answer
 
-    async def index(**kw: Any) -> Any:
-        nonlocal left
-        if not left:
-            raise broken()
-        left -= 1
-        return await real_index(**kw)
-
-    client.bulk, client.index = bulk, index
+    client.bulk = bulk
     try:
         yield
     finally:
-        client.bulk, client.index = real_bulk, real_index
+        client.bulk = real_bulk
 
 
 _FIRST = [_finding(), _finding("curl", "curl"), _finding("zlib", "zlib1g")]
@@ -792,7 +818,7 @@ async def test_the_next_push_completes_one_that_stopped(
         state = await _state(store, host)
         # the mark comes before each row, and goes after the last one
         assert state["in_work_from"] == (_at(2) if documents else None)
-        assert state["scan_order"] == 1
+        assert state["scan_order"] == (2 if documents else 1)
     stopped = [line for line in logs if line["event"] == "host scan stopped"]
     assert len(stopped) == 3
     assert {line["error"] for line in stopped} == {"ConnectionError"}
@@ -828,6 +854,22 @@ async def test_the_documents_of_a_push(store: AsyncOpenSearch) -> None:
     await ingest_host(store, _env(1, *_FIRST))
     async with _stops_after(store, _DOCUMENTS):
         await ingest_host(store, _env(2, *_SECOND))
+
+
+@requires_opensearch
+async def test_an_older_scan_does_not_change_the_rows_of_a_newer_push_that_stopped(
+    store: AsyncOpenSearch,
+) -> None:
+    await ingest_host(store, _env(1, *_FIRST))
+    async with _stops_after(store, 4):
+        with pytest.raises(OSConnectionError):
+            await ingest_host(store, _env(3, *_SECOND))
+    before = await _all(store, HOST_FINDINGS_SERIES)
+    assert (await ingest_host(store, _env(2, _finding("bash")))).result == "late"
+    assert await _all(store, HOST_FINDINGS_SERIES) == before
+    await ingest_host(store, _env(3, *_SECOND))
+    await _assert_rows(store, _at(2), _env(1, *_FIRST))
+    await _assert_rows(store, _at(3), _env(3, *_SECOND))
 
 
 @requires_opensearch
@@ -915,6 +957,21 @@ def test_each_cpu_step_of_a_push_gives_the_event_loop_a_turn() -> None:
     pauses, change = _pauses(rows_mod.compare_host_scan(scan, rows, []))
     assert (pauses, len(change.new)) == (3, 3_500)
     assert _pauses(rows_mod.compare_host_scan(scan, {}, change.new))[0] == 3
+
+
+@requires_opensearch
+async def test_a_push_runs_each_cpu_step_with_turns(
+    store: AsyncOpenSearch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_run, steps = host_ingest.run_cpu, []
+
+    async def run(step: Any) -> Any:
+        steps.append(step.__name__)
+        return await real_run(step)
+
+    monkeypatch.setattr(host_ingest, "run_cpu", run)
+    await ingest_host(store, _env(1, _finding()))
+    assert steps == ["host_rows", "result_digest", "compare_host_scan"]
 
 
 def test_a_value_that_changes_gives_another_digest() -> None:

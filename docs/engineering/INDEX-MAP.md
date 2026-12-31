@@ -200,10 +200,11 @@ schema_version    short
 ```
 
 ### `javv-host-scans-<cluster_id>-*` - one record for each scan of a host (issue 1458)
-1 immutable doc per (host, scanner, scan). It holds the counts, and not the findings. A scan with no findings also has
+1 doc per (host, scanner, scan). It holds the counts, and not the findings. A scan with no findings also has
 a record. 1 primary shard, monthly rollover, retention = the `retention_days` of the cluster (drop-whole-index). A drop
 does not touch the past-time reads of the images. The push of a host writes it (`services/host_ingest.py`). The `_id`
-is hash(scan_run_id + host_id + scanner), with `create`: the same push again keeps its first record. The counter of
+is hash(scan_run_id + host_id + scanner), so a second scan of a host in the same cycle replaces the record. A late scan
+does not replace it, because the rows had the first one. The counter of
 `scan_order` reads these records too, when it corrects itself.
 ```
 @timestamp        date          scan time
@@ -488,14 +489,16 @@ package. The packages of one source share their vulnerabilities, so one row list
   change the triage of the row at the same time.
 - **A push that stops** can leave copies whose open row did not change. Then a finding has two rows for the time of
   the copy. So a push sets `in_work_from` in the state row before its first write, and clears it after the last one.
-  If the mark is there already, it keeps the earlier time. The next push also reads the copies that end at or after the
+  If the mark is there already, it keeps the earlier time. The mark comes with the `scan_order` of the push, so an older
+  scan does not change its rows. The next push also reads the copies that end at or after the
   mark, and gives them a new end. Before that read, it refreshes the index, and it refuses a part of the answer. If
   not, it does not see the copies, and the two rows stay. While the state row has the mark, a read at a past time can
   count a finding two times.
 - **A push with the digest of the last one** changes no row, so the push stops there. This is true only when
   `in_work_from` is null. If not, the rows of a push that stopped stay in the state of now.
 - **One push at a time** for each host and scanner: a lock in the backend holds the others back. JAVV runs one backend.
-- **A request that timed out** can still land later. From the same scan it writes the same values. A request of an older
+- **A request that timed out** can still land later. From the same scan, it writes the same values into the rows. A late
+  mark puts back the old state row, and the next push then compares all rows. A request of an older
   scan that lands after the push of the next scan can put back old values, and no mark shows it. A later scan with a
   changed result corrects them. The scans of a host come hours apart, so JAVV does not guard against this.
 - **A finding that a scan does not report** gets a copy too, and its open row gets `present: false`. When the finding
@@ -553,7 +556,7 @@ notes             text
 pre_stale_status  keyword
 state_decision_id keyword
 -- the state row: one for each host and scanner, kind = state --
-scan_order        long           of the newest scan in the rows: a scan with a lower one changes no row
+scan_order        long           of the newest scan that wrote rows, also when its push stopped: a scan with a lower one changes no row
 scan_run_id       keyword
 last_scan_at      date
 in_work_from      date           set from the first write of a push to the last one: the earliest time that its copies can end. null = the rows are right
