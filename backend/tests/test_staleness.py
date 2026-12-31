@@ -183,7 +183,8 @@ async def test_scanner_down_stales_everything_even_fresh_looking(real_os) -> Non
 async def test_a_push_of_a_host_does_not_keep_the_images_fresh(real_os) -> None:
     client, prefix = real_os
     await _seed_token(client, prefix, last_ingest=NOW - timedelta(days=8), last_host=NOW)
-    await _seed_finding(client, prefix, "f1", last_seen=NOW - timedelta(days=8))
+    # it looks fresh: only the silence of the image scanner makes it stale
+    await _seed_finding(client, prefix, "f1", last_seen=NOW - timedelta(days=1))
     result = await run_staleness_sweep(client, now=NOW, prefix=prefix)
     assert result["staled"] == 1
     assert (await _get(client, prefix, "f1"))["state"] == "stale"
