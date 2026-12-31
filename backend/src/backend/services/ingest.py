@@ -7,6 +7,7 @@ see `services.watermarks`), then **reconciled** (D37/D38, M3 slice 5 — finding
 omitted flip `present=false` so resolved CVEs leave the "now" grid; see `services.reconcile`).
 """
 
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -44,8 +45,8 @@ def _repo_tag(image_ref: str) -> tuple[str, str]:
     return image_ref, ""
 
 
-def _count_findings(findings: list[dict[str, Any]]) -> dict[str, int]:
-    """The count columns of the scan event and image doc, from the findings the run stored."""
+def count_findings(findings: Collection[Mapping[str, Any]]) -> dict[str, int]:
+    """The count columns of a scan, from the findings that JAVV stores for it."""
     counts = dict.fromkeys(COUNT_COLUMN.values(), 0)
     for f in findings:
         counts[COUNT_COLUMN[f["severity_canonical"]]] += 1
@@ -117,7 +118,7 @@ def build_docs(env: IngestEnvelope) -> dict[str, Any]:
         doc["locations"] = joined[:LOCATIONS_CAP]  # D2: the first 64, in a stable order
         doc["locations_total"] = len(joined)  # the full number, also past the cap
     findings = list(by_key.values())
-    counts = _count_findings(findings)
+    counts = count_findings(findings)
 
     scan_event = {
         "@timestamp": ts,

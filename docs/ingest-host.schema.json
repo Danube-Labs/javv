@@ -1,0 +1,257 @@
+{
+  "$defs": {
+    "HostFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "cvss": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cvss"
+        },
+        "epss": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Epss"
+        },
+        "fixable": {
+          "default": false,
+          "title": "Fixable",
+          "type": "boolean"
+        },
+        "fixed_version": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fixed Version"
+        },
+        "kev": {
+          "default": false,
+          "title": "Kev",
+          "type": "boolean"
+        },
+        "package_name": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Package Name",
+          "type": "string"
+        },
+        "package_version": {
+          "maxLength": 256,
+          "title": "Package Version",
+          "type": "string"
+        },
+        "severity": {
+          "maxLength": 64,
+          "title": "Severity",
+          "type": "string"
+        },
+        "source_package": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Source Package",
+          "type": "string"
+        },
+        "vuln_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Vuln Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vuln_id",
+        "package_name",
+        "package_version",
+        "severity",
+        "source_package"
+      ],
+      "title": "HostFinding",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "cluster_id": {
+      "title": "Cluster Id",
+      "type": "string"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/HostFinding"
+      },
+      "maxItems": 100000,
+      "title": "Findings",
+      "type": "array"
+    },
+    "host_group": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Host Group"
+    },
+    "host_id": {
+      "maxLength": 253,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "title": "Host Id",
+      "type": "string"
+    },
+    "kernel": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Kernel"
+    },
+    "last_seen_at": {
+      "format": "date-time",
+      "title": "Last Seen At",
+      "type": "string"
+    },
+    "left_out": {
+      "default": 0,
+      "maximum": 10000000,
+      "minimum": 0,
+      "title": "Left Out",
+      "type": "integer"
+    },
+    "os": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Os"
+    },
+    "restart_needed": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Restart Needed"
+    },
+    "scan_order": {
+      "minimum": 0,
+      "title": "Scan Order",
+      "type": "integer"
+    },
+    "scan_run_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Scan Run Id",
+      "type": "string"
+    },
+    "scanner": {
+      "enum": [
+        "trivy",
+        "grype"
+      ],
+      "title": "Scanner",
+      "type": "string"
+    },
+    "scanner_db_built": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scanner Db Built"
+    },
+    "scanner_db_version": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scanner Db Version"
+    },
+    "scanner_version": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scanner Version"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "cluster_id",
+    "scanner",
+    "scan_run_id",
+    "scan_order",
+    "last_seen_at",
+    "schema_version",
+    "host_id",
+    "findings"
+  ],
+  "title": "HostEnvelope",
+  "type": "object"
+}

@@ -7,20 +7,21 @@ the changes to a real store and reads them at each time.
 """
 
 import random
+from collections.abc import Iterable
 from typing import Any
 
 import pytest
 
 from backend.core.bootstrap import INDEX_TEMPLATES, MUTABLE_INDEXES
 from backend.core.identifiers import hash_id
+from backend.query.cpu import run_all
 from backend.repositories.bulk import bulk_write
 from backend.services.merge import HUMAN_FIELDS
+from backend.snapshots import host_rows as host_rows_mod
 from backend.snapshots.host_rows import (
     HOST_FINDINGS_SERIES,
     HOST_SCANS_SERIES,
     HostChange,
-    compare_host_scan,
-    host_rows,
     source_name,
 )
 from backend.snapshots.periods import OPEN_END, period_id, time_of
@@ -58,6 +59,20 @@ def _finding(package: str = "libssl3", *, source: str = "openssl", **over: Any) 
         "fixable": True,
         "fixed_version": "3.0.2",
     } | over
+
+
+def host_rows(scan: dict[str, Any], findings: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    return run_all(host_rows_mod.host_rows(scan, findings))
+
+
+def compare_host_scan(
+    scan: dict[str, Any],
+    findings: Iterable[dict[str, Any]],
+    open_rows: list[dict[str, Any]],
+    left_over: Iterable[dict[str, Any]] = (),
+) -> HostChange:
+    rows = host_rows(scan, findings)
+    return run_all(host_rows_mod.compare_host_scan(scan, rows, open_rows, left_over))
 
 
 def _key(source: str = "openssl", cve: str = "CVE-2026-0001", **over: str) -> str:

@@ -17,6 +17,7 @@ from typing import Any
 from opensearchpy import AsyncOpenSearch, ConflictError, NotFoundError
 
 from backend.core.metrics import CAS_CONFLICTS
+from backend.snapshots.host_rows import HOST_SCANS_SERIES
 
 INDEX = "javv-scan-orders"
 # generous: real contention is ~1 (one CronJob per scanner, Forbid), but the CAS must also
@@ -42,13 +43,14 @@ async def _max_committed(
     client: AsyncOpenSearch, cluster_id: str, scanner: str, *, prefix: str = ""
 ) -> int:
     """The highest committed `scan_order` in the catalog (0 if none) — the self-heal floor.
+    The scans of images and of hosts share the counter, so it reads the two (issue 1458).
 
     Read via sort + `_source`, NEVER a `max` metric agg (#257): metric aggs return doubles, and a
     pre-D45 `time.time_ns()`-era order (~1.75e18) exceeds float64's 53-bit mantissa — the floor
     could round DOWN and re-issue a committed order after a stale-counter restore. Sort compares
     the long field natively and `_source` returns the exact JSON integer."""
     resp = await client.search(
-        index=f"{prefix}javv-scan-events-{cluster_id}-*",
+        index=f"{prefix}javv-scan-events-{cluster_id}-*,{prefix}{HOST_SCANS_SERIES}-{cluster_id}-*",
         body={
             "size": 1,
             "query": {"term": {"scanner": scanner}},

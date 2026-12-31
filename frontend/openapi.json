@@ -11215,6 +11215,29 @@
         ]
       }
     },
+    "/api/v1/ingest/host": {
+      "post": {
+        "operationId": "ingest_host_api_v1_ingest_host_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Ingest Host Api V1 Ingest Host Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ingest Host",
+        "tags": [
+          "ingest"
+        ]
+      }
+    },
     "/api/v1/ingest/scan": {
       "post": {
         "operationId": "ingest_scan_api_v1_ingest_scan_post",

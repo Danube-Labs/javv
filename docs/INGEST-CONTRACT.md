@@ -5,14 +5,17 @@ scanners. Use it from each environment that can make JSON and send HTTP requests
 Nomad, Docker hosts or CI pipelines.
 
 The page gives the sequence of calls, the rules for the script, and a reference for each field.
+Most of it is about the scans of images. [Push the scan of a host](#push-the-scan-of-a-host) is about
+the packages of a machine.
 
 - For a Nomad cluster, use the tested jobs of [Scan a Nomad cluster](../deploy/nomad/README.md).
 - For a Docker host, use the tested containers of
   [Scan a Docker Compose host](../deploy/docker/README.md).
 - The machine-readable schema is **[`ingest-envelope.schema.json`](ingest-envelope.schema.json)**.
-- JAVV makes the schema from the model that the backend uses to validate each push.
+  For the scan of a host, it is **[`ingest-host.schema.json`](ingest-host.schema.json)**.
+- JAVV makes each schema from the model that the backend uses to validate each push.
 - A CI test compares the two, and a second CI test compares the field tables on this page with the
-  model. Thus the schema and this page always agree with the backend.
+  model. Thus the schemas and this page always agree with the backend.
 
 !!! tip "For AI agents"
     This page and the schema file are sufficient to make a script that pushes to JAVV. Read all of
@@ -113,7 +116,8 @@ JAVV.
   header `Content-Encoding: gzip`. The limit is 100,000 findings for each envelope.
 - **Keep the JSON 64 levels deep or less.** JAVV refuses a body with objects and arrays nested
   deeper than 64 levels. The reply is `400`. An envelope needs about 8 levels.
-- **Compress only the envelopes.** Only `POST /api/v1/ingest/scan` accepts `Content-Encoding: gzip`.
+- **Compress only the envelopes.** Only `POST /api/v1/ingest/scan` and `POST /api/v1/ingest/host`
+  accept `Content-Encoding: gzip`.
   `POST /api/v1/inventory-runs` gets `400` for a compressed body.
 - **Keep the token secret.** Do not write the token in a log or in the envelope.
 
@@ -233,6 +237,115 @@ The body of `POST /api/v1/inventory-runs` in step 4.
 | `inventory.expected_count` | required | integer | 0 to 1,000,000 | The number of images that you scanned and pushed in the cycle. |
 | `inventory.started_at` | required | string | A date and time with a time zone | The time when the cycle started. |
 
+### Envelope of a host
+
+The body of `POST /api/v1/ingest/host`. In this table, `host.` is in front of each field name. Do not
+send that prefix. See [Push the scan of a host](#push-the-scan-of-a-host).
+
+| Field | Level | Type | Limits | Meaning and example |
+|---|---|---|---|---|
+| `host.schema_version` | required | integer | `1` | The version of the envelope of a host. |
+| `host.cluster_id` | required | string | Lowercase letters, digits and hyphens, 8 to 64 characters, not a hyphen first | The ID of your environment. It must be the cluster of the token. |
+| `host.scanner` | required | string | `trivy` or `grype` | The scanner that made the findings. It must be the scanner of the token. |
+| `host.host_id` | required | string | 1 to 253 characters. Letters, digits and `.`, `_`, `-`, and a letter or digit first. | The name of the host. For Kubernetes, this is the name of the node. JAVV identifies the host by this value. A new machine with the name of an old one continues the history of the old one. |
+| `host.host_group` | optional | string or null | 1 to 256 characters | The group of the host, for example its node pool. Default: `null`. |
+| `host.os` | optional | string or null | 256 characters at most | The operating system. Default: `null`. Example: `Ubuntu 24.04.3 LTS`. |
+| `host.kernel` | optional | string or null | 256 characters at most | The kernel that runs. Default: `null`. Example: `6.8.0-56-generic`. |
+| `host.restart_needed` | optional | boolean or null | | `true` when a newer kernel is installed than the one that runs. `null` when you do not know. Default: `null`. |
+| `host.scan_run_id` | required | string | 1 to 128 characters | The ID of the cycle. It is the same for each host of the cycle. |
+| `host.scan_order` | required | integer | 0 or more. Not larger than the last value from `POST /api/v1/scan-runs`. | The number from `POST /api/v1/scan-runs`. It is the same for each host of the cycle. |
+| `host.last_seen_at` | required | string | A date and time with a time zone | The time of the scan. |
+| `host.scanner_version` | optional | string or null | 128 characters at most | The version of the scanner. Default: `null`. |
+| `host.scanner_db_version` | optional | string or null | 128 characters at most | The version of the vulnerability database. Default: `null`. |
+| `host.scanner_db_built` | optional | string or null | A date and time with a time zone | The build time of the vulnerability database. Default: `null`. |
+| `host.left_out` | optional | integer | 0 to 10,000,000 | The number of findings that you did not send, because they belong to a kernel that does not run. Default: `0`. |
+| `host.findings` | required | array of objects | 100,000 items at most | One item for each vulnerability in each installed package. |
+| `host.findings[].vuln_id` | required | string | 1 to 128 characters | The ID of the vulnerability. |
+| `host.findings[].source_package` | required | string | 1 to 512 characters | The source package of the installed package. If the scanner gives none, send the name of the package. Example: `openssl`. |
+| `host.findings[].package_name` | required | string | 1 to 512 characters | The name of the installed package. Example: `libssl3t64`. |
+| `host.findings[].package_version` | required | string | 256 characters at most | The installed version of the package. |
+| `host.findings[].severity` | required | string | 64 characters at most | The severity word of the scanner, with no change. |
+| `host.findings[].cvss` | optional | number or null | 0 to 10 | The CVSS base score. Default: `null`. |
+| `host.findings[].fixable` | optional | boolean | | `true` when a later version of the package removes the vulnerability. Default: `false`. |
+| `host.findings[].fixed_version` | optional | string or null | 256 characters at most | The first version of the package that removes the vulnerability. Default: `null`. |
+| `host.findings[].epss` | optional | number or null | 0 to 1 | The EPSS probability. Default: `null`. |
+| `host.findings[].kev` | optional | boolean | | `true` when the vulnerability is in the CISA list of known exploited vulnerabilities. Default: `false`. |
+
+## Push the scan of a host
+
+A host is a machine with packages of its own, for example a Kubernetes node. JAVV stores the scans of
+hosts, but this release has no screen that shows them.
+
+1. **Get a token for hosts.** Its `scope` is `push:hosts`, or `push:findings push:hosts` for the two
+   kinds of scan. Only the API and the command line can make it now
+   ([The scope of a scanner token](API.md#the-scope-of-a-scanner-token)).
+2. **Start the cycle** with `POST /api/v1/scan-runs`, as for images. Images and hosts share the
+   sequence of `scan_order`.
+3. **Push one envelope for each host** with `POST /api/v1/ingest/host`. The reply is `202` with
+   `{"accepted", "result", "findings", "commit"}`
+   ([Ingest the scan of a host](API.md#ingest-the-scan-of-a-host)).
+
+The rules of the images for the clock, the severity word, the size, the token and the repeat of a push
+also apply here. These rules are different:
+
+- **Send the packages of the system only.** Do not send the packages of a language, such as Python.
+- **Send all the findings of the host in each push.** When a scan does not report a finding again,
+  JAVV marks it as gone.
+- **Always send the same source package for a package.** JAVV makes one row for each vulnerability in
+  each source package, and the row has the packages of the source. With another name, JAVV shows a new
+  finding.
+- **Send only the kernel that runs.** Leave out the findings of the other installed kernels, and send
+  their number in `left_out`.
+- **Do not send counts.** JAVV counts the rows itself.
+- **Do not send an inventory run for hosts.** `POST /api/v1/inventory-runs` is for images only.
+
+This example is a complete envelope with two findings of one source package. JAVV makes one row from
+them. A test validates the envelope.
+
+```bash
+TOKEN=…            # a token with the scope push:hosts, for my-nomad-fleet-01 and Trivy
+ORDER=$(curl -s -X POST -H "Authorization: Bearer $TOKEN" \
+  https://javv.example/api/v1/scan-runs | jq .scan_order)
+
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  https://javv.example/api/v1/ingest/host -d @- <<EOF
+{
+  "schema_version": 1,
+  "cluster_id": "my-nomad-fleet-01",
+  "scanner": "trivy",
+  "host_id": "worker-1",
+  "host_group": "workers",
+  "os": "Ubuntu 24.04.3 LTS",
+  "kernel": "6.8.0-56-generic",
+  "restart_needed": false,
+  "scan_run_id": "hosts-2026-07-10-a",
+  "scan_order": $ORDER,
+  "last_seen_at": "2026-07-10T12:00:00Z",
+  "left_out": 0,
+  "findings": [
+    {
+      "vuln_id": "CVE-2024-5535",
+      "source_package": "openssl",
+      "package_name": "libssl3t64",
+      "package_version": "3.0.13-0ubuntu3.1",
+      "severity": "LOW",
+      "fixable": true,
+      "fixed_version": "3.0.13-0ubuntu3.2"
+    },
+    {
+      "vuln_id": "CVE-2024-5535",
+      "source_package": "openssl",
+      "package_name": "openssl",
+      "package_version": "3.0.13-0ubuntu3.1",
+      "severity": "LOW",
+      "fixable": true,
+      "fixed_version": "3.0.13-0ubuntu3.2"
+    }
+  ]
+}
+EOF
+```
+
 ## Where the values come from
 
 If your script runs Trivy or Grype, read the values from the JSON output as the JAVV scanners do.
@@ -293,7 +406,7 @@ have. JAVV refuses the envelope with `422` in these conditions:
 | `202` | JAVV accepted the envelope. | No |
 | `400` | The body is not valid gzip, not valid JSON, or deeper than 64 levels. | No. Correct the body. |
 | `401` | The token is missing, not valid, disabled or expired. | No. Get a new token. |
-| `403` | The `cluster_id` or the `scanner` of the envelope is not the one of the token. Or the token cannot push images. | No. Use the correct token. |
+| `403` | The `cluster_id` or the `scanner` of the envelope is not the one of the token. Or the token cannot push images, or cannot push hosts. | No. Use the correct token. |
 | `413` | The body is larger than its limit. | No. Compress the body, or make it smaller. |
 | `422` | The envelope is not valid. | No. Correct the envelope. |
 | `429` | The token sent too many pushes in one minute. The limit is 120 by default. | Yes, after a wait. |

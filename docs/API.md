@@ -144,7 +144,7 @@ Each endpoint uses one of four kinds of authentication.
 | Kind | What the request sends | Endpoints |
 |---|---|---|
 | None | Nothing | `/healthz`, `/readyz` and `/metrics`. Control the access to these with your network. Also `POST /auth/login` and `POST /auth/logout`. |
-| Scanner token | `Authorization: Bearer <token>`. Each token is for one cluster and one scanner. JAVV keeps only a hash of the token. | The scanner endpoints: ingest, scan scope, scan runs and inventory runs. A token can send data only for its own cluster and scanner. Its [scope](#the-scope-of-a-scanner-token) tells what it can push. |
+| Scanner token | `Authorization: Bearer <token>`. Each token is for one cluster and one scanner. JAVV keeps only a hash of the token. | The scanner endpoints: the two ingest endpoints, scan scope, scan runs and inventory runs. A token can send data only for its own cluster and scanner. Its [scope](#the-scope-of-a-scanner-token) tells what it can push. |
 | MCP token | `Authorization: Bearer <token>`. The scheme name `Bearer` can have each case, for example `bearer`. An admin makes the token for one AI agent. JAVV keeps only a hash of the token. | The MCP endpoint only ([The MCP endpoint](#the-mcp-endpoint)). An MCP token never passes the check for scanner tokens, and a scanner token never passes the MCP check. |
 | Session | The `javv_session` cookie from `POST /auth/login` | All other endpoints |
 
@@ -329,7 +329,8 @@ in a scan cycle.
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
-| POST | `/api/v1/ingest/scan` | token, `push:findings` | Accepts the results of one scan ([Ingest a scan](#ingest-a-scan)) |
+| POST | `/api/v1/ingest/scan` | token, `push:findings` | Accepts the scan of one image ([Ingest a scan](#ingest-a-scan)) |
+| POST | `/api/v1/ingest/host` | token, `push:hosts` | Accepts the scan of one host ([Ingest the scan of a host](#ingest-the-scan-of-a-host)) |
 | GET | `/api/v1/scan-scope` | token, `push:findings` | Gives the scan scope of the cluster of the token |
 | POST | `/api/v1/scan-runs` | token, each scope | Gives the next `scan_order` for the cluster and scanner of the token. Each value is larger than the one before. |
 | POST | `/api/v1/inventory-runs` | token, `push:findings` | Closes the inventory of a scan cycle. Body: `{scan_run_id, expected_count, started_at}`. The backend counts the images that it received. The run is `committed` only if that count is complete. A repeated call gives the first result again. |
@@ -342,10 +343,11 @@ rotation keeps it.
 | `scope` | What the token can push |
 |---|---|
 | `push:findings` | The scans of images. This is the default. Each token from an earlier release has it. |
-| `push:hosts` | The scans of hosts. This release has no endpoint for them yet. |
+| `push:hosts` | The scans of hosts |
 | `push:findings push:hosts` | The scans of images and of hosts |
 
-A token on an endpoint that its scope does not permit gets 403 `this token cannot push images`.
+A token on an endpoint that its scope does not permit gets 403 `this token cannot push images`, or
+`this token cannot push hosts`.
 Each refusal increments `javv_auth_failures_total{reason="token_scope"}`. The backend also logs a
 `scanner token refused` warning, at most one for each token in each minute. It has the `path`, the
 `cluster_id`, the `scanner` and `push_scope`, the scope of the token. A refused push of an image is
@@ -704,7 +706,7 @@ in the audit log. Snapshots from before keep the data.
 
 1. It writes a marker for the delete.
 2. It deletes the tokens of the cluster. A scanner that still pushes gets 401.
-3. It deletes the history indices and the period index of the cluster.
+3. It deletes the history indices, the period index and the host indices of the cluster.
 4. It deletes the rows of the cluster in `findings`, `javv-scan-watermarks`, `javv-scan-orders`,
    `system-decisions`, `system-notifications` and `system-reports`.
 5. It deletes the settings and the name of the cluster, then its retirement record.
@@ -939,6 +941,48 @@ entry, and it counts the finding one time.
 
 [Configuring JAVV](CONFIGURATION.md#scanner-pushes) gives the limits and their defaults.
 
+### Ingest the scan of a host
+
+`POST /api/v1/ingest/host` accepts the scan of one host from one scanner, as JSON. The body can have
+`Content-Encoding: gzip`. [Push the scan of a host](INGEST-CONTRACT.md#push-the-scan-of-a-host) gives
+the fields and an example. No other endpoint gives the data of the hosts yet, and no screen shows it.
+
+The backend does the checks of [Ingest a scan](#ingest-a-scan), in the same order and with the same
+limits. Only the scope is different: the token needs `push:hosts`. The two endpoints share the rate
+limit of a token. A refused push gets the same status as there.
+
+Then the backend makes one row for each vulnerability in each source package, and it compares the
+rows with the ones of the last scan. It writes only the changes. The answer is 202 with
+`{accepted, result, findings, commit}`. `findings` is the number of rows of this scan. `result` is one
+of these values:
+
+| `result` | What the backend wrote |
+|---|---|
+| `changed` | The changed rows, and a record of the scan |
+| `unchanged` | Only a record of the scan. The last scan had the same rows. |
+| `late` | Only a record of the scan. A scan with a larger `scan_order` came before this one. |
+
+- The backend writes the scans of one host and one scanner one after the other. A second push waits
+  for the first one.
+- When OpenSearch stops in the middle of a push, the scanner gets 503 and sends the scan again. That
+  push, or the next scan of the host, completes the rows.
+- Each accepted push writes one `host scan committed` line to the log. It gives `host_id`, `result`,
+  the number of `entries`, `rows`, `new`, `ended` and `updated`, `total_ms`, and the time of each step:
+
+| Field | Step |
+|---|---|
+| `wait_ms` | The wait for a push of the same host and scanner |
+| `rows_ms` | The rows from the findings |
+| `state_ms` | The read of the last scan of the host |
+| `mark_ms` | The mark that a push is in work |
+| `read_ms` | The read of the rows of the host |
+| `compare_ms` | The comparison |
+| `write_ms` | The write of the changed rows |
+| `record_ms` | The record of the scan, and the new state of the host |
+
+A push that stops writes a `host scan stopped` warning with the same times and the kind of the
+error. The last step in the line is the one that failed.
+
 ### Logs of a refused push
 
 Each refused push increments `javv_ingest_rejected_total{reason}`. A push that the backend refused
@@ -952,7 +996,8 @@ warning has these fields:
 - on a 422 for `clock_skew`: `last_seen_at`, and `freshness_days` when the time is too old
 - on a 503 because OpenSearch is not reachable: `error`, the kind of the connection error
 - on a 403 for a different cluster or scanner: `payload_cluster_id` and `payload_scanner`
-- on a 403 for a token that cannot push images: `push_scope`, the scope of the token.
+- on a 403 for a token that cannot push images or hosts: `push_scope`, the scope of the token
+- on a push of a host: `host_id`, when the body gives it.
 
 The backend never logs the token. A 429 writes one warning for each token in each minute, at
 most. A 401 writes no warning, so that a sender with no token cannot fill the log.
@@ -963,7 +1008,8 @@ The backend also keeps each push that it refused after the token check. It write
 `javv-ingest-failures-<cluster_id>`, with the cluster and scanner of the token. The **Failed
 ingests** table on the **Scanner status** page and `GET /api/v1/scanners/ingest-failures` show
 these documents. A 401 and a 429 make no
-record.
+record. For the push of a host, `image_ref` is `null`, and the text of `error` starts with the name of
+the host.
 
 The answer to the scanner does not depend on the record. If the backend cannot write the record,
 it logs `ingest failure not recorded` with the `failure_id`. It also increments
@@ -1078,8 +1124,10 @@ A write route that is not in this table has no tool. `test_mcp_read_coverage.py`
 
 | Metric | Type | Labels | What it counts |
 |---|---|---|---|
-| `javv_ingest_accepted_total` | counter | `scanner` | Envelopes that the backend accepted and wrote |
-| `javv_ingest_rejected_total` | counter | `reason` | Envelopes that the backend refused. `reason` is `bad_token`, `rate_limited`, `too_large`, `bad_gzip`, `bad_json`, `invalid_envelope`, `unallocated_order`, `clock_skew`, `scope_mismatch` or `storage_error`. |
+| `javv_ingest_accepted_total` | counter | `scanner` | Scans of images that the backend accepted and wrote |
+| `javv_host_ingest_accepted_total` | counter | `scanner`, `result` | Scans of hosts that the backend accepted. `result` is `changed`, `unchanged` or `late` ([Ingest the scan of a host](#ingest-the-scan-of-a-host)). |
+| `javv_host_ingest_rows_written_total` | counter | `scanner` | Rows that the scans of hosts wrote. A changed row counts two times: the copy of the old row, and the new values. |
+| `javv_ingest_rejected_total` | counter | `reason` | Pushes of images and of hosts that the backend refused. `reason` is `bad_token`, `rate_limited`, `too_large`, `bad_gzip`, `bad_json`, `invalid_envelope`, `unallocated_order`, `clock_skew`, `scope_mismatch` or `storage_error`. |
 | `javv_ingest_failures_unrecorded_total` | counter | `reason` | Refused pushes with no record ([Records of a refused push](#records-of-a-refused-push)). A value larger than 0 means that the **Failed ingests** table does not show all the refused pushes. |
 | `javv_period_write_failures_total` | counter | none | Steps of a push that could not write the period rows of the scan, or that took longer than their time limit ([the index](runbooks/indices-and-data.md#the-current-state-and-the-settings)). JAVV accepts the push, because the history is complete without these rows. Each one also logs `period rows not written`. The job `periods_sync` writes the rows later. |
 | `javv_ingest_findings_written_total` | counter | `scanner` | Findings that the backend wrote. Two entries of an envelope for one finding count one time. |

@@ -4277,6 +4277,26 @@ export type ImageTimelineApiV1ImagesTimelineGetResponses = {
 
 export type ImageTimelineApiV1ImagesTimelineGetResponse = ImageTimelineApiV1ImagesTimelineGetResponses[keyof ImageTimelineApiV1ImagesTimelineGetResponses];
 
+export type IngestHostApiV1IngestHostPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/ingest/host';
+};
+
+export type IngestHostApiV1IngestHostPostResponses = {
+    /**
+     * Response Ingest Host Api V1 Ingest Host Post
+     *
+     * Successful Response
+     */
+    202: {
+        [key: string]: unknown;
+    };
+};
+
+export type IngestHostApiV1IngestHostPostResponse = IngestHostApiV1IngestHostPostResponses[keyof IngestHostApiV1IngestHostPostResponses];
+
 export type IngestScanApiV1IngestScanPostData = {
     body?: never;
     path?: never;
