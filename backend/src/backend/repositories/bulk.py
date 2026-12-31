@@ -4,7 +4,8 @@ exponential backoff + full jitter; anything else raises. sleep/rng injected for 
 
 import asyncio
 import random
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from itertools import batched
 from typing import Any, Literal, overload
 
 from opensearchpy import AsyncOpenSearch
@@ -12,6 +13,8 @@ from opensearchpy import AsyncOpenSearch
 from backend.core.metrics import OS_BACKOFF_RETRIES, OS_REQUEST_ERRORS
 
 RETRYABLE = {429, 503}
+# one request must stay below the 100 MB that OpenSearch takes: a push can hold 100,000 findings
+ROWS_PER_BULK = 20_000
 
 
 def race_backoff_delay(attempt: int, *, base: float = 0.02, cap: float = 2.0) -> float:
@@ -110,3 +113,28 @@ async def bulk_write(
         pending = retry
 
     raise AssertionError("unreachable")
+
+
+def update_pair(index: str, row_id: str, fields: dict[str, Any]) -> tuple[dict[str, Any], Any]:
+    """The update of some fields of one row, for `bulk_write_pairs`. OpenSearch repeats it when a
+    different writer changes the row at the same time. `index` is an alias: after a cluster delete,
+    a write must not make an index with its name."""
+    action = {"_index": index, "_id": row_id, "require_alias": True, "retry_on_conflict": 3}
+    return {"update": action}, {"doc": fields}
+
+
+async def bulk_write_pairs(
+    client: AsyncOpenSearch,
+    pairs: Iterable[tuple[dict[str, Any], Any]],
+    *,
+    per_request: int = ROWS_PER_BULK,
+    skip_conflicts: bool = False,
+) -> None:
+    """`bulk_write` for any number of rows: one request for each `per_request` rows, one after the
+    other. With `skip_conflicts`, a `create` of a row that is there is no error."""
+    for some in batched(pairs, per_request, strict=False):
+        lines = [line for pair in some for line in pair]
+        if skip_conflicts:
+            await bulk_write(client, lines, collect_conflicts=True)
+        else:
+            await bulk_write(client, lines)

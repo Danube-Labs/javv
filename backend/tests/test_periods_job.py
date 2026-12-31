@@ -27,6 +27,7 @@ from backend.jobs.periods_sync import CHECK_ID, run_periods_sync
 from backend.models.envelope import IngestEnvelope
 from backend.query.as_of_rows import present_raws
 from backend.query.pit import latest_committed_runs
+from backend.repositories import bulk
 from backend.repositories.bulk import BulkError
 from backend.services.ingest import build_docs
 from backend.snapshots import period_build, period_sync
@@ -564,7 +565,7 @@ async def test_a_build_asks_for_itself_before_it_changes_a_row(image: Image) -> 
     await image.push(_scan(1, 6, _f("1-a")))
     row = (await image.rows())[0]
     await image.client.update(index=image.index, id=row["_id"], body={"doc": {"cvss": 0.1}})
-    real = period_build.bulk_write
+    real = bulk.bulk_write
     states: list[Any] = []
 
     async def write(*args: Any) -> int:
@@ -572,7 +573,7 @@ async def test_a_build_asks_for_itself_before_it_changes_a_row(image: Image) -> 
         return await real(*args)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(period_build, "bulk_write", write)
+        patch.setattr(bulk, "bulk_write", write)
         assert await build_image(image.client, image.cluster, image.digest, prefix=image.prefix)
     assert states == [ALL_TIMES]
     assert await image.check() == "equal"

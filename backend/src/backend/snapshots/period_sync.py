@@ -23,7 +23,6 @@ import asyncio
 import random
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from itertools import batched
 from typing import Any
 
 import structlog
@@ -31,7 +30,7 @@ from opensearchpy import AsyncOpenSearch, ConflictError, TransportError
 
 from backend.core.metrics import CAS_CONFLICTS, PERIOD_WRITE_FAILURES
 from backend.query.paging import search_to_exhaustion
-from backend.repositories.bulk import bulk_write
+from backend.repositories.bulk import bulk_write_pairs, update_pair
 from backend.services.aliases import ensure_write_alias
 from backend.snapshots.periods import (
     ALL_TIMES,
@@ -61,8 +60,6 @@ _PAGE = 10_000
 # with a shard that does not answer, OpenSearch gives the documents of the others and no error. A
 # part of the history looks like the full one, so each search of the period code refuses it
 ALL_SHARDS = {"allow_partial_search_results": "false"}
-# one request must stay below the 100 MB that OpenSearch takes: a push can hold 100,000 findings
-ROWS_PER_BULK = 20_000
 
 
 # a scan can leave no sign in the state row: when its mark failed, or when the backend stopped in
@@ -389,13 +386,8 @@ async def _write_rows(
     """The order of the four writes is the order that `PeriodChange` asks for."""
 
     async def write(pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> None:
-        for some in batched(pairs, ROWS_PER_BULK, strict=False):
-            # a conflict of a `create`: the row is there, from a write of this scan that stopped
-            await bulk_write(client, [line for p in some for line in p], collect_conflicts=True)
-
-    def update(row_id: str, **fields: str) -> tuple[dict[str, Any], dict[str, Any]]:
-        action = {"_index": index, "_id": row_id, "require_alias": True, "retry_on_conflict": 3}
-        return {"update": action}, {"doc": fields}
+        # a conflict of a `create`: the row is there, from a write of this scan that stopped
+        await bulk_write_pairs(client, pairs, skip_conflicts=True)
 
     await write(
         [
@@ -403,13 +395,13 @@ async def _write_rows(
             for r in change.new
         ]
     )
-    await write([update(row_id, valid_to=end) for row_id, end in change.ended.items()])
+    await write([update_pair(index, i, {"valid_to": end}) for i, end in change.ended.items()])
     if change.clocks:
         ended = await _ended_rows(client, index, run, list(change.clocks))
         for rows in (ended, open_rows):
             await write(
                 [
-                    update(period_id(r), sla_clock_at=change.clocks[r["cve_id"]])
+                    update_pair(index, period_id(r), {"sla_clock_at": change.clocks[r["cve_id"]]})
                     for r in rows
                     if r["cve_id"] in change.clocks
                 ]
