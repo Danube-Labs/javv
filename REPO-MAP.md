@@ -72,7 +72,7 @@ remediation bolt, a design brief) move to the matching path under `.deprecated/`
 ## `backend/` - the FastAPI service
 
 `backend/src/backend/`: `routers/` (HTTP surface) · `query/` (DSL builders, PIT guard, as-of dispatch) ·
-`repositories/` (bulk helper with backoff) · `services/` (watermarks, scan-orders) · `models/` ·
+`repositories/` (bulk helper with backoff) · `services/` (watermarks, scan-orders, the push of an image and of a host) · `models/` ·
 `core/` (settings - validated at boot, logging shim, metrics) · `auth/` + `tenancy/` (sessions,
 capabilities, the always-applied `cluster_id` filter) · `triage/` · `decisions/` · `sla/` ·
 `export/` · `reports/` (M7) · `snapshots/` (occurrences + inventory runs, M8a, the period rows of issue 1429, and the rows of the hosts of issue 1458) · `audit/` ·
@@ -94,7 +94,7 @@ re-bootstrap; `test_logging_discipline.py` build-bans `print()`/`getLogger()` in
 | **`docs/CONFIGURATION.md`** | Every configuration setting: its default, what it does, where you set it. **New setting → same PR** |
 | **`docs/index.md`** | The home page of the docs site: which page to read for each task |
 | **`docs/DEPLOYING.md`** | The operator deploy guide. It covers the three containers and docker compose on one machine: http or https, the ports, the settings and the data. It also covers the three Helm charts, the scanners, the signatures, an OpenSearch of your own, a forgotten password and the known limits. |
-| **`docs/INGEST-CONTRACT.md`** · `docs/ingest-envelope.schema.json` | How to push scan results from your own script: the calls, the rules and a reference for each field. A command in `backend/tests/test_ingest_contract_doc.py` makes the JSON schema from the wire model. That test keeps the schema and the field tables of the page equal to the model. |
+| **`docs/INGEST-CONTRACT.md`** · `docs/ingest-envelope.schema.json` · `docs/ingest-host.schema.json` | How to push the scan of an image or of a host from your own script. It has the calls, the rules and a reference for each field. A command in `backend/tests/test_ingest_contract_doc.py` makes the JSON schemas from the wire models. That test keeps the schemas and the field tables of the page equal to the models. |
 | **`docs/supported-versions.md`** | The scanner and OpenSearch versions of a release (it includes the table from `README.md`) |
 | **`docs/UPGRADING.md`** | The operator upgrade runbook: before, order (backend → frontend → scanners), how to check what's running, rollback, per-release version notes |
 | **`docs/runbooks/`** | Operator runbooks, published on the docs site: `opensearch-sizing.md` (what grows, the shard limit, heap, disk) `multi-pod.md` (scaling and failures: what the charts run, why one backend is the only supported setup, how each part recovers) and `indices-and-data.md` (each index, what it holds, how long JAVV keeps it, what a snapshot holds) |

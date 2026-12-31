@@ -38,6 +38,7 @@ A snapshot from **Settings › Data & OpenSearch › Snapshot now**:
   could make an ended session valid again. After a restore, the users sign in again.
 - **Does not hold the scan history** (`javv-finding-occurrences-*`, `javv-scan-events-*`,
   `javv-inventory-runs-*` and `javv-ingest-failures-*`), `javv-finding-periods-*`,
+  `javv-host-scans-*`, `javv-host-findings-*`,
   `javv-scan-orders` or `javv-scan-watermarks`. Thus a restore does not bring back the history that time travel reads.
 
 Also:
@@ -64,6 +65,7 @@ Each cluster has its own series of each of these indices:
 | `javv-images-<cluster_id>-*` | The images of each scan cycle, with their counts. The **Running images** page reads it. |
 | `javv-inventory-runs-<cluster_id>-*` | One document for each scan cycle: the number of images that the scanner expected, and the number that JAVV received. |
 | `javv-ingest-failures-<cluster_id>-*` | One document for each push that JAVV refused after the token check. The **Failed ingests** table reads it. |
+| `javv-host-scans-<cluster_id>-*` | One document for each scan of a host. It holds the count of each severity, the system and the kernel of the host. It also holds the versions of the scanner and of its database. |
 
 ## The audit log
 
@@ -73,13 +75,17 @@ Each cluster has its own series of each of these indices:
 
 ## The current state and the settings
 
-Each of these is one index. JAVV makes it at the first start of the backend. Only the index
-`javv-finding-periods-<cluster_id>` is different: JAVV makes one for each cluster, at its first scan.
+Each of these is one index. JAVV makes it at the first start of the backend. Two indices are
+different, because each cluster has its own:
+
+- `javv-finding-periods-<cluster_id>`: JAVV makes it at the first scan of an image.
+- `javv-host-findings-<cluster_id>`: JAVV makes it at the first scan of a host.
 
 | Index | What it holds | How long JAVV keeps it |
 |---|---|---|
 | `findings` | The current state of each finding, with its triage | The findings cleanup deletes a finding that no scan found for longer than its window (180 days by default, [Findings cleanup](../CONFIGURATION.md#findings-cleanup)). |
 | `javv-finding-periods-<cluster_id>` | One row for each time in which a finding stays the same, for the reads at a past time. The findings page, its filter counts, the groups, the top images, the New findings strip, the findings trend and the exports use these rows. JAVV makes them from the scans. After an upgrade, a job builds them from the scan history. | JAVV deletes it with the cluster. After the retention deletes scan history, the job deletes the rows that ended before the oldest scan. It also deletes the rows of an image that has no scan history left. |
+| `javv-host-findings-<cluster_id>` | The vulnerabilities of the hosts: one row for each vulnerability in each source package on a host, with its triage. When a value changes, JAVV keeps a copy of the old row with its end time. | JAVV deletes it with the cluster. No job deletes its old rows yet. |
 | `javv-scan-watermarks` | For each image and scanner, the newest scan that JAVV applied | The findings cleanup deletes the document of an image when `findings` has no row for the image. The last scan of the image must also be older than the cleanup window. |
 | `javv-scan-orders` | The `scan_order` counter of each cluster and scanner | JAVV never deletes it. |
 | `system-decisions` | The decisions, for example the risk acceptances, also the revoked ones | JAVV never deletes them. |
@@ -96,7 +102,7 @@ Each of these is one index. JAVV makes it at the first start of the backend. Onl
 
 ## When you delete a cluster
 
-A delete of a retired cluster deletes its history indices, its period index and its tokens. It also deletes its
+A delete of a retired cluster deletes its history indices, its period index, its host indices and its tokens. It also deletes its
 documents in `findings`, `javv-scan-watermarks`, `javv-scan-orders`, `system-decisions`,
 `system-notifications`, `system-reports` and `system-config`. It keeps its rows in the audit log
 ([Delete a cluster](../API.md#delete-a-cluster)).

@@ -17,6 +17,7 @@ almost all of the data in OpenSearch.
 |---|---|---|
 | `javv-finding-occurrences-<cluster>-*` | The history: one document for each finding in each scan | 1.54 M documents, 436 MB, about **280 bytes each** |
 | `javv-finding-periods-<cluster>` | One row for each time in which a finding stays the same | From 9 % to 29 % of the size of the history, on four clusters. The size increases when many findings change. On a test cluster whose severity filter changed many times each day, it was 81 % |
+| `javv-host-findings-<cluster>` | The vulnerabilities of the hosts, and a copy of each row that changed | About 460 bytes each. The test had 12.1 M rows of made-up hosts |
 | `findings` | The current state of each finding, with its triage | 123 k documents, 60 MB, about 490 bytes each |
 | `javv-scan-events-*`, `javv-images-*`, `javv-inventory-runs-*`, `javv-ingest-failures-*` | One document for each scan, or for each image in each cycle | Less than 6 MB in total |
 | `system-*` | Users, sessions, decisions, the audit log, settings and reports | Less than 4 MB in total |
@@ -58,13 +59,16 @@ Shards are usually the first limit.
 - JAVV deletes an index when all of its data is older than the retention of the cluster.
 - With the default settings (a new index each 30 days, a retention of 90 days), each series keeps
   about five indices. Thus **each cluster that you scan uses about 26 shards**.
+- A cluster that also sends the scans of its hosts has one more series (`javv-host-scans`) and one
+  more index (`javv-host-findings-<cluster>`). Thus it uses about 32 shards.
 - Other indices use about 15 shards. This number does not change when you add clusters.
 - The audit log is not in that count. It starts a new index each 30 days, and JAVV never deletes
   it.
 
 By default, OpenSearch permits **1,000 shards on each node** (`cluster.max_shards_per_node`):
 
-- With the default settings, one node has space for **about 37 clusters that you scan**.
+- With the default settings, one node has space for **about 37 clusters that you scan**. If they also
+  send the scans of their hosts, it has space for about 30.
 - This number is a calculation from the default settings. Nobody did a load test to get it.
 - Each shard also uses heap memory, whatever its size.
 
