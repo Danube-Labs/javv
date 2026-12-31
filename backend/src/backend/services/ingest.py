@@ -7,13 +7,13 @@ see `services.watermarks`), then **reconciled** (D37/D38, M3 slice 5 — finding
 omitted flip `present=false` so resolved CVEs leave the "now" grid; see `services.reconcile`).
 """
 
-import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
 import structlog
 from opensearchpy import AsyncOpenSearch
 
+from backend.core.identifiers import hash_id
 from backend.core.settings import get_settings
 from backend.models.envelope import COUNT_COLUMN, LOCATIONS_CAP, IngestEnvelope
 from backend.query.as_of_keep import drop_kept
@@ -30,10 +30,6 @@ from backend.services.sla_clock import recompute_sla_clocks
 from backend.services.watermarks import advance_watermark
 from backend.snapshots.occurrences import OCCURRENCES_SERIES, build_occurrence_rows
 from backend.snapshots.period_sync import mark_scan, write_scan
-
-
-def _h(*parts: str) -> str:
-    return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
 def _repo_tag(image_ref: str) -> tuple[str, str]:
@@ -59,7 +55,7 @@ def _count_findings(findings: list[dict[str, Any]]) -> dict[str, int]:
 def build_docs(env: IngestEnvelope) -> dict[str, Any]:
     """All docs + ids for one envelope. Pure — unit-testable without OpenSearch."""
     repo, tag = _repo_tag(env.image_ref)
-    commit_key = _h(env.cluster_id, env.scanner, env.image_digest, env.scan_run_id)
+    commit_key = hash_id(env.cluster_id, env.scanner, env.image_digest, env.scan_run_id)
     ts = env.last_seen_at.isoformat()
     # SERVER-stamped append time (task F m-4): the retention clock must never trust the
     # client-supplied @timestamp — a backdated scanner clock could age-out recent data
@@ -73,7 +69,7 @@ def build_docs(env: IngestEnvelope) -> dict[str, Any]:
     # so the finding keeps all of them (issue 1077, D1 B)
     paths: dict[str, set[str]] = {}
     for f in env.findings:
-        finding_key = _h(
+        finding_key = hash_id(
             env.cluster_id,
             env.image_digest,
             env.scanner,
@@ -163,9 +159,9 @@ def build_docs(env: IngestEnvelope) -> dict[str, Any]:
     return {
         "findings": findings,
         "scan_event": scan_event,
-        "scan_event_id": _h(env.scan_run_id, env.image_digest, env.scanner),
+        "scan_event_id": hash_id(env.scan_run_id, env.image_digest, env.scanner),
         "image": image,
-        "image_id": _h(env.scan_run_id, env.image_digest),
+        "image_id": hash_id(env.scan_run_id, env.image_digest),
         "commit_key": commit_key,
     }
 

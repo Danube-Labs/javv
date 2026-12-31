@@ -485,6 +485,8 @@ async def test_a_retention_drop_drops_the_kept_past_time_rows_of_its_cluster(
 async def test_a_drop_of_host_scans_does_not_slow_the_past_time_reads(real_os, monkeypatch) -> None:
     """The scans of the hosts roll and age out as the other series (issue 1458). The reads of the
     images do not use them, so they keep their copies and their period rows."""
+    import structlog.testing
+
     from backend.jobs import lifecycle as lifecycle_job
 
     client, prefix = real_os
@@ -498,10 +500,13 @@ async def test_a_drop_of_host_scans_does_not_slow_the_past_time_reads(real_os, m
         client, LifecycleSettings(max_docs=1), updated_by="t", prefix=prefix
     )
 
-    assert (await run_lifecycle_sweep(client, now=NOW, prefix=prefix))["rolled"] == 1
-    result = await run_lifecycle_sweep(client, now=NOW, prefix=prefix)
+    with structlog.testing.capture_logs() as logs:
+        assert (await run_lifecycle_sweep(client, now=NOW, prefix=prefix))["rolled"] == 1
+        result = await run_lifecycle_sweep(client, now=NOW, prefix=prefix)
 
     assert result["dropped"] == 1
     assert not await client.indices.exists(index=f"{alias}-000001")
     assert await _write_index(client, alias) == f"{alias}-000002"
     assert touched == []
+    assert [e["new"] for e in logs if e["event"] == "index rolled"] == [f"{alias}-000002"]
+    assert [e["index"] for e in logs if e["event"] == "index dropped"] == [f"{alias}-000001"]

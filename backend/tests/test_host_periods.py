@@ -12,13 +12,14 @@ from typing import Any
 import pytest
 
 from backend.core.bootstrap import INDEX_TEMPLATES, MUTABLE_INDEXES
+from backend.core.identifiers import hash_id
 from backend.repositories.bulk import bulk_write
+from backend.services.merge import HUMAN_FIELDS
 from backend.snapshots.host_rows import (
     HOST_FINDINGS_SERIES,
     HOST_SCANS_SERIES,
     HostChange,
     compare_host_scan,
-    host_finding_key,
     host_rows,
     source_name,
 )
@@ -61,7 +62,7 @@ def _finding(package: str = "libssl3", *, source: str = "openssl", **over: Any) 
 
 def _key(source: str = "openssl", cve: str = "CVE-2026-0001", **over: str) -> str:
     of = {"cluster_id": CLUSTER, "host_id": HOST, "scanner": "grype"} | over
-    return host_finding_key(of["cluster_id"], of["host_id"], of["scanner"], cve, source)
+    return hash_id(of["cluster_id"], of["host_id"], of["scanner"], cve, source)
 
 
 class Store:
@@ -178,7 +179,7 @@ def test_the_order_of_the_findings_does_not_count() -> None:
     findings = [
         _finding("a", severity="HIGH", fixed_version="3.0.2"),
         _finding("b", severity="High", fixed_version="1:3.0.2", cvss=8.1),
-        _finding("b", severity="Low", package_version="2", epss=0.4),
+        _finding("b", severity="Low", package_version="2", epss=0.4, fixed_version=None),
     ]
     want = host_rows(_scan(_at(1)), findings)
     assert host_rows(_scan(_at(1)), findings[::-1]) == want
@@ -347,6 +348,7 @@ def test_no_scan_changes_the_triage_and_no_copy_holds_it() -> None:
         "state_decision_id": "d-1",
         "pre_stale_status": "open",
     }
+    assert human.keys() == HUMAN_FIELDS
     store = Store()
     store.scan(_at(1), _finding())
     store.by_id[_key()] |= human
@@ -389,8 +391,8 @@ def test_two_times_with_other_offsets_are_compared_as_times() -> None:
 
 def _content(rows: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """The rows without the times and the fields of the open row only."""
-    skip = {"valid_from", "valid_to", "first_seen_at", "sla_clock_at", "epss", "state", "assignee"}
-    skip |= {"notes", "vex_justification", "state_decision_id", "pre_stale_status", "present"}
+    skip = HUMAN_FIELDS | {"epss", "present"}
+    skip |= {"valid_from", "valid_to", "first_seen_at", "sla_clock_at"}
     return {k: {f: v for f, v in r.items() if f not in skip} for k, r in rows.items()}
 
 

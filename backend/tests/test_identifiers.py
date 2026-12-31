@@ -5,7 +5,7 @@ alnum/hyphen, 8-64 chars, alnum first."""
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from backend.core.identifiers import ClusterId, validate_cluster_id
+from backend.core.identifiers import ClusterId, hash_id, validate_cluster_id
 from backend.decisions.lifecycle import DecisionPayload
 
 
@@ -42,3 +42,10 @@ def test_decision_payload_uses_the_shared_shape() -> None:
     DecisionPayload.model_validate({**base, "cluster_id": "c-decisions"})
     with pytest.raises(ValidationError):
         DecisionPayload.model_validate({**base, "cluster_id": "c!"})
+
+
+def test_an_id_is_the_id_that_the_stores_hold() -> None:
+    # `printf 'c-1|trivy|sha256:aa' | sha256sum`. Another result makes a second document for each
+    # finding, scan record and watermark that exists
+    want = "afeb03e65669ce50a0608580a7ffacf84e54a7283f2b6f716f51ff56219af2d7"
+    assert hash_id("c-1", "trivy", "sha256:aa") == want

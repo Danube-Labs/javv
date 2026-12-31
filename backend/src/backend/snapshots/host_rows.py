@@ -11,30 +11,24 @@ of the open row. A finding that a scan does not report stays as an open row with
 JAVV does not keep the pushes, so nothing can build these rows again. No I/O.
 """
 
-import hashlib
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from backend.core.identifiers import hash_id
 from backend.models.envelope import SEVERITY_RANK, canonical_severity
+from backend.services.merge import HUMAN_FIELDS
 from backend.snapshots.periods import OPEN_END, time_of
 
 HOST_FINDINGS_SERIES = "javv-host-findings"
 HOST_SCANS_SERIES = "javv-host-scans"
 
 # A new finding starts with these. A user or a job changes them later, a scan never does
-_HUMAN_DEFAULTS: dict[str, Any] = {
-    "state": "open",
-    "assignee": None,
-    "notes": None,
-    "vex_justification": None,
-    "state_decision_id": None,
-    "pre_stale_status": None,
-}
+_HUMAN_DEFAULTS: dict[str, Any] = dict.fromkeys(sorted(HUMAN_FIELDS)) | {"state": "open"}
 # Only the open row has these. At a past time, the triage comes from the audit log, and JAVV shows
 # no EPSS value: it changes each day, and a copy for each change makes the index much larger
-_OPEN_ROW_ONLY = (*_HUMAN_DEFAULTS, "epss")
+_OPEN_ROW_ONLY = HUMAN_FIELDS | {"epss"}
 # A change of these updates the open row and makes no copy
 _NO_COPY = {"epss", "host_group"}
 
@@ -64,13 +58,6 @@ class HostChange:
 
 def source_name(name: str) -> str:
     return _SIGNED_KERNEL.sub("linux", name)
-
-
-def host_finding_key(
-    cluster_id: str, host_id: str, scanner: str, cve_id: str, source_package: str
-) -> str:
-    parts = (cluster_id, host_id, scanner, cve_id, source_package)
-    return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
 def _highest(values: Iterable[float | None]) -> float | None:
@@ -110,9 +97,7 @@ def host_rows(
         groups.setdefault(group, []).append(finding)
     rows: dict[str, dict[str, Any]] = {}
     for (cve_id, source_package), group in groups.items():
-        key = host_finding_key(
-            scan["cluster_id"], scan["host_id"], scan["scanner"], cve_id, source_package
-        )
+        key = hash_id(scan["cluster_id"], scan["host_id"], scan["scanner"], cve_id, source_package)
         rows[key] = {
             "kind": "finding",
             "cluster_id": scan["cluster_id"],

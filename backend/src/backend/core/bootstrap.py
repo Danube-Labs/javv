@@ -108,6 +108,16 @@ def _mappings(properties: dict[str, Any]) -> dict[str, Any]:
 
 # --- mutable shelf (single index, no rollover) -------------------------------
 
+# the triage of a finding (`HUMAN_FIELDS` in services/merge.py), of an image or of a host
+_HUMAN_PROPERTIES: dict[str, Any] = {
+    "state": _KW,  # open|acknowledged|not_affected|risk_accepted|resolved|stale
+    "vex_justification": _KW,
+    "assignee": _KW,
+    "notes": {"type": "text"},
+    "pre_stale_status": _KW,
+    "state_decision_id": _KW,  # projection provenance (M5c): set by project, cleared by triage
+}
+
 _FINDINGS_PROPERTIES: dict[str, Any] = {
     "finding_key": _KW,
     "cluster_id": _KW,
@@ -143,12 +153,7 @@ _FINDINGS_PROPERTIES: dict[str, Any] = {
     "last_scan_at": _DATE,
     "present": _BOOL,  # presence ⟂ state (D39/M10-r2)
     "resolved_at": _DATE,
-    "state": _KW,  # open|acknowledged|not_affected|risk_accepted|resolved|stale
-    "vex_justification": _KW,
-    "assignee": _KW,
-    "notes": {"type": "text"},
-    "pre_stale_status": _KW,
-    "state_decision_id": _KW,  # projection provenance (M5c): set by project, cleared by triage
+    **_HUMAN_PROPERTIES,
     "schema_version": {"type": "short"},
 }
 
@@ -647,13 +652,7 @@ _HOST_FINDINGS_PROPERTIES: dict[str, Any] = {
     "sla_clock_at": _DATE,
     "valid_from": _DATE,  # the row counts at T when valid_from <= T < valid_to
     "valid_to": _DATE,
-    # the human fields, on the open row only
-    "state": _KW,
-    "vex_justification": _KW,
-    "assignee": _KW,
-    "notes": {"type": "text"},
-    "pre_stale_status": _KW,
-    "state_decision_id": _KW,
+    **_HUMAN_PROPERTIES,  # on the open row only
     # the state row: the newest scan of the host
     "scan_order": {"type": "long"},  # a scan with a lower one changes no row
     "scan_run_id": _KW,

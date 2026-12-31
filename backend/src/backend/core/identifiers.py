@@ -4,6 +4,7 @@ copies. This is the envelope's original rule (models/envelope.py imports it back
 alnum/hyphen, 8–64 chars, alnum first. Use `ClusterId` in pydantic models and
 `validate_cluster_id` in plain-Python callers (the token CLI)."""
 
+import hashlib
 import re
 from typing import Annotated
 
@@ -19,3 +20,9 @@ def validate_cluster_id(v: str) -> str:
 
 
 ClusterId = Annotated[str, AfterValidator(validate_cluster_id)]
+
+
+def hash_id(*parts: str) -> str:
+    """The `_id` of a document from the parts that name it. The stores hold these ids, so another
+    result here makes a second document for each one that exists."""
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
