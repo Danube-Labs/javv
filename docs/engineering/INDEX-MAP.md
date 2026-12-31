@@ -487,8 +487,9 @@ for the push of a host comes later in issue 1458.
 - **A push that stops** can leave copies whose open row did not change. Then a finding has two rows for the time of
   the copy. So a push sets `in_work_from` in the state row before its first write, and clears it after the last one.
   If the mark is there already, it keeps the earlier time. The next push also reads the copies that end at or after the
-  mark, and gives them a new end. While the state row has the mark, a read at a past time can count a finding two
-  times.
+  mark, and gives them a new end. Before that read, it refreshes the index, and it refuses a part of the answer. If
+  not, it does not see the copies, and the two rows stay. While the state row has the mark, a read at a past time can
+  count a finding two times.
 - **A push with the digest of the last one** changes no row, so the push stops there. This is true only when
   `in_work_from` is null. If not, the rows of a push that stopped stay in the state of now.
 - **A finding that a scan does not report** gets a copy too, and its open row gets `present: false`. When the finding
