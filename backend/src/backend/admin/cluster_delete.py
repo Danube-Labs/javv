@@ -10,11 +10,11 @@ un-retire reads the record before it looks for the marker, so when the two race,
 conflicts and only one goes ahead (issue 787). A second delete of an id whose earlier delete
 finished replaces that tombstone with its own marker (issue 833).
 1. its token docs, first, so a scanner still pushing gets 401 from here on;
-2. its five history series (occurrences, scan-events, images, inventory runs, ingest failures)
-   and its period index (issue 1429), as whole-index drops. Indices are matched by exact name,
-   `<series>-<cluster_id>-NNNNNN`, never by the `-<cluster_id>-*` wildcard alone: two valid ids
-   can be prefixes of each other (`abcdefgh` and `abcdefgh-1234`), and the wildcard would take the
-   other cluster's history.
+2. its six history series (occurrences, scan-events, images, inventory runs, ingest failures, host
+   scans), its period index (issue 1429) and its host findings (issue 1458), as whole-index drops.
+   Indices are matched by exact name, `<series>-<cluster_id>-NNNNNN`, never by the
+   `-<cluster_id>-*` wildcard alone: two valid ids can be prefixes of each other (`abcdefgh` and
+   `abcdefgh-1234`), and the wildcard would take the other cluster's history.
    `<series>-<cluster_id>` itself is dropped too: a write to the alias landing between the drop
    and its re-creation auto-creates a concrete index under the alias's name;
 3. its rows in the shared indices: `findings`, `javv-scan-watermarks`, `javv-scan-orders`,
@@ -73,13 +73,14 @@ from backend.jobs.staleness import STALENESS_KEY
 from backend.query.as_of_keep import drop_kept
 from backend.query.paging import search_to_exhaustion
 from backend.reports.models import NOTIFICATIONS_INDEX, REPORT_CHUNKS_INDEX, REPORTS_INDEX
+from backend.snapshots.host_rows import HOST_FINDINGS_SERIES
 from backend.snapshots.periods import PERIODS_SERIES
 
 log = structlog.get_logger()
 
-# the indices named after the cluster. The lifecycle sweep never rolls or drops the period index, so
-# it is not in `SERIES`
-CLUSTER_SERIES = (*SERIES, PERIODS_SERIES)
+# the indices named after the cluster. The lifecycle sweep never rolls or drops the period index and
+# the host findings, so they are not in `SERIES`
+CLUSTER_SERIES = (*SERIES, PERIODS_SERIES, HOST_FINDINGS_SERIES)
 # the shared (non-partitioned) indices holding rows keyed by `cluster_id` (INDEX-MAP)
 SHARED_INDICES = (
     "findings",

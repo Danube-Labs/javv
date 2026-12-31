@@ -1,6 +1,6 @@
 # Active context
 
-As of: 2026-12-30
+As of: 2026-12-31
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
@@ -135,8 +135,11 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 - Issue 1457, part 4b: the limits of the nightly test for time, memory and answer size. They come
   from ten nights of results, so the work starts on 2027-01-09 or later. Part 4b closes the issue.
 - Issue 1239, the Hosts page: comment 8187956506 has the plan, and issues 1458 to 1466 have its
-  parts. No code exists. The operator did not decide yet about the permission to start pods in a
-  monitored cluster. That decision comes after issue 1457.
+  parts. The operator did not decide yet about the permission to start pods in a monitored
+  cluster. Issues 1459 and 1460 wait for that decision.
+- Issue 1458, the store and the push for host scans: comment 8251213135 has the plan in five slices.
+  Slice 1 adds the two indices and the functions for their rows. No code writes the indices before
+  slice 3.
 
 Apart from this, the operator chooses the next step from the tables below.
 
@@ -265,8 +268,9 @@ Small items that no issue tracks.
 |---|---|---|
 | 1457 | A guard in CI for reads and pushes whose work grows with the data | Part 4b is open, see Next |
 | 1177 | Research: what an app is, from Kubernetes labels, as a future triage column | Research |
-| 1239 | Host vulnerabilities: a Hosts page for the packages of each node | Planned, see Next |
-| 1458 to 1466 | The nine parts of issue 1239 | No start before the decision on the permission |
+| 1239 | Host vulnerabilities: a Hosts page for the packages of each node | In work, see Next |
+| 1458 | Hosts: the store and the push for host scans | In work, see Next |
+| 1459 to 1466 | The other parts of issue 1239 | 1459 and 1460 wait for the decision on the permission |
 
 ## After 1.0
 
