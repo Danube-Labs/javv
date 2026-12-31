@@ -1,0 +1,140 @@
+{
+  "$defs": {
+    "RunHost": {
+      "additionalProperties": false,
+      "properties": {
+        "host_group": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host Group"
+        },
+        "host_id": {
+          "maxLength": 253,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "title": "Host Id",
+          "type": "string"
+        },
+        "kernel": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kernel"
+        },
+        "os": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Os"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "state": {
+          "enum": [
+            "scanned",
+            "not_scanned",
+            "not_supported"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host_id",
+        "state"
+      ],
+      "title": "RunHost",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "cluster_id": {
+      "title": "Cluster Id",
+      "type": "string"
+    },
+    "hosts": {
+      "items": {
+        "$ref": "#/$defs/RunHost"
+      },
+      "maxItems": 10000,
+      "minItems": 1,
+      "title": "Hosts",
+      "type": "array"
+    },
+    "last_seen_at": {
+      "format": "date-time",
+      "title": "Last Seen At",
+      "type": "string"
+    },
+    "scan_order": {
+      "minimum": 0,
+      "title": "Scan Order",
+      "type": "integer"
+    },
+    "scan_run_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Scan Run Id",
+      "type": "string"
+    },
+    "scanner": {
+      "enum": [
+        "trivy",
+        "grype"
+      ],
+      "title": "Scanner",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "cluster_id",
+    "scanner",
+    "scan_run_id",
+    "scan_order",
+    "last_seen_at",
+    "schema_version",
+    "hosts"
+  ],
+  "title": "HostRun",
+  "type": "object"
+}

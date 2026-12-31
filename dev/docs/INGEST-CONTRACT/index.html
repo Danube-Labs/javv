@@ -1352,6 +1352,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#body-of-the-end-of-a-host-cycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Body of the end of a host cycle
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1617,6 +1628,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#body-of-the-end-of-a-host-cycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Body of the end of a host cycle
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1720,7 +1742,8 @@ the packages of a machine.</p>
 <li>For a Docker host, use the tested containers of
   <a href="../../deploy/docker/">Scan a Docker Compose host</a>.</li>
 <li>The machine-readable schema is <strong><a href="../ingest-envelope.schema.json"><code>ingest-envelope.schema.json</code></a></strong>.
-  For the scan of a host, it is <strong><a href="../ingest-host.schema.json"><code>ingest-host.schema.json</code></a></strong>.</li>
+  For the scan of a host, it is <strong><a href="../ingest-host.schema.json"><code>ingest-host.schema.json</code></a></strong>. For the end
+  of a scan cycle of hosts, it is <strong><a href="../ingest-host-run.schema.json"><code>ingest-host-run.schema.json</code></a></strong>.</li>
 <li>JAVV makes each schema from the model that the backend uses to validate each push.</li>
 <li>A CI test compares the two, and a second CI test compares the field tables on this page with the
   model. Thus the schemas and this page always agree with the backend.</li>
@@ -1822,8 +1845,8 @@ JAVV.</p>
   header <code>Content-Encoding: gzip</code>. The limit is 100,000 findings for each envelope.</li>
 <li><strong>Keep the JSON 64 levels deep or less.</strong> JAVV refuses a body with objects and arrays nested
   deeper than 64 levels. The reply is <code>400</code>. An envelope needs about 8 levels.</li>
-<li><strong>Compress only the envelopes.</strong> Only <code>POST /api/v1/ingest/scan</code> and <code>POST /api/v1/ingest/host</code>
-  accept <code>Content-Encoding: gzip</code>.
+<li><strong>Compress only the envelopes.</strong> Only <code>POST /api/v1/ingest/scan</code>, <code>POST /api/v1/ingest/host</code> and
+  <code>POST /api/v1/ingest/host-run</code> accept <code>Content-Encoding: gzip</code>.
   <code>POST /api/v1/inventory-runs</code> gets <code>400</code> for a compressed body.</li>
 <li><strong>Keep the token secret.</strong> Do not write the token in a log or in the envelope.</li>
 </ul>
@@ -2540,6 +2563,115 @@ send that prefix. See <a href="#push-the-scan-of-a-host">Push the scan of a host
 </tr>
 </tbody>
 </table>
+<h3 id="body-of-the-end-of-a-host-cycle">Body of the end of a host cycle<a class="headerlink" href="#body-of-the-end-of-a-host-cycle" title="Permanent link">&para;</a></h3>
+<p>The body of <code>POST /api/v1/ingest/host-run</code>. In this table, <code>run.</code> is in front of each field name. Do not
+send that prefix. See <a href="#push-the-scan-of-a-host">Push the scan of a host</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Level</th>
+<th>Type</th>
+<th>Limits</th>
+<th>Meaning and example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run.schema_version</code></td>
+<td>required</td>
+<td>integer</td>
+<td><code>1</code></td>
+<td>The version of this body.</td>
+</tr>
+<tr>
+<td><code>run.cluster_id</code></td>
+<td>required</td>
+<td>string</td>
+<td>Lowercase letters, digits and hyphens, 8 to 64 characters, not a hyphen first</td>
+<td>The ID of your environment. It must be the cluster of the token.</td>
+</tr>
+<tr>
+<td><code>run.scanner</code></td>
+<td>required</td>
+<td>string</td>
+<td><code>trivy</code> or <code>grype</code></td>
+<td>The scanner of the cycle. It must be the scanner of the token.</td>
+</tr>
+<tr>
+<td><code>run.scan_run_id</code></td>
+<td>required</td>
+<td>string</td>
+<td>1 to 128 characters</td>
+<td>The <code>scan_run_id</code> of the cycle, as in the envelope of each host.</td>
+</tr>
+<tr>
+<td><code>run.scan_order</code></td>
+<td>required</td>
+<td>integer</td>
+<td>0 or more. Not larger than the last value from <code>POST /api/v1/scan-runs</code>.</td>
+<td>The <code>scan_order</code> of the cycle, as in the envelope of each host.</td>
+</tr>
+<tr>
+<td><code>run.last_seen_at</code></td>
+<td>required</td>
+<td>string</td>
+<td>A date and time with a time zone</td>
+<td>The time of the scan, as in the envelope of each host.</td>
+</tr>
+<tr>
+<td><code>run.hosts</code></td>
+<td>required</td>
+<td>array of objects</td>
+<td>1 to 10,000 items. Each host one time only.</td>
+<td>All the hosts of the cycle, also the ones with no scan.</td>
+</tr>
+<tr>
+<td><code>run.hosts[].host_id</code></td>
+<td>required</td>
+<td>string</td>
+<td>1 to 253 characters. Letters, digits and <code>.</code>, <code>_</code>, <code>-</code>, and a letter or digit first.</td>
+<td>The name of the host, as in its envelope.</td>
+</tr>
+<tr>
+<td><code>run.hosts[].state</code></td>
+<td>required</td>
+<td>string</td>
+<td><code>scanned</code>, <code>not_scanned</code> or <code>not_supported</code></td>
+<td><code>scanned</code>: you scanned the host and sent its push. Send it also when JAVV refused that push. <code>not_scanned</code>: the host can have a scan, but this cycle made none. <code>not_supported</code>: the scanner cannot read the packages of this host.</td>
+</tr>
+<tr>
+<td><code>run.hosts[].reason</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>1 to 64 characters. Lowercase letters, digits and <code>_</code>, and a letter first.</td>
+<td>A short code for the cause. Send it for each host that is not <code>scanned</code>, and only for these. Do not send <code>push_missing</code>: only JAVV gives this code. Default: <code>null</code>. Examples: <code>tainted</code>, <code>not_ready</code>, <code>no_package_database</code>.</td>
+</tr>
+<tr>
+<td><code>run.hosts[].host_group</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>1 to 256 characters</td>
+<td>The group of the host. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>run.hosts[].os</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>256 characters at most</td>
+<td>The operating system. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>run.hosts[].kernel</code></td>
+<td>optional</td>
+<td>string or null</td>
+<td>256 characters at most</td>
+<td>The kernel that runs. Default: <code>null</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>JAVV uses <code>host_group</code>, <code>os</code> and <code>kernel</code> only for a host with no scan. A scanned host has them from its
+envelope.</p>
 <h2 id="push-the-scan-of-a-host">Push the scan of a host<a class="headerlink" href="#push-the-scan-of-a-host" title="Permanent link">&para;</a></h2>
 <p>A host is a machine with packages of its own, for example a Kubernetes node. JAVV stores the scans of
 hosts, but this release has no screen that shows them.</p>
@@ -2548,10 +2680,13 @@ hosts, but this release has no screen that shows them.</p>
    kinds of scan. Only the API and the command line can make it now
    (<a href="../API/#the-scope-of-a-scanner-token">The scope of a scanner token</a>).</li>
 <li><strong>Start the cycle</strong> with <code>POST /api/v1/scan-runs</code>, as for images. Images and hosts share the
-   sequence of <code>scan_order</code>.</li>
+   sequence of <code>scan_order</code>. Choose a new <code>scan_run_id</code> for each cycle.</li>
 <li><strong>Push one envelope for each host</strong> with <code>POST /api/v1/ingest/host</code>. The reply is <code>202</code> with
    <code>{"accepted", "result", "findings", "commit"}</code>
    (<a href="../API/#ingest-the-scan-of-a-host">Ingest the scan of a host</a>).</li>
+<li><strong>Complete the cycle</strong> with <code>POST /api/v1/ingest/host-run</code>, after the reply to the last push. Send
+   all the hosts, each with its state
+   (<a href="../API/#close-a-scan-cycle-of-hosts">Close a scan cycle of hosts</a>).</li>
 </ol>
 <p>The rules of the images for the clock, the severity word, the size, the token and the repeat of a push
 also apply here. These rules are different:</p>
@@ -2565,6 +2700,12 @@ also apply here. These rules are different:</p>
 <li><strong>Send only the kernel that runs.</strong> Leave out the findings of the other installed kernels, and send
   their number in <code>left_out</code>.</li>
 <li><strong>Do not send counts.</strong> JAVV counts the rows itself.</li>
+<li><strong>Send each host in step 4, also a host with no scan.</strong> If a host is not in the list, JAVV cannot tell
+  you that nobody scanned it.</li>
+<li><strong>Send the complete list the first time.</strong> After JAVV accepted step 4, a second call for the cycle
+  changes nothing. The next cycle corrects a wrong list.</li>
+<li><strong>Do not send step 4 when the script has no complete list of the hosts.</strong> A list with some of the
+  hosts looks like a cluster that lost the others.</li>
 <li><strong>Do not send an inventory run for hosts.</strong> <code>POST /api/v1/inventory-runs</code> is for images only.</li>
 </ul>
 <p>This example is a complete envelope with two findings of one source package. JAVV makes one row from
@@ -2607,6 +2748,25 @@ curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>
 <span class="s">      "fixable": true,</span>
 <span class="s">      "fixed_version": "3.0.13-0ubuntu3.2"</span>
 <span class="s">    }</span>
+<span class="s">  ]</span>
+<span class="s">}</span>
+<span class="s">EOF</span>
+</code></pre></div>
+<p>This example completes the cycle of the example before it. The cycle has three hosts, and one of them has
+a scan.</p>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$TOKEN</span><span class="s2">"</span><span class="w"> </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>https://javv.example/api/v1/ingest/host-run<span class="w"> </span>-d<span class="w"> </span>@-<span class="w"> </span><span class="s">&lt;&lt;EOF</span>
+<span class="s">{</span>
+<span class="s">  "schema_version": 1,</span>
+<span class="s">  "cluster_id": "my-nomad-fleet-01",</span>
+<span class="s">  "scanner": "trivy",</span>
+<span class="s">  "scan_run_id": "hosts-2026-07-10-a",</span>
+<span class="s">  "scan_order": $ORDER,</span>
+<span class="s">  "last_seen_at": "2026-07-10T12:00:00Z",</span>
+<span class="s">  "hosts": [</span>
+<span class="s">    {"host_id": "worker-1", "state": "scanned"},</span>
+<span class="s">    {"host_id": "worker-2", "state": "not_scanned", "reason": "not_ready", "host_group": "workers"},</span>
+<span class="s">    {"host_id": "talos-1", "state": "not_supported", "reason": "no_package_database", "os": "Talos"}</span>
 <span class="s">  ]</span>
 <span class="s">}</span>
 <span class="s">EOF</span>

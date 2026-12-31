@@ -1587,7 +1587,7 @@ data needs, see <a href="../opensearch-sizing/">Sizing OpenSearch</a>.</p>
 </tr>
 <tr>
 <td><code>javv-host-scans-&lt;cluster_id&gt;-*</code></td>
-<td>One document for each scan of a host. It holds the count of each severity, the system and the kernel of the host. It also holds the versions of the scanner and of its database.</td>
+<td>One document for each host in each scan cycle, and one for the cycle. For a scanned host, it holds the count of each severity, the system and the kernel of the host. It also holds the versions of the scanner and of its database. For a host with no scan, it holds the state and the reason.</td>
 </tr>
 </tbody>
 </table>

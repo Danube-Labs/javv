@@ -1660,6 +1660,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#close-a-scan-cycle-of-hosts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Close a scan cycle of hosts
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#logs-of-a-refused-push" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2286,6 +2297,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#close-a-scan-cycle-of-hosts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Close a scan cycle of hosts
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#logs-of-a-refused-push" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2860,6 +2882,12 @@ in a scan cycle.</p>
 <td><code>/api/v1/ingest/host</code></td>
 <td>token, <code>push:hosts</code></td>
 <td>Accepts the scan of one host (<a href="#ingest-the-scan-of-a-host">Ingest the scan of a host</a>)</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/v1/ingest/host-run</code></td>
+<td>token, <code>push:hosts</code></td>
+<td>Closes a scan cycle of hosts, with the state of each host (<a href="#close-a-scan-cycle-of-hosts">Close a scan cycle of hosts</a>)</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -4161,7 +4189,7 @@ entry, and it counts the finding one time.</p>
 <code>Content-Encoding: gzip</code>. <a href="../INGEST-CONTRACT/#push-the-scan-of-a-host">Push the scan of a host</a> gives
 the fields and an example. No other endpoint gives the data of the hosts yet, and no screen shows it.</p>
 <p>The backend does the checks of <a href="#ingest-a-scan">Ingest a scan</a>, in the same order and with the same
-limits. Only the scope is different: the token needs <code>push:hosts</code>. The two endpoints share the rate
+limits. Only the scope is different: the token needs <code>push:hosts</code>. The endpoints share the rate
 limit of a token. A refused push gets the same status as there.</p>
 <p>Then the backend makes one row for each vulnerability in each source package, and it compares the
 rows with the ones of the last scan. It writes only the changes. The answer is 202 with
@@ -4185,11 +4213,11 @@ of these values:</p>
 </tr>
 <tr>
 <td><code>late</code></td>
-<td>Only a record of the scan. A scan with a larger <code>scan_order</code> came before this one.</td>
+<td>Only a record of the scan. A scan with a larger <code>scan_order</code> came before this one. If the host has a scan in this cycle, that record stays.</td>
 </tr>
 </tbody>
 </table>
-<p>A host has one record for each <code>scan_run_id</code>. A second scan of the host in the same cycle replaces it.</p>
+<p>A host has one record for each <code>scan_run_id</code>. A second scan of the host in the same cycle replaces it, but a <code>late</code> one does not.</p>
 <ul>
 <li>The backend writes the scans of one host and one scanner one after the other. A second push waits
   for the first one.</li>
@@ -4242,6 +4270,62 @@ of these values:</p>
 </table>
 <p>A push that stops writes a <code>host scan stopped</code> warning with the same times and the kind of the
 error. The last step in the line is the one that failed.</p>
+<h3 id="close-a-scan-cycle-of-hosts">Close a scan cycle of hosts<a class="headerlink" href="#close-a-scan-cycle-of-hosts" title="Permanent link">&para;</a></h3>
+<p><code>POST /api/v1/ingest/host-run</code> accepts the hosts of one scan cycle from one scanner, each with its state.
+The scanner sends it one time, after the last push of the cycle. The body can have
+<code>Content-Encoding: gzip</code>. <a href="../INGEST-CONTRACT/#body-of-the-end-of-a-host-cycle">Body of the end of a host cycle</a>
+gives the fields. No other endpoint gives this data yet, and no screen shows it.</p>
+<p>The backend does the checks of <a href="#ingest-a-scan">Ingest a scan</a>, in the same order and with the same
+limits. The token needs <code>push:hosts</code>. The call counts for the rate limit of the token, and a refused call
+gets the same status as a refused push. The answer is 202 with these fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>accepted</code></td>
+<td><code>true</code></td>
+</tr>
+<tr>
+<td><code>hosts</code></td>
+<td>The number of hosts in the cycle</td>
+</tr>
+<tr>
+<td><code>scanned</code>, <code>not_scanned</code>, <code>not_supported</code></td>
+<td>The number of hosts in each state. Their sum is <code>hosts</code>.</td>
+</tr>
+<tr>
+<td><code>push_missing</code></td>
+<td>The hosts with the reason <code>push_missing</code>. They also count in <code>not_scanned</code>.</td>
+</tr>
+<tr>
+<td><code>commit</code></td>
+<td>The <code>scan_run_id</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A host with a scan in this cycle is <code>scanned</code>, whatever the list tells.</li>
+<li>When the list tells <code>scanned</code> and the backend has no scan of the host, the host is <code>not_scanned</code> with
+  the reason <code>push_missing</code>. If the push arrives later, the host becomes <code>scanned</code>. This
+  also applies to a <code>late</code> push.</li>
+<li>A host with no scan has no counts. So it never looks like a host with 0 findings.</li>
+<li>A second call for the same cycle writes nothing. Its answer has the hosts as they are now. After a 503,
+  the next call completes the list. Two calls for one cycle run one after the other.</li>
+<li>A <code>scan_run_id</code> that belongs to a cycle with another <code>scan_order</code> gets 422. The backend then writes no
+  host.</li>
+<li>The call sets the time of the last push of hosts, <code>last_host_ingest_at</code>. So a cluster whose hosts are
+  all <code>not_supported</code> does not retire.</li>
+</ul>
+<p>Each accepted call writes one <code>host run committed</code> line to the log. It gives <code>scan_run_id</code>, <code>repeated</code>, the
+number of hosts in each state, <code>total_ms</code>, <code>wait_ms</code>, <code>read_ms</code> and <code>write_ms</code>. When a scanned host has no push, the
+backend also writes a <code>scanned hosts with no push</code> warning. It gives the number of these <code>hosts</code>, and the
+<code>first</code> ten names. A call that stops writes a <code>host run stopped</code> warning with the times and the kind of the
+error.</p>
 <h3 id="logs-of-a-refused-push">Logs of a refused push<a class="headerlink" href="#logs-of-a-refused-push" title="Permanent link">&para;</a></h3>
 <p>Each refused push increments <code>javv_ingest_rejected_total{reason}</code>. A push that the backend refused
 after the token check (400, 403, 413, 422 or 503) also writes one <code>ingest rejected</code> warning. The
@@ -4255,7 +4339,8 @@ warning has these fields:</p>
 <li>on a 503 because OpenSearch is not reachable: <code>error</code>, the kind of the connection error</li>
 <li>on a 403 for a different cluster or scanner: <code>payload_cluster_id</code> and <code>payload_scanner</code></li>
 <li>on a 403 for a token that cannot push images or hosts: <code>push_scope</code>, the scope of the token</li>
-<li>on a push of a host: <code>host_id</code>, when the body gives it.</li>
+<li>on a push of a host: <code>host_id</code>, when the body gives it</li>
+<li>on the end of a host cycle: <code>scan_run_id</code>, when the body gives it.</li>
 </ul>
 <p>The backend never logs the token. A 429 writes one warning for each token in each minute, at
 most. A 401 writes no warning, so that a sender with no token cannot fill the log.</p>
@@ -4265,7 +4350,7 @@ most. A 401 writes no warning, so that a sender with no token cannot fill the lo
 ingests</strong> table on the <strong>Scanner status</strong> page and <code>GET /api/v1/scanners/ingest-failures</code> show
 these documents. A 401 and a 429 make no
 record. For the push of a host, <code>image_ref</code> is <code>null</code>, and the text of <code>error</code> starts with the name of
-the host.</p>
+the host. For the end of a host cycle, it starts with the <code>scan_run_id</code>.</p>
 <p>The answer to the scanner does not depend on the record. If the backend cannot write the record,
 it logs <code>ingest failure not recorded</code> with the <code>failure_id</code>. It also increments
 <code>javv_ingest_failures_unrecorded_total{reason}</code>.</p>
@@ -4574,10 +4659,22 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td>Rows that the scans of hosts wrote. A changed row counts two times: the copy of the old row, and the new values.</td>
 </tr>
 <tr>
+<td><code>javv_host_run_hosts_total</code></td>
+<td>counter</td>
+<td><code>scanner</code>, <code>state</code></td>
+<td>Hosts of the scan cycles, by their state: <code>scanned</code>, <code>not_scanned</code> or <code>not_supported</code> (<a href="#close-a-scan-cycle-of-hosts">Close a scan cycle of hosts</a>). A second call for a cycle does not count.</td>
+</tr>
+<tr>
+<td><code>javv_host_run_push_missing_total</code></td>
+<td>counter</td>
+<td><code>scanner</code></td>
+<td>Hosts that the scanner reported as scanned, but JAVV had no scan of them. They also count as <code>not_scanned</code>.</td>
+</tr>
+<tr>
 <td><code>javv_ingest_rejected_total</code></td>
 <td>counter</td>
 <td><code>reason</code></td>
-<td>Pushes of images and of hosts that the backend refused. <code>reason</code> is <code>bad_token</code>, <code>rate_limited</code>, <code>too_large</code>, <code>bad_gzip</code>, <code>bad_json</code>, <code>invalid_envelope</code>, <code>unallocated_order</code>, <code>clock_skew</code>, <code>scope_mismatch</code> or <code>storage_error</code>.</td>
+<td>Pushes of images and of hosts that the backend refused, and refused ends of host cycles. <code>reason</code> is <code>bad_token</code>, <code>rate_limited</code>, <code>too_large</code>, <code>bad_gzip</code>, <code>bad_json</code>, <code>invalid_envelope</code>, <code>unallocated_order</code>, <code>clock_skew</code>, <code>scope_mismatch</code> or <code>storage_error</code>.</td>
 </tr>
 <tr>
 <td><code>javv_ingest_failures_unrecorded_total</code></td>
