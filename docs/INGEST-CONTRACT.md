@@ -37,7 +37,8 @@ the packages of a machine.
    - `expiry` is optional. A token with no `expiry` does not expire. Send `expiry` with a time
      zone, for example `2026-12-01T00:00:00Z`.
    - The token is in the key `token` of the reply.
-   - The token can push the scans of images. This is the default `scope`, `push:findings`.
+   - The token can push the scans of images. This is the default, **Images** in the web app and the
+     `scope` `push:findings` in the API.
 2. **Choose the `cluster_id`.** It is the ID of your environment in JAVV, and it **never changes**.
    It has lowercase letters, digits and hyphens, 8 to 64 characters, and not a hyphen first. JAVV
    stores the data under this ID. The name that the web app shows is a different value, and you can
@@ -301,9 +302,9 @@ envelope.
 A host is a machine with packages of its own, for example a Kubernetes node. JAVV stores the scans of
 hosts, but this release has no screen that shows them.
 
-1. **Get a token for hosts.** Its `scope` is `push:hosts`, or `push:findings push:hosts` for the two
-   kinds of scan. Only the API and the command line can make it now
-   ([The scope of a scanner token](API.md#the-scope-of-a-scanner-token)).
+1. **Get a token for hosts.** In **Settings › Access & tokens**, set **Scope** to **Hosts**, or to
+   **Images and hosts** for the two kinds of scan. In the API, the `scope` is `push:hosts`, or
+   `push:findings push:hosts` ([The scope of a scanner token](API.md#the-scope-of-a-scanner-token)).
 2. **Start the cycle** with `POST /api/v1/scan-runs`, as for images. Images and hosts share the
    sequence of `scan_order`. Choose a new `scan_run_id` for each cycle.
 3. **Push one envelope for each host** with `POST /api/v1/ingest/host`. The reply is `202` with

@@ -13,7 +13,7 @@ import {
   removeChip,
   scopeDirty,
 } from '@/views/settings/scopeForm'
-import { mintExpiry, tokenStatus, type TokenRow } from '@/views/settings/tokensForm'
+import { lastUsed, mintExpiry, scopeLabel, tokenStatus, type TokenRow } from '@/views/settings/tokensForm'
 import {
   draftFromPolicy,
   isDirty,
@@ -76,6 +76,7 @@ describe('tokensForm', () => {
     expiry: null,
     disabled: false,
     last_ingest_at: null,
+    last_host_ingest_at: null,
     ...over,
   })
   const NOW = new Date('2026-07-15T12:00:00Z')
@@ -85,6 +86,29 @@ describe('tokensForm', () => {
     expect(tokenStatus(row({ expiry: '2026-07-01T00:00:00+00:00' }), NOW)).toBe('expired')
     expect(tokenStatus(row({ expiry: '2026-08-01T00:00:00+00:00' }), NOW)).toBe('active')
     expect(tokenStatus(row({ disabled: true, expiry: '2026-07-01T00:00:00+00:00' }), NOW)).toBe('revoked')
+  })
+
+  it('the scope in words; a value that this build does not know shows as it is (issue 1458)', () => {
+    expect(['push:findings', 'push:hosts', 'push:findings push:hosts', 'push:other'].map(scopeLabel)).toEqual([
+      'images',
+      'hosts',
+      'images, hosts',
+      'push:other',
+    ])
+  })
+
+  it('last used is the newest push, of an image or of a host (issue 1458)', () => {
+    const at = (image: string | null, host: string | null) =>
+      lastUsed(row({ last_ingest_at: image, last_host_ingest_at: host }))
+    const newest = '2026-07-14T23:00:00+00:00'
+    const older = '2026-07-15T00:30:00+02:00' // 22:30 UTC: as text, it is the larger one
+    expect(at(null, null)).toBeNull()
+    expect(lastUsed({ last_ingest_at: null } as TokenRow)).toBeNull() // a backend of 0.10.4
+    expect(lastUsed({ last_ingest_at: older } as TokenRow)).toBe(older)
+    expect(at(newest, null)).toBe(newest)
+    expect(at(null, newest)).toBe(newest)
+    expect(at(newest, older)).toBe(newest)
+    expect(at(older, newest)).toBe(newest)
   })
 
   it('mint expiry: both-empty omits; half-filled/garbage/past are INVALID, never silent', () => {

@@ -25,6 +25,7 @@ import { client } from '@/api/client'
 import DotWord from '@/components/chips/DotWord.vue'
 import ScannerTag from '@/components/chips/ScannerTag.vue'
 import GridPager from '@/components/findings/GridPager.vue'
+import DayTime from '@/components/settings/DayTime.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsInput from '@/components/settings/SettingsInput.vue'
 import TokenOnceDialog from '@/components/settings/TokenOnceDialog.vue'
@@ -37,6 +38,7 @@ import UiSegControl from '@/components/ui/UiSegControl.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { usePagedSlice } from '@/composables/usePagedSlice'
+import { dayAndTime } from '@/lib/format'
 import { logger } from '@/lib/logger'
 import { useClusterStore } from '@/stores/cluster'
 import { useToastStore } from '@/stores/toast'
@@ -44,12 +46,16 @@ import { useToastStore } from '@/stores/toast'
 import { useFleetClusters } from './clusterRetirement'
 import {
   CLUSTER_ID_PROBLEM,
+  lastUsed,
   mintClusterId,
   mintExpiry,
   NEW_CLUSTER,
+  scopeLabel,
+  TOKEN_SCOPES,
   TOKEN_STATUS_TONE,
   tokenStatus,
   type TokenRow,
+  type TokenScope,
 } from './tokensForm'
 
 const clusterStore = useClusterStore()
@@ -104,6 +110,7 @@ const mintOpen = ref(false)
 const mintCluster = ref('')
 const mintNewId = ref('')
 const mintScanner = ref('trivy')
+const mintScope = ref<TokenScope>('push:findings')
 const mintExpiryParts = ref({ date: '', time: '' }) // both empty = non-expiring token
 const mintError = ref('')
 const SCANNER_OPTS = [
@@ -127,6 +134,7 @@ function openMint() {
   mintCluster.value = clusterStore.selectedId ?? clusterStore.clusters[0]?.cluster_id ?? NEW_CLUSTER
   mintNewId.value = ''
   mintScanner.value = 'trivy'
+  mintScope.value = 'push:findings'
   mintExpiryParts.value = { date: '', time: '' }
   mintError.value = ''
   mintOpen.value = true
@@ -147,6 +155,7 @@ async function submitMint() {
     body: {
       cluster_id: clusterId,
       scanner: mintScanner.value,
+      scope: mintScope.value,
       ...(expiry.kind === 'iso' ? { expiry: expiry.iso } : {}),
     },
   })
@@ -202,10 +211,14 @@ async function runConfirmed() {
   await load()
 }
 
-const fmt = (iso: string | null) =>
-  iso === null
-    ? '-'
-    : new Date(iso).toLocaleString('en-GB', { hour12: false, dateStyle: 'medium', timeStyle: 'short' })
+// one of the two kinds can stop while the other one goes on: the cell shows the newest time only
+const pushTime = (iso: string | null) => {
+  if (iso == null) return 'never'
+  const { day, time } = dayAndTime(iso)
+  return `${day}, ${time}`
+}
+const pushTimes = (row: TokenRow) =>
+  `Images: ${pushTime(row.last_ingest_at)}. Hosts: ${pushTime(row.last_host_ingest_at)}.`
 </script>
 
 <template>
@@ -258,10 +271,16 @@ const fmt = (iso: string | null) =>
                   clusterName(row.cluster_id)
                 }}</span>
               </td>
-              <td class="fit mono-cell sm"><template v-if="row.scope != null">{{ row.scope }}</template><span v-else class="muted-dash">-</span></td>
-              <td class="fit mono-cell sm nowrap" :title="row.created_at ?? undefined">{{ fmt(row.created_at) }}</td>
-              <td class="fit mono-cell sm nowrap">{{ row.expiry === null ? 'never' : fmt(row.expiry) }}</td>
-              <td class="fit mono-cell sm nowrap">{{ fmt(row.last_ingest_at) }}</td>
+              <td class="fit mono-cell sm"><template v-if="row.scope != null">{{ scopeLabel(row.scope) }}</template><span v-else class="muted-dash">-</span></td>
+              <td class="fit mono-cell sm nowrap" :title="row.created_at ?? undefined">
+                <DayTime v-if="row.created_at" :iso="row.created_at" /><template v-else>-</template>
+              </td>
+              <td class="fit mono-cell sm nowrap" :title="row.expiry ?? undefined">
+                <DayTime v-if="row.expiry" :iso="row.expiry" /><template v-else>never</template>
+              </td>
+              <td class="fit mono-cell sm nowrap" :title="pushTimes(row)">
+                <DayTime v-if="lastUsed(row)" :iso="lastUsed(row)!" /><template v-else>-</template>
+              </td>
               <td class="fit"><DotWord :tone="TOKEN_STATUS_TONE[tokenStatus(row, now())]" :label="tokenStatus(row, now())" /></td>
               <td class="fit">
                 <span v-if="tokenStatus(row, now()) !== 'revoked'" class="row-actions">
@@ -325,6 +344,9 @@ const fmt = (iso: string | null) =>
       <UiField label="Scanner" hint="Each scanner needs its own token.">
         <UiSegControl v-model="mintScanner" :options="SCANNER_OPTS" label="Scanner" />
       </UiField>
+      <UiField label="Scope" hint="What the scanner can send with this token.">
+        <UiSegControl v-model="mintScope" :options="TOKEN_SCOPES" label="Scope" />
+      </UiField>
       <UiField label="Expiry" hint="Optional. It must be in the future. After that time, JAVV refuses the token.">
         <UiDateTime v-model="mintExpiryParts" id-prefix="mint-expiry" :invalid="mintExpiryInvalid" />
       </UiField>
@@ -354,7 +376,7 @@ const fmt = (iso: string | null) =>
     >
       <p class="confirm-copy">
         <template v-if="confirmAction.kind === 'rotate'">
-          JAVV first creates a new token with the same expiry. Then it disables this token, so the
+          JAVV first creates a new token with the same scope and expiry. Then it disables this token, so the
           scanner always has a token. You see the new token one time.
         </template>
         <template v-else>

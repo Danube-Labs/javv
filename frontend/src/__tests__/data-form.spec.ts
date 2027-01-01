@@ -100,6 +100,11 @@ describe('the row-23 family registry', () => {
     ])
   })
 
+  it('the index of the hosts names the state: a host with no scan has a record too (issue 1458)', () => {
+    const hosts = FAMILY_ROWS.find((f) => f.pattern === 'javv-host-scans-*')
+    expect(hosts?.purpose).toBe('one record for each host in each scan cycle, with its state and its counts')
+  })
+
   it('every protected family carries its why', () => {
     for (const f of FAMILY_ROWS.filter((x) => x.kind === 'protected')) {
       expect.soft(f.why).toBeTruthy()

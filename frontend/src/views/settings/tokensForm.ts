@@ -4,6 +4,8 @@
  * active. Mint expiry: the `datetime-local` string parses in the ADMIN'S local zone and ships as
  * ISO — the backend re-validates future-ness (contract guard mirrors its rule, omit-not-emit).
  */
+import type { MintRequest } from '@/api/generated'
+
 export interface TokenRow {
   id: string
   cluster_id: string
@@ -14,6 +16,34 @@ export interface TokenRow {
   expiry: string | null
   disabled: boolean | null
   last_ingest_at: string | null
+  last_host_ingest_at: string | null
+}
+
+export type TokenScope = NonNullable<MintRequest['scope']>
+
+/** What a token can send (issue 1458): the label in the window, and the words in the list. The key
+ * is the type of the API, so the type check fails for a scope that this list does not have. */
+const SCOPE_WORDS: Record<TokenScope, { label: string; short: string }> = {
+  'push:findings': { label: 'Images', short: 'images' },
+  'push:hosts': { label: 'Hosts', short: 'hosts' },
+  'push:findings push:hosts': { label: 'Images and hosts', short: 'images, hosts' },
+}
+
+export const TOKEN_SCOPES = Object.entries(SCOPE_WORDS).map(([value, words]) => ({
+  value: value as TokenScope,
+  ...words,
+}))
+
+/** The scope in the list: the API value of the two kinds pushed the buttons of a row out of the
+ * card. A value that this build does not know shows as it is. */
+export const scopeLabel = (scope: string): string => TOKEN_SCOPES.find((s) => s.value === scope)?.short ?? scope
+
+/** The time of the newest push, of an image or of a host. JAVV keeps the two times apart. */
+export function lastUsed(row: Pick<TokenRow, 'last_ingest_at' | 'last_host_ingest_at'>): string | null {
+  const { last_ingest_at: image, last_host_ingest_at: host } = row
+  // a backend of 0.10.4 does not send the time of the hosts
+  if (image == null || host == null) return image ?? host ?? null
+  return new Date(host) > new Date(image) ? host : image
 }
 
 export type TokenStatus = 'active' | 'expired' | 'revoked'

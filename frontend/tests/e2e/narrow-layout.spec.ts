@@ -82,6 +82,22 @@ function mcpTokens(now: number) {
   }))
 }
 
+// issue 1458: a long scope, and a time next to its day, pushed the Revoke button out of the card. The
+// dates are in September, the longest month name of the app. The store of CI has no such tokens
+function scannerTokens() {
+  const made = '2026-09-30T10:20:00+00:00'
+  const later = '2099-09-30T10:20:00+00:00'
+  const token = { cluster_id: '4f0c2a9e-71d3-4b8e-9a51-0c6e2d7f3b18', scanner: 'trivy', created_by: 'admin' }
+  const used = { created_at: made, last_ingest_at: made, last_host_ingest_at: null, disabled: false, expiry: later }
+  return [
+    { ...token, ...used, id: 't-images', scope: 'push:findings' },
+    { ...token, ...used, id: 't-hosts', scope: 'push:hosts', last_ingest_at: null, last_host_ingest_at: made },
+    { ...token, ...used, id: 't-two', scope: 'push:findings push:hosts' },
+    { ...token, ...used, id: 't-expired', scope: 'push:findings', expiry: made },
+    { ...token, ...used, id: 't-revoked', scope: 'push:findings', disabled: true },
+  ]
+}
+
 /** How far the table is wider than the box that holds it, and the buttons past the box's edge. */
 async function tokenTableFit(page: import('@playwright/test').Page) {
   await page.locator('.tbl tbody tr').first().waitFor({ timeout: 20_000 })
@@ -112,6 +128,19 @@ for (const width of [1366, 1440, 1920]) {
       const fit = await tokenTableFit(page)
       expect(fit.buttons).toBeGreaterThan(0)
       expect(fit).toEqual({ over: 0, buttons: fit.buttons, outside: 0 })
+    })
+
+    test('Settings, Access & tokens: a token of each scope fits the card', async ({ page }) => {
+      const tokens = scannerTokens()
+      await page.route(
+        (url) => url.pathname === '/api/v1/admin/tokens',
+        (route) => route.fulfill({ json: { tokens, total: tokens.length } }),
+      )
+      await page.goto(`${BASE}/settings/tokens`)
+      expect(await tokenTableFit(page)).toEqual({ over: 0, buttons: 7, outside: 0 })
+      // the cluster is the one column that gives way, so a full table shows there first
+      const cluster = await page.locator('.cluster-cell').first().boundingBox()
+      expect(cluster!.width).toBeGreaterThan(70)
     })
 
     test('Settings, Access & tokens: the table fits its card, with each button in view', async ({ page }) => {

@@ -19,6 +19,7 @@ import { client } from '@/api/client'
 import DotWord from '@/components/chips/DotWord.vue'
 import GridPager from '@/components/findings/GridPager.vue'
 import CopyValue from '@/components/settings/CopyValue.vue'
+import DayTime from '@/components/settings/DayTime.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
 import TokenOnceDialog from '@/components/settings/TokenOnceDialog.vue'
@@ -35,7 +36,6 @@ import { logger } from '@/lib/logger'
 import { useToastStore } from '@/stores/toast'
 
 import {
-  dayAndTime,
   defaultExpiryDay,
   endpointUrl,
   EXPIRY_HINT,
@@ -280,14 +280,14 @@ async function submitRevoke() {
                 <td class="fit mono-cell sm nowrap" :title="row.created_at ?? undefined">
                   <template v-if="row.created_at === null">-</template>
                   <template v-else>
-                    {{ dayAndTime(row.created_at).day }}<span class="when-time">{{ dayAndTime(row.created_at).time }}</span>
+                    <DayTime :iso="row.created_at" />
                   </template>
                 </td>
                 <td class="fit mono-cell sm nowrap" :title="row.expiry ?? undefined">{{ fmtDay(row.expiry) }}</td>
                 <td class="fit mono-cell sm nowrap">
                   <template v-if="row.last_used_at === null">never</template>
                   <template v-else>
-                    {{ dayAndTime(row.last_used_at).day }}<span class="when-time">{{ dayAndTime(row.last_used_at).time }}</span>
+                    <DayTime :iso="row.last_used_at" />
                   </template>
                 </td>
                 <td class="fit">
@@ -413,10 +413,6 @@ async function submitRevoke() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.when-time {
-  display: block;
-  color: var(--soft);
 }
 .fld-hint {
   margin: 8px 0 0;
