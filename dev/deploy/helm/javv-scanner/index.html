@@ -1533,9 +1533,10 @@ CronJob.</p>
 <li>Find the id of this cluster:
     <div class="highlight"><pre><span></span><code>kubectl<span class="w"> </span>get<span class="w"> </span>namespace<span class="w"> </span>kube-system<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.metadata.uid}'</span>
 </code></pre></div></li>
-<li>Make one ingest token for each scanner, in JAVV: <strong>Settings › Access &amp; tokens › Mint token</strong>.<ul>
+<li>Make one ingest token for each scanner, in JAVV: <strong>Settings › Access &amp; tokens › Create token</strong>.<ul>
 <li>For the first token, select <strong>New cluster…</strong> and enter the cluster id.</li>
 <li>Select the name of the scanner.</li>
+<li>In <strong>Scope</strong>, keep <strong>Images</strong>. The JAVV scanners do not scan hosts yet.</li>
 </ul>
 </li>
 <li>Verify the chart

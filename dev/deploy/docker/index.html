@@ -1558,7 +1558,8 @@ and the images <code>javv-scanner-trivy:0.76.2</code> and <code>javv-scanner-gry
 <p>Run the commands in the folder that holds the files.</p>
 <ol>
 <li>In JAVV, make two tokens for the host: one for <code>trivy</code>, one for <code>grype</code>. See
-   <a href="../../docs/INGEST-CONTRACT/#before-you-start">Before you start</a> of the push page.</li>
+   <a href="../../docs/INGEST-CONTRACT/#before-you-start">Before you start</a> of the push page. In <strong>Scope</strong>,
+   keep <strong>Images</strong>: these containers scan the images of the host, not its packages.</li>
 <li>
 <p>Make the file <code>.env</code> from <code>.env.example</code>. Only you can read the file:</p>
 <div class="highlight"><pre><span></span><code>cp<span class="w"> </span>.env.example<span class="w"> </span>.env

@@ -1571,7 +1571,8 @@ images <code>javv-scanner-trivy:0.76.2</code> and <code>javv-scanner-grype:0.121
 <p>Run the commands in the folder that holds the files.</p>
 <ol>
 <li>In JAVV, make two tokens for the cluster: one for <code>trivy</code>, one for <code>grype</code>. See
-   <a href="../../docs/INGEST-CONTRACT/#before-you-start">Before you start</a> of the push page.</li>
+   <a href="../../docs/INGEST-CONTRACT/#before-you-start">Before you start</a> of the push page. In <strong>Scope</strong>,
+   keep <strong>Images</strong>.</li>
 <li>
 <p>Put each token in the Nomad variable of its job. The job can read its variable. Other tokens
    need a policy that gives them access to <code>nomad/jobs</code>. The commands read each token at a
