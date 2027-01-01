@@ -3,7 +3,7 @@
  * once its first token exists, so a fresh install has nothing to pick: the mint dialog offers
  * "New cluster…", which takes a typed cluster ID checked against the backend's own rule.
  */
-import { flushPromises, mount } from '@vue/test-utils'
+import { type DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createPinia, setActivePinia } from 'pinia'
@@ -25,6 +25,12 @@ vi.mock('@/api/generated', async (importOriginal) =>
     revokeApiV1AdminTokensTokenIdRevokePost: vi.fn<() => Promise<unknown>>(),
   }),
 )
+
+/** A cell of the list with its two lines as one text. */
+function dayTime(cell: DOMWrapper<Element>): string {
+  const time = cell.find('.when-time')
+  return time.exists() ? `${cell.text().slice(0, -time.text().length).trim()}, ${time.text()}` : cell.text()
+}
 
 const UID = '4f0c2a9e-71d3-4b8e-9a51-0c6e2d7f3b18'
 
@@ -171,10 +177,10 @@ describe('the mint dialog', () => {
     scopeButtons(w).filter((b) => b.attributes('aria-pressed') === 'true').map((b) => b.text())
 
   it.each([
-    ['Images', 'push:findings'],
-    ['Hosts', 'push:hosts'],
-    ['Images and hosts', 'push:findings push:hosts'],
-  ])('the scope %s makes a token with %s (issue 1458)', async (label, scope) => {
+    ['Images', 'push:findings', false],
+    ['Hosts', 'push:hosts', true],
+    ['Images and hosts', 'push:findings push:hosts', false],
+  ])('the scope %s makes a token with %s (issue 1458)', async (label, scope, expires) => {
     vi.mocked(sdk.mintApiV1AdminTokensPost).mockResolvedValue({
       response: { ok: true, status: 201 },
       data: { id: 't1', token: 'raw' },
@@ -183,16 +189,24 @@ describe('the mint dialog', () => {
     expect(scopeButtons(w).map((b) => b.text())).toEqual(['Images', 'Hosts', 'Images and hosts'])
     await scopeButtons(w).find((b) => b.text() === label)!.trigger('click')
     expect(pressed(w)).toEqual([label])
+    if (expires) {
+      await w.get('#mint-expiry-date').setValue('2999-01-02')
+      await w.get('#mint-expiry-time').setValue('18:45')
+    }
+    const expiry = expires ? { expiry: new Date('2999-01-02T18:45').toISOString() } : {}
     await mintButton(w).trigger('click')
     await flushPromises()
     expect(sdk.mintApiV1AdminTokensPost).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { cluster_id: 'alpha', scanner: 'trivy', scope } }),
+      expect.objectContaining({ body: { cluster_id: 'alpha', scanner: 'trivy', scope, ...expiry } }),
     )
   })
 
   it('each new window starts with the scope Images, the scope of a token for a JAVV scanner', async () => {
     const w = await mountTokens(['alpha'])
     expect(pressed(w)).toEqual(['Images'])
+    expect(w.findAll('.modal .ui-fld-label').map((f) => f.text())).toContain(
+      'Scope (What the scanner can send with this token.)',
+    )
     await scopeButtons(w)[1]!.trigger('click')
     await w.findAll('.modal-actions button').find((b) => b.text() === 'Cancel')!.trigger('click')
     await w.findAll('button').find((b) => b.text() === 'Create token')!.trigger('click')
@@ -243,6 +257,8 @@ describe('the row actions (issue 984)', () => {
       tr.findAll('.row-actions button').map((b) => b.text()),
     )
     expect(actions).toEqual([['Rotate', 'Revoke'], ['Revoke'], []])
+    await w.find('.row-actions button').trigger('click')
+    expect(w.get('.confirm-copy').text()).toContain('a new token with the same scope and expiry.')
   })
 
   it('the list shows the scope in words, and the newest push with the two times as its title (issue 1458)', async () => {
@@ -269,7 +285,7 @@ describe('the row actions (issue 984)', () => {
     const w = mount(TokensView)
     await flushPromises()
     const cells = w.findAll('tbody tr').map((tr) => tr.findAll('td'))
-    expect(cells.map((td) => [td[2]!.text(), td[5]!.text(), td[5]!.attributes('title')])).toEqual([
+    expect(cells.map((td) => [td[2]!.text(), dayTime(td[5]!), td[5]!.attributes('title')])).toEqual([
       ['hosts', '2 Oct 2026, 08:00', 'Images: never. Hosts: 2 Oct 2026, 08:00.'],
       ['images, hosts', '3 Oct 2026, 08:00', 'Images: 1 Oct 2026, 08:00. Hosts: 3 Oct 2026, 08:00.'],
       ['images', '-', 'Images: never. Hosts: never.'],
@@ -277,8 +293,8 @@ describe('the row actions (issue 984)', () => {
   })
 })
 
-describe('the days of the list (issue 1458)', () => {
-  it('Created and Expiry show the day, and the title gives the time', async () => {
+describe('the times of the list (issue 1458)', () => {
+  it('Created and Expiry show the day with its time under it, in the time zone of the browser', async () => {
     setActivePinia(createPinia())
     useAuthStore().user = { username: 'admin', capabilities: ['can_manage_tokens'] } as never
     vi.mocked(sdk.listClustersApiV1ClustersGet).mockResolvedValue({
@@ -299,7 +315,7 @@ describe('the days of the list (issue 1458)', () => {
       data: {
         total: 2,
         tokens: [
-          { ...token, id: 't-1', created_at: '2026-10-01T09:30:00', expiry: '2999-01-02T18:45:00' },
+          { ...token, id: 't-1', created_at: '2026-10-01T00:30:00', expiry: '2999-01-02T23:30:00' },
           { ...token, id: 't-2', created_at: null, expiry: null },
         ],
       },
@@ -307,15 +323,15 @@ describe('the days of the list (issue 1458)', () => {
     const w = mount(TokensView)
     await flushPromises()
     const cells = w.findAll('tbody tr').map((tr) => tr.findAll('td').slice(3, 5))
-    expect(cells.map((td) => td.map((c) => [c.text(), c.attributes('title')]))).toEqual([
-      [
-        ['1 Oct 2026', '1 Oct 2026, 09:30'],
-        ['2 Jan 2999', '2 Jan 2999, 18:45'],
-      ],
-      [
-        ['-', '-'],
-        ['never', undefined],
-      ],
+    // near midnight, a day in UTC is another day
+    expect(cells.map((td) => td.map(dayTime))).toEqual([
+      ['1 Oct 2026, 00:30', '2 Jan 2999, 23:30'],
+      ['-', 'never'],
+    ])
+    // the title is the value of the API, which has its time zone
+    expect(cells.map((td) => td.map((c) => c.attributes('title')))).toEqual([
+      ['2026-10-01T00:30:00', '2999-01-02T23:30:00'],
+      [undefined, undefined],
     ])
   })
 })

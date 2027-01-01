@@ -144,7 +144,7 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - PR 1481 (slice 4): `POST /api/v1/ingest/host-run` takes the hosts of a scan cycle, each with its state. It adds
     fields to an index of slice 3, and an index that exists does not get them. So slices 3 and 4 go into
     one release.
-  - Slice 5: the window for a new token has the switch Scope, for images, hosts or the two. The list of
+  - PR 1484 (slice 5): the window for a new token has the switch Scope, for images, hosts or the two. The list of
     the tokens shows the scope in words.
 
 Apart from this, the operator chooses the next step from the tables below.
@@ -275,7 +275,7 @@ Small items that no issue tracks.
 | 1457 | A guard in CI for reads and pushes whose work grows with the data | Part 4b is open, see Next |
 | 1177 | Research: what an app is, from Kubernetes labels, as a future triage column | Research |
 | 1239 | Host vulnerabilities: a Hosts page for the packages of each node | In work, see Next |
-| 1458 | Hosts: the store and the push for host scans | In work, see Next |
+| 1458 | Hosts: the store and the push for host scans | All five slices are complete, see Next. The operator closes it |
 | 1459 to 1466 | The other parts of issue 1239 | 1459 and 1460 wait for the decision on the permission |
 
 ## After 1.0

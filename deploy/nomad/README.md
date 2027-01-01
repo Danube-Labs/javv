@@ -53,7 +53,8 @@ JAVV shows each Nomad job as a namespace:
 Run the commands in the folder that holds the files.
 
 1. In JAVV, make two tokens for the cluster: one for `trivy`, one for `grype`. See
-   [Before you start](../../docs/INGEST-CONTRACT.md#before-you-start) of the push page.
+   [Before you start](../../docs/INGEST-CONTRACT.md#before-you-start) of the push page. In **Scope**,
+   keep **Images**.
 2. Put each token in the Nomad variable of its job. The job can read its variable. Other tokens
    need a policy that gives them access to `nomad/jobs`. The commands read each token at a
    prompt, so the token is not in the shell history or in the process list. `-out none` stops the

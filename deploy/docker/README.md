@@ -51,7 +51,8 @@ JAVV shows each Compose project as a namespace:
 Run the commands in the folder that holds the files.
 
 1. In JAVV, make two tokens for the host: one for `trivy`, one for `grype`. See
-   [Before you start](../../docs/INGEST-CONTRACT.md#before-you-start) of the push page.
+   [Before you start](../../docs/INGEST-CONTRACT.md#before-you-start) of the push page. In **Scope**,
+   keep **Images**: these containers scan the images of the host, not its packages.
 2. Make the file `.env` from `.env.example`. Only you can read the file:
 
     ```bash

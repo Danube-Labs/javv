@@ -25,6 +25,7 @@ import { client } from '@/api/client'
 import DotWord from '@/components/chips/DotWord.vue'
 import ScannerTag from '@/components/chips/ScannerTag.vue'
 import GridPager from '@/components/findings/GridPager.vue'
+import DayTime from '@/components/settings/DayTime.vue'
 import SettingsCard from '@/components/settings/SettingsCard.vue'
 import SettingsInput from '@/components/settings/SettingsInput.vue'
 import TokenOnceDialog from '@/components/settings/TokenOnceDialog.vue'
@@ -37,6 +38,7 @@ import UiSegControl from '@/components/ui/UiSegControl.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { usePagedSlice } from '@/composables/usePagedSlice'
+import { dayAndTime } from '@/lib/format'
 import { logger } from '@/lib/logger'
 import { useClusterStore } from '@/stores/cluster'
 import { useToastStore } from '@/stores/toast'
@@ -209,18 +211,14 @@ async function runConfirmed() {
   await load()
 }
 
-const fmt = (iso: string | null) =>
-  iso === null
-    ? '-'
-    : new Date(iso).toLocaleString('en-GB', { hour12: false, dateStyle: 'medium', timeStyle: 'short' })
-
-// with the time in Created and Expiry, the buttons of a row leave the card at 1366 px
-const fmtDay = (iso: string | null) =>
-  iso === null ? '-' : new Date(iso).toLocaleDateString('en-GB', { dateStyle: 'medium' })
-
 // one of the two kinds can stop while the other one goes on: the cell shows the newest time only
+const pushTime = (iso: string | null) => {
+  if (iso == null) return 'never'
+  const { day, time } = dayAndTime(iso)
+  return `${day}, ${time}`
+}
 const pushTimes = (row: TokenRow) =>
-  `Images: ${row.last_ingest_at ? fmt(row.last_ingest_at) : 'never'}. Hosts: ${row.last_host_ingest_at ? fmt(row.last_host_ingest_at) : 'never'}.`
+  `Images: ${pushTime(row.last_ingest_at)}. Hosts: ${pushTime(row.last_host_ingest_at)}.`
 </script>
 
 <template>
@@ -274,9 +272,15 @@ const pushTimes = (row: TokenRow) =>
                 }}</span>
               </td>
               <td class="fit mono-cell sm"><template v-if="row.scope != null">{{ scopeLabel(row.scope) }}</template><span v-else class="muted-dash">-</span></td>
-              <td class="fit mono-cell sm nowrap" :title="fmt(row.created_at)">{{ fmtDay(row.created_at) }}</td>
-              <td class="fit mono-cell sm nowrap" :title="row.expiry === null ? undefined : fmt(row.expiry)">{{ row.expiry === null ? 'never' : fmtDay(row.expiry) }}</td>
-              <td class="fit mono-cell sm nowrap" :title="pushTimes(row)">{{ fmt(lastUsed(row)) }}</td>
+              <td class="fit mono-cell sm nowrap" :title="row.created_at ?? undefined">
+                <DayTime v-if="row.created_at" :iso="row.created_at" /><template v-else>-</template>
+              </td>
+              <td class="fit mono-cell sm nowrap" :title="row.expiry ?? undefined">
+                <DayTime v-if="row.expiry" :iso="row.expiry" /><template v-else>never</template>
+              </td>
+              <td class="fit mono-cell sm nowrap" :title="pushTimes(row)">
+                <DayTime v-if="lastUsed(row)" :iso="lastUsed(row)!" /><template v-else>-</template>
+              </td>
               <td class="fit"><DotWord :tone="TOKEN_STATUS_TONE[tokenStatus(row, now())]" :label="tokenStatus(row, now())" /></td>
               <td class="fit">
                 <span v-if="tokenStatus(row, now()) !== 'revoked'" class="row-actions">
@@ -372,7 +376,7 @@ const pushTimes = (row: TokenRow) =>
     >
       <p class="confirm-copy">
         <template v-if="confirmAction.kind === 'rotate'">
-          JAVV first creates a new token with the same expiry. Then it disables this token, so the
+          JAVV first creates a new token with the same scope and expiry. Then it disables this token, so the
           scanner always has a token. You see the new token one time.
         </template>
         <template v-else>

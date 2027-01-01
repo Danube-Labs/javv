@@ -1232,8 +1232,10 @@ scope as `images`, `hosts` or `images, hosts`, because the API value of the two 
 out of the card. **Last used** is the newest push, of an image or of a host, and its hover text gives the
 two times.
 
-**Created** and **Expiry** show the day, and the hover text gives the time. With the time in the cell,
-a token with an expiry pushed Revoke out of the card at 1366 px.
+**Created**, **Expiry** and **Last used** show the day with the time on a line under it
+(`components/settings/DayTime.vue`), as the list of the MCP tokens (§13.9). With the time next to the
+day, Revoke left the card at 1366 px. The window **Rotate this token?** tells that the new token has the
+same scope and expiry.
 
 The window has no note that the JAVV scanners do not scan hosts yet (operator rulings
 2027-01-01 on pictures of the real window, issue 1458).

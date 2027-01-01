@@ -103,6 +103,8 @@ describe('tokensForm', () => {
     const newest = '2026-07-14T23:00:00+00:00'
     const older = '2026-07-15T00:30:00+02:00' // 22:30 UTC: as text, it is the larger one
     expect(at(null, null)).toBeNull()
+    expect(lastUsed({ last_ingest_at: null } as TokenRow)).toBeNull() // a backend of 0.10.4
+    expect(lastUsed({ last_ingest_at: older } as TokenRow)).toBe(older)
     expect(at(newest, null)).toBe(newest)
     expect(at(null, newest)).toBe(newest)
     expect(at(newest, older)).toBe(newest)

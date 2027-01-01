@@ -11,11 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as sdk from '@/api/generated'
 import CopyValue from '@/components/settings/CopyValue.vue'
 import TokenOnceDialog from '@/components/settings/TokenOnceDialog.vue'
+import { dayAndTime } from '@/lib/format'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import McpTokensView from '@/views/settings/McpTokensView.vue'
 import {
-  dayAndTime,
   defaultExpiryDay,
   endpointUrl,
   expiryIso,
