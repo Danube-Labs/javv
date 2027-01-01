@@ -1,1 +1,6 @@
-[]
+[
+  {
+    "read": "now admin/tokens",
+    "reason": "main adds the time of the last push of a host (issue 1458)"
+  }
+]
