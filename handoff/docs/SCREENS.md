@@ -1225,6 +1225,19 @@ words changed by issue 1247).
 Rotate shows on an active token only (issue 984). The new token takes the old expiry, so an
 expired token needs a new token from Create token. Revoke stays on an expired token. The server
 answers 409 to a rotation of a revoked or an expired token.
+
+In **Create a scanner token**, the switch **Scope** (`UiSegControl`, under Scanner) tells what the scanner
+can send with the token: Images, Hosts, or Images and hosts. It starts on Images. The list shows the
+scope as `images`, `hosts` or `images, hosts`, because the API value of the two kinds pushed Revoke
+out of the card. **Last used** is the newest push, of an image or of a host, and its hover text gives the
+two times.
+
+**Created** and **Expiry** show the day, and the hover text gives the time. With the time in the cell,
+a token with an expiry pushed Revoke out of the card at 1366 px.
+
+The window has no note that the JAVV scanners do not scan hosts yet (operator rulings
+2027-01-01 on pictures of the real window, issue 1458).
+
 The window "Copy this token now" is `components/settings/TokenOnceDialog.vue`, the same window as on
 AI agents (MCP) (§13.9). When the browser blocks the clipboard (a page on plain http that is not
 localhost), Copy shows a toast: *The browser blocked the clipboard, so JAVV did not copy the text. Select the text,

@@ -693,6 +693,7 @@ network. Each pair of a cluster and a scanner has its own token.
 2. In JAVV, go to **Settings › Access & tokens › Create token**.
     - In **Cluster**, select **New cluster…** and enter the cluster ID.
     - Select the scanner (`trivy` or `grype`).
+    - In **Scope**, keep **Images**. The JAVV scanners do not scan hosts yet.
     - JAVV shows the token only one time.
     - For the second scanner's token, select the cluster in the list.
 

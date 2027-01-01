@@ -44,12 +44,16 @@ import { useToastStore } from '@/stores/toast'
 import { useFleetClusters } from './clusterRetirement'
 import {
   CLUSTER_ID_PROBLEM,
+  lastUsed,
   mintClusterId,
   mintExpiry,
   NEW_CLUSTER,
+  scopeLabel,
+  TOKEN_SCOPES,
   TOKEN_STATUS_TONE,
   tokenStatus,
   type TokenRow,
+  type TokenScope,
 } from './tokensForm'
 
 const clusterStore = useClusterStore()
@@ -104,6 +108,7 @@ const mintOpen = ref(false)
 const mintCluster = ref('')
 const mintNewId = ref('')
 const mintScanner = ref('trivy')
+const mintScope = ref<TokenScope>('push:findings')
 const mintExpiryParts = ref({ date: '', time: '' }) // both empty = non-expiring token
 const mintError = ref('')
 const SCANNER_OPTS = [
@@ -127,6 +132,7 @@ function openMint() {
   mintCluster.value = clusterStore.selectedId ?? clusterStore.clusters[0]?.cluster_id ?? NEW_CLUSTER
   mintNewId.value = ''
   mintScanner.value = 'trivy'
+  mintScope.value = 'push:findings'
   mintExpiryParts.value = { date: '', time: '' }
   mintError.value = ''
   mintOpen.value = true
@@ -147,6 +153,7 @@ async function submitMint() {
     body: {
       cluster_id: clusterId,
       scanner: mintScanner.value,
+      scope: mintScope.value,
       ...(expiry.kind === 'iso' ? { expiry: expiry.iso } : {}),
     },
   })
@@ -206,6 +213,14 @@ const fmt = (iso: string | null) =>
   iso === null
     ? '-'
     : new Date(iso).toLocaleString('en-GB', { hour12: false, dateStyle: 'medium', timeStyle: 'short' })
+
+// with the time in Created and Expiry, the buttons of a row leave the card at 1366 px
+const fmtDay = (iso: string | null) =>
+  iso === null ? '-' : new Date(iso).toLocaleDateString('en-GB', { dateStyle: 'medium' })
+
+// one of the two kinds can stop while the other one goes on: the cell shows the newest time only
+const pushTimes = (row: TokenRow) =>
+  `Images: ${row.last_ingest_at ? fmt(row.last_ingest_at) : 'never'}. Hosts: ${row.last_host_ingest_at ? fmt(row.last_host_ingest_at) : 'never'}.`
 </script>
 
 <template>
@@ -258,10 +273,10 @@ const fmt = (iso: string | null) =>
                   clusterName(row.cluster_id)
                 }}</span>
               </td>
-              <td class="fit mono-cell sm"><template v-if="row.scope != null">{{ row.scope }}</template><span v-else class="muted-dash">-</span></td>
-              <td class="fit mono-cell sm nowrap" :title="row.created_at ?? undefined">{{ fmt(row.created_at) }}</td>
-              <td class="fit mono-cell sm nowrap">{{ row.expiry === null ? 'never' : fmt(row.expiry) }}</td>
-              <td class="fit mono-cell sm nowrap">{{ fmt(row.last_ingest_at) }}</td>
+              <td class="fit mono-cell sm"><template v-if="row.scope != null">{{ scopeLabel(row.scope) }}</template><span v-else class="muted-dash">-</span></td>
+              <td class="fit mono-cell sm nowrap" :title="fmt(row.created_at)">{{ fmtDay(row.created_at) }}</td>
+              <td class="fit mono-cell sm nowrap" :title="row.expiry === null ? undefined : fmt(row.expiry)">{{ row.expiry === null ? 'never' : fmtDay(row.expiry) }}</td>
+              <td class="fit mono-cell sm nowrap" :title="pushTimes(row)">{{ fmt(lastUsed(row)) }}</td>
               <td class="fit"><DotWord :tone="TOKEN_STATUS_TONE[tokenStatus(row, now())]" :label="tokenStatus(row, now())" /></td>
               <td class="fit">
                 <span v-if="tokenStatus(row, now()) !== 'revoked'" class="row-actions">
@@ -324,6 +339,9 @@ const fmt = (iso: string | null) =>
       </UiField>
       <UiField label="Scanner" hint="Each scanner needs its own token.">
         <UiSegControl v-model="mintScanner" :options="SCANNER_OPTS" label="Scanner" />
+      </UiField>
+      <UiField label="Scope" hint="What the scanner can send with this token.">
+        <UiSegControl v-model="mintScope" :options="TOKEN_SCOPES" label="Scope" />
       </UiField>
       <UiField label="Expiry" hint="Optional. It must be in the future. After that time, JAVV refuses the token.">
         <UiDateTime v-model="mintExpiryParts" id-prefix="mint-expiry" :invalid="mintExpiryInvalid" />

@@ -131,7 +131,7 @@ describe('the mint dialog', () => {
     await mintButton(w).trigger('click')
     await flushPromises()
     expect(sdk.mintApiV1AdminTokensPost).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { cluster_id: UID, scanner: 'trivy' } }),
+      expect.objectContaining({ body: { cluster_id: UID, scanner: 'trivy', scope: 'push:findings' } }),
     )
     expect(w.text()).toContain('Copy this token now')
     expect(useClusterStore().clusters.map((c) => c.cluster_id)).toEqual([UID])
@@ -161,9 +161,42 @@ describe('the mint dialog', () => {
     await mintButton(w).trigger('click')
     await flushPromises()
     expect(sdk.mintApiV1AdminTokensPost).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { cluster_id: 'alpha', scanner: 'trivy' } }),
+      expect.objectContaining({ body: { cluster_id: 'alpha', scanner: 'trivy', scope: 'push:findings' } }),
     )
     expect(vi.mocked(sdk.listClustersApiV1ClustersGet).mock.calls.length).toBe(reads)
+  })
+
+  const scopeButtons = (w: ReturnType<typeof mount>) => w.findAll('[role="group"][aria-label="Scope"] button')
+  const pressed = (w: ReturnType<typeof mount>) =>
+    scopeButtons(w).filter((b) => b.attributes('aria-pressed') === 'true').map((b) => b.text())
+
+  it.each([
+    ['Images', 'push:findings'],
+    ['Hosts', 'push:hosts'],
+    ['Images and hosts', 'push:findings push:hosts'],
+  ])('the scope %s makes a token with %s (issue 1458)', async (label, scope) => {
+    vi.mocked(sdk.mintApiV1AdminTokensPost).mockResolvedValue({
+      response: { ok: true, status: 201 },
+      data: { id: 't1', token: 'raw' },
+    } as never)
+    const w = await mountTokens(['alpha'])
+    expect(scopeButtons(w).map((b) => b.text())).toEqual(['Images', 'Hosts', 'Images and hosts'])
+    await scopeButtons(w).find((b) => b.text() === label)!.trigger('click')
+    expect(pressed(w)).toEqual([label])
+    await mintButton(w).trigger('click')
+    await flushPromises()
+    expect(sdk.mintApiV1AdminTokensPost).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { cluster_id: 'alpha', scanner: 'trivy', scope } }),
+    )
+  })
+
+  it('each new window starts with the scope Images, the scope of a token for a JAVV scanner', async () => {
+    const w = await mountTokens(['alpha'])
+    expect(pressed(w)).toEqual(['Images'])
+    await scopeButtons(w)[1]!.trigger('click')
+    await w.findAll('.modal-actions button').find((b) => b.text() === 'Cancel')!.trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Create token')!.trigger('click')
+    expect(pressed(w)).toEqual(['Images'])
   })
 })
 
@@ -178,6 +211,7 @@ describe('the row actions (issue 984)', () => {
     expiry: null,
     disabled: false,
     last_ingest_at: null,
+    last_host_ingest_at: null,
     ...over,
   })
 
@@ -210,6 +244,80 @@ describe('the row actions (issue 984)', () => {
     )
     expect(actions).toEqual([['Rotate', 'Revoke'], ['Revoke'], []])
   })
+
+  it('the list shows the scope in words, and the newest push with the two times as its title (issue 1458)', async () => {
+    useAuthStore().user = { username: 'admin', capabilities: ['can_manage_tokens'] } as never
+    vi.mocked(sdk.listClustersApiV1ClustersGet).mockResolvedValue({
+      response: { ok: true },
+      data: { clusters: [] },
+    } as never)
+    vi.mocked(sdk.listTokensApiV1AdminTokensGet).mockResolvedValue({
+      response: { ok: true },
+      data: {
+        total: 3,
+        tokens: [
+          token('t-hosts', { scope: 'push:hosts', last_host_ingest_at: '2026-10-02T08:00:00' }),
+          token('t-two', {
+            scope: 'push:findings push:hosts',
+            last_ingest_at: '2026-10-01T08:00:00',
+            last_host_ingest_at: '2026-10-03T08:00:00',
+          }),
+          token('t-new', { scope: 'push:findings' }),
+        ],
+      },
+    } as never)
+    const w = mount(TokensView)
+    await flushPromises()
+    const cells = w.findAll('tbody tr').map((tr) => tr.findAll('td'))
+    expect(cells.map((td) => [td[2]!.text(), td[5]!.text(), td[5]!.attributes('title')])).toEqual([
+      ['hosts', '2 Oct 2026, 08:00', 'Images: never. Hosts: 2 Oct 2026, 08:00.'],
+      ['images, hosts', '3 Oct 2026, 08:00', 'Images: 1 Oct 2026, 08:00. Hosts: 3 Oct 2026, 08:00.'],
+      ['images', '-', 'Images: never. Hosts: never.'],
+    ])
+  })
+})
+
+describe('the days of the list (issue 1458)', () => {
+  it('Created and Expiry show the day, and the title gives the time', async () => {
+    setActivePinia(createPinia())
+    useAuthStore().user = { username: 'admin', capabilities: ['can_manage_tokens'] } as never
+    vi.mocked(sdk.listClustersApiV1ClustersGet).mockResolvedValue({
+      response: { ok: true },
+      data: { clusters: [] },
+    } as never)
+    const token = {
+      cluster_id: 'c-1',
+      scanner: 'trivy',
+      scope: 'push:findings',
+      created_by: 'admin',
+      disabled: false,
+      last_ingest_at: null,
+      last_host_ingest_at: null,
+    }
+    vi.mocked(sdk.listTokensApiV1AdminTokensGet).mockResolvedValue({
+      response: { ok: true },
+      data: {
+        total: 2,
+        tokens: [
+          { ...token, id: 't-1', created_at: '2026-10-01T09:30:00', expiry: '2999-01-02T18:45:00' },
+          { ...token, id: 't-2', created_at: null, expiry: null },
+        ],
+      },
+    } as never)
+    const w = mount(TokensView)
+    await flushPromises()
+    const cells = w.findAll('tbody tr').map((tr) => tr.findAll('td').slice(3, 5))
+    expect(cells.map((td) => td.map((c) => [c.text(), c.attributes('title')]))).toEqual([
+      [
+        ['1 Oct 2026', '1 Oct 2026, 09:30'],
+        ['2 Jan 2999', '2 Jan 2999, 18:45'],
+      ],
+      [
+        ['-', '-'],
+        ['never', undefined],
+      ],
+    ])
+  })
 })
 
 describe('paging (issue 1190, row 13)', () => {
@@ -223,6 +331,7 @@ describe('paging (issue 1190, row 13)', () => {
     expiry: null,
     disabled: false,
     last_ingest_at: null,
+    last_host_ingest_at: null,
   })
 
   async function mountWith(n: number) {

@@ -119,7 +119,7 @@ export const FAMILY_ROWS: FamilyRow[] = [
   },
   {
     pattern: 'javv-host-scans-*',
-    purpose: 'one record for each scan of a host, with its counts',
+    purpose: 'one record for each host in each scan cycle, with its state and its counts',
     kind: 'append',
   },
   {
