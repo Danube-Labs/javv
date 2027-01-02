@@ -1504,6 +1504,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#hosts-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Hosts: read
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#findings-triage-and-decisions" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2141,6 +2152,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#hosts-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Hosts: read
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#findings-triage-and-decisions" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2751,7 +2773,7 @@ a hyphen.</p>
 </tr>
 <tr>
 <td>501</td>
-<td>The CSV or VEX export of findings got a past <code>as_of</code>. Make a report with <code>as_of_t</code> instead (<a href="#a-past-time-as_of">A past time: <code>as_of</code></a>).</td>
+<td>The CSV or VEX export of findings got a past <code>as_of</code>. Make a report with <code>as_of_t</code> instead (<a href="#a-past-time-as_of">A past time: <code>as_of</code></a>). The findings of hosts also give 501 for a past <code>as_of</code>.</td>
 </tr>
 <tr>
 <td>429</td>
@@ -2777,7 +2799,7 @@ a hyphen.</p>
 <tr>
 <td>Cursor</td>
 <td><code>{"data": [...], "next_cursor": "...", "total": {"value": N, "relation": "eq"}}</code></td>
-<td><code>/findings</code>, <code>/audit</code>, <code>/scanners/ingest-failures</code></td>
+<td><code>/findings</code>, <code>/hosts/findings</code>, <code>/audit</code>, <code>/scanners/ingest-failures</code></td>
 </tr>
 <tr>
 <td>Offset: <code>size</code> and <code>offset</code></td>
@@ -2792,7 +2814,7 @@ a hyphen.</p>
 </tbody>
 </table>
 <ul>
-<li><code>/findings/groups</code> uses a cursor, but it has no <code>total</code>.</li>
+<li><code>/findings/groups</code> and <code>/hosts/findings/groups</code> use a cursor, but they have no <code>total</code>.</li>
 <li><code>/notifications</code> puts its rows in <code>items</code>, not in a key with the name of the resource.</li>
 <li>Some answers have more keys next to the list. For example, <code>/images</code> also has <code>inventory</code>.</li>
 <li>In a cursor list, <code>total</code> is an object. In an offset list, <code>total</code> is a number.</li>
@@ -3277,7 +3299,7 @@ cron expressions.</p>
 <td>POST</td>
 <td><code>/api/v1/cursors/close</code></td>
 <td>session</td>
-<td>Closes a cursor of <code>/findings</code> or <code>/audit</code> before its last page. Body: <code>{cursor}</code>. It closes the search of the cursor and frees your slot (<a href="#exports-and-reports">Exports and reports</a>), and answers 204. A cursor of a different user, of a list that ended, or that expired also gets 204, and nothing changes. A cursor that is not valid gets 422.</td>
+<td>Closes a cursor of <code>/findings</code>, <code>/hosts/findings</code> or <code>/audit</code> before its last page. Body: <code>{cursor}</code>. It closes the search of the cursor and frees your slot (<a href="#exports-and-reports">Exports and reports</a>), and answers 204. A cursor of a different user, of a list that ended, or that expired also gets 204, and nothing changes. A cursor that is not valid gets 422.</td>
 </tr>
 <tr>
 <td>GET</td>
@@ -3415,6 +3437,7 @@ state. With a time in the past, JAVV builds the state at that time from the hist
   recorded fields apply as usual. A group by <code>image_repo</code> works.</li>
 <li>The CSV and VEX exports of findings get 501. A report (<code>POST /api/v1/reports</code>) can use a past
   <code>as_of_t</code>.</li>
+<li>The findings of hosts get 501 too. They show only the current state.</li>
 <li>The audit log and the failed pushes end their window at that time.</li>
 <li><code>present=false</code> can show a finding whose last scan the retention deleted. In such a row,
   <code>last_seen_at</code> and the <code>last_scan_</code> fields are <code>null</code>. When the row has paths
@@ -3510,6 +3533,142 @@ request. With <code>window_seconds</code>, a push that leaves the range during y
 <li><code>retirement_mode</code>: <code>manual</code> or <code>auto</code> for a retired cluster, else <code>null</code>. A manual
   retirement revoked the tokens. To bring the cluster back, make a new token.</li>
 </ul>
+<h3 id="hosts-read">Hosts: read<a class="headerlink" href="#hosts-read" title="Permanent link">&para;</a></h3>
+<p>These endpoints give the vulnerabilities of the hosts of a cluster, such as the nodes of Kubernetes.
+You must have a session only, and <code>cluster_id</code> is necessary. A time in the past in <code>as_of</code> gets 501.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Access</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/api/v1/hosts/findings</code></td>
+<td>session</td>
+<td>One page of the findings, with a cursor (<a href="#read-a-list-page-by-page">Read a list page by page</a>). <code>size</code> is 1 to 500, default 50. <code>sort</code> is <code>severity_rank</code>, <code>first_seen_at</code>, <code>cvss</code> or <code>epss</code>, and <code>order</code> is <code>desc</code> (default) or <code>asc</code>. <code>keep_open</code> is the one of <code>GET /api/v1/findings</code>.</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/v1/hosts/findings/facets</code></td>
+<td>session</td>
+<td>The count of findings for each value of a field, for each scanner. <code>fields</code> is one or more of <code>severity</code>, <code>scanner</code>, <code>fixable</code>, <code>kev</code>, <code>host_id</code>, <code>host_group</code> and <code>source_package</code>. Each field gives the 32 largest values. The counts of <code>host_id</code>, <code>host_group</code> and <code>source_package</code> leave out the filter on the same field. <code>contains</code> (2 to 128 characters) is a value search on one of these three fields. It gives at most 32 values, and <code>more</code> tells if there are more.</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/v1/hosts/findings/groups</code></td>
+<td>session</td>
+<td>The findings in groups, page by page with a cursor. <code>by</code> is <code>cve_id</code>, <code>source_package</code>, <code>host_id</code> or <code>host_group</code>. Each group has its findings in <code>count</code>, the findings of each scanner in <code>by_scanner</code>, and the number of its hosts in <code>hosts</code>. With some thousands of hosts, <code>hosts</code> can be wrong by a small number.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>What a row is.</strong> One row is one vulnerability in one source package on one host, for one scanner.
+A scanner reports a finding for each installed package. <code>packages</code> lists the installed packages of
+the row with their versions, and <code>package_count</code> is their number. Next to <code>total</code>, a page gives the
+sum of all <code>package_count</code> values.</p>
+<p>Do not add the rows of hosts to the findings of images: they count
+different things. The rows do not show the triage yet.</p>
+<p><strong>Which hosts count.</strong> Each scanner has its own list of hosts:</p>
+<ul>
+<li>The hosts of its newest complete scan cycle
+  (<a href="#close-a-scan-cycle-of-hosts">Close a scan cycle of hosts</a>). When the scanner did not scan one of
+  these hosts, the host shows the findings of its last scan.</li>
+<li>Each host with a later scan. Before the end of the first cycle, this is each host with a scan.</li>
+</ul>
+<p>A host that is not in the newest cycle left the cluster, so its findings do not count. When the host
+comes back, its findings are there again, with the same <code>first_seen_at</code>.</p>
+<p>These filters apply to the three endpoints:</p>
+<table>
+<thead>
+<tr>
+<th>Filter</th>
+<th>What it selects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>severity</code>, <code>cve_id</code>, <code>host_id</code>, <code>host_group</code>, <code>source_package</code></td>
+<td>The rows with one of the values. Give the parameter one time for each value. Each filter takes at most 32 values. <code>host_id</code> is the name of the host, and <code>host_group</code> is its node pool.</td>
+</tr>
+<tr>
+<td><code>package_name</code></td>
+<td>The rows with an installed package of that name. It also takes at most 32 values.</td>
+</tr>
+<tr>
+<td><code>scanner</code></td>
+<td>The rows of one scanner</td>
+</tr>
+<tr>
+<td><code>kev</code>, <code>fixable</code></td>
+<td><code>true</code> or <code>false</code></td>
+</tr>
+<tr>
+<td><code>present</code></td>
+<td><code>true</code> (default): the findings in the last scan of the host. <code>false</code>: the findings that are gone.</td>
+</tr>
+<tr>
+<td><code>new_within_days</code>, <code>new_within_seconds</code></td>
+<td>The findings first seen in the range, as on <code>GET /api/v1/findings</code></td>
+</tr>
+<tr>
+<td><code>q</code></td>
+<td>2 to 128 characters. It finds the rows where <code>cve_id</code>, <code>host_id</code>, <code>host_group</code>, <code>source_package</code> or the name of an installed package contains the text, in any case.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>severity</code>, <code>cve_id</code>, <code>host_id</code>, <code>host_group</code>, <code>source_package</code>, <code>package_name</code> and <code>scanner</code> have an
+  <code>exclude_</code> form. It leaves out the rows with one of its values. A filter and its <code>exclude_</code> form do
+  not go together, and <code>new_within_days</code> and <code>new_within_seconds</code> do not go together. Each of these
+  pairs gets 422.</li>
+<li>A host with no node pool has <code>null</code> in <code>host_group</code>. The counts and the groups of <code>host_group</code> leave
+  out its rows.</li>
+<li>The rows of a walk with <code>cursor</code> do not change. But when a host leaves the cluster during the walk,
+  the next pages do not show its rows.</li>
+</ul>
+<p>Each read writes one <code>host read</code> line to the log:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it gives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>read</code></td>
+<td><code>page</code>, <code>facets</code> or <code>groups</code></td>
+</tr>
+<tr>
+<td><code>cluster_id</code>, <code>hosts</code></td>
+<td>The cluster, and the number of its hosts in the read</td>
+</tr>
+<tr>
+<td><code>rows</code>, <code>values</code> or <code>groups</code></td>
+<td>The size of the result</td>
+</tr>
+<tr>
+<td><code>total_ms</code></td>
+<td>The time of the full read</td>
+</tr>
+<tr>
+<td><code>hosts_ms</code></td>
+<td>The time to find the hosts in the cluster</td>
+</tr>
+<tr>
+<td><code>open_ms</code></td>
+<td>The time to open the search of a first page</td>
+</tr>
+<tr>
+<td><code>search_ms</code></td>
+<td>The time of the search</td>
+</tr>
+</tbody>
+</table>
 <h3 id="findings-triage-and-decisions">Findings: triage and decisions<a class="headerlink" href="#findings-triage-and-decisions" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -4187,7 +4346,8 @@ entry, and it counts the finding one time.</p>
 <h3 id="ingest-the-scan-of-a-host">Ingest the scan of a host<a class="headerlink" href="#ingest-the-scan-of-a-host" title="Permanent link">&para;</a></h3>
 <p><code>POST /api/v1/ingest/host</code> accepts the scan of one host from one scanner, as JSON. The body can have
 <code>Content-Encoding: gzip</code>. <a href="../INGEST-CONTRACT/#push-the-scan-of-a-host">Push the scan of a host</a> gives
-the fields and an example. No other endpoint gives the data of the hosts yet, and no screen shows it.</p>
+the fields and an example. <a href="#hosts-read">Hosts: read</a> gives the findings of the hosts. No screen shows
+them yet.</p>
 <p>The backend does the checks of <a href="#ingest-a-scan">Ingest a scan</a>, in the same order and with the same
 limits. Only the scope is different: the token needs <code>push:hosts</code>. The endpoints share the rate
 limit of a token. A refused push gets the same status as there.</p>
@@ -4588,6 +4748,10 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <tr>
 <td><code>/api/v1/reports/{report_id}</code>, <code>/api/v1/reports/{report_id}/download</code></td>
 <td>They give the state and the file of an export report.</td>
+</tr>
+<tr>
+<td><code>/api/v1/hosts/findings</code>, <code>/api/v1/hosts/findings/facets</code>, <code>/api/v1/hosts/findings/groups</code></td>
+<td>The tools for the hosts do not exist yet.</td>
 </tr>
 <tr>
 <td><code>/api/v1/findings/export.csv</code>, <code>/api/v1/findings/export.vex</code>, <code>/api/v1/audit/export.csv</code>, <code>/api/v1/contributors/export.csv</code>, <code>/api/v1/decisions/approvals/export.csv</code>, <code>/api/v1/dashboards/export.ndjson</code></td>
