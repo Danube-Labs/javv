@@ -359,7 +359,8 @@ D15 scanner casing lowercase *(now via normalizer - see D16)*.
   operator changes the version by **swapping the published image tag in their own deploy** (Helm value →
   GitOps reconcile); JAVV **never writes to monitored clusters** (a backend that PATCHes CronJobs / writes
   other clusters' GitOps repos is a cross-cluster privilege-escalation surface and often network-impossible
-  when JAVV is separate/SaaS). So the reference UI's "version **select**" (`SCREENS.md` §12) becomes
+  when JAVV is separate/SaaS). (Ruling of 2027-01-02, issue 1460: one exception. A host scan, off by default,
+  can start one exact, limited pod on each node for some seconds.) So the reference UI's "version **select**" (`SCREENS.md` §12) becomes
   **read-only version *display*** (running `scanner_version` + DB freshness, Harbor-style), **not** a control.
   - **"Multiple versions" lives in CI, not at runtime:** a **compatibility gate** runs candidate
     Trivy/Grype versions through the JAVV adapters/golden contracts; green → the image is published as compatible

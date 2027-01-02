@@ -5,13 +5,13 @@ One row is one vulnerability in one source package on one host, for one scanner
 (`snapshots/host_rows.py`). The two scanners stay apart. `package_count` is the number of installed
 packages in a row: a scanner reports one finding for each of them.
 
-Each read gets the hosts in the cluster first (`query/hosts.py`), and then the rows of these hosts:
-the open rows, or the rows that count at T. OpenSearch filters, sorts and counts.
+Each read gets the hosts in the cluster first (`query/hosts.py`). Then it takes the rows of these
+hosts: the open rows, or the rows that count at T. OpenSearch filters, sorts and counts.
 
 A read at T takes all its searches from one point in time (PIT). A push in work writes the copies of
-the old values before it updates the open rows, and a finding then has two rows at T. So the read
-leaves out each open row that has such a copy. After the time of the push, the open row is the only
-one, and a read can show a part of its changes. The read of now does that too.
+the old values before it updates the open rows. Between the two, a finding has two rows at T. So the
+read leaves out each open row that has such a copy. After the time of the push, the open row is the
+only one, and a read can show a part of the changes. The read of now does that too.
 """
 
 import asyncio
@@ -360,8 +360,8 @@ class HostFindings:
 
     async def _find_copied(self, pit_id: str) -> None:
         """Sets `copied`. A push in work has a mark in the state row of its host: the earliest time
-        that its copies end. A copy that counts at T is right, and its open row is then the second
-        row of the finding. So a copy from another push or scanner does no harm in this list."""
+        that its copies end. When a copy counts at T, the open row is a second row of the finding.
+        So a copy from another push or scanner does no harm in this list."""
         if self.t is None:
             return
         with self.steps.step("in_work"):

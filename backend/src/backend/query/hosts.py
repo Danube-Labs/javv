@@ -71,8 +71,8 @@ async def hosts_in_cluster(
     def of(scanner: str, scan_order: dict[str, Any]) -> dict[str, Any]:
         return {"bool": {"filter": [{"term": {"scanner": scanner}}, scan_order]}}
 
-    # no time limit here: a second scan of a host in this cycle replaces its record, and the host
-    # was in the cluster before that scan
+    # no time limit here. A second scan of a host in this cycle replaces its record, so the record
+    # has the later time. The host was in the cluster before that scan
     newest_cycle = [of(s, {"term": {"scan_order": order}}) for s, order in cycles.items()]
     older = [of(s, {"range": {"scan_order": {"lt": order}}}) for s, order in cycles.items()]
     # before the end of the first cycle of a scanner, its scans are all that JAVV knows

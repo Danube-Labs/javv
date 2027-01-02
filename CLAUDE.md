@@ -129,8 +129,9 @@ process before debugging behaviour (`ps -o lstart -p <pid>`), and confirm what i
   Operator / Starboard or any third-party scanner operator** - own the images for version/supply-chain control.
 - **Scanner version = build-time, operator-swapped (D41).** Version is pinned in the Dockerfile `ARG`; JAVV
   **publishes** the pinned images and the operator changes versions by **swapping the published image tag**
-  (GitOps). **No live in-app "version select"** and JAVV **never writes to monitored clusters**. "Multiple
-  versions" = a **CI compatibility gate**, not a runtime switch; the envelope stamps `scanner_version`
+  (GitOps). **No live in-app "version select"** and JAVV **never writes to monitored clusters**. One
+  exception (issue 1460, 2027-01-02): a host scan, off by default, can start one exact, limited pod on
+  each node for some seconds. "Multiple versions" = a **CI compatibility gate**, not a runtime switch; the envelope stamps `scanner_version`
   (+ vuln-DB version) for read-only display + audit.
 - **Externally-owned versions live in `versions.yaml` (D42).** Scanners + OpenSearch (toolchain later) are
   pinned in one root file (Renovate-watched; drift-checked into the Dockerfiles/compose by
