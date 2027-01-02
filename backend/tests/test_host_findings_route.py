@@ -22,6 +22,7 @@ from opensearchpy import AsyncOpenSearch
 from backend.core.settings import get_settings
 from backend.models.envelope import HostEnvelope, HostRun
 from backend.query import host_findings
+from backend.query.aggs import encode_after
 from backend.query.host_findings import FACET_FIELDS, GROUP_FIELDS, ROW_FIELDS, HostFilters
 from backend.query.hosts import hosts_in_cluster
 from backend.query.search import cursor_pit_id, decode_cursor, encode_cursor
@@ -35,8 +36,10 @@ from test_findings_route import env as env  # the fixture
 pytestmark = requires_opensearch
 
 URL = "/api/v1/hosts/findings"
+# The routes use the real clock, and a slow run of all tests takes half an hour. So each time in the
+# seed is more than an hour from the edge of a range in `CASES`
 NOW = datetime.now(UTC)
-LONG_AGO, TODAY, LATEST = (NOW - timedelta(minutes=m) for m in (14_400, 60, 15))
+LONG_AGO, TODAY, LATEST = (NOW - timedelta(minutes=m) for m in (14_400, 300, 15))
 POOLS = {"a": "workers", "b": "workers", "c": "gpu", "d": "gpu", "f": "gpu-large"}  # "g" has none
 WORDS = ("CRITICAL", "High", "medium", "Low", "Negligible", "UNKNOWN")
 NAMES = {  # as a scanner writes them -> as the filters name them
@@ -157,7 +160,9 @@ def _replay(scans: Iterable[HostEnvelope]) -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def world() -> World:
-    cluster, other = (f"c-hosts-{uuid.uuid4().hex[:8]}" for _ in range(2))
+    # the index names of the first one with a `*` also match the second one
+    cluster = f"c-hosts-{uuid.uuid4().hex[:8]}"
+    other = f"{cluster}-b"
     rng = random.Random(1461)
 
     def scans(
@@ -214,7 +219,7 @@ CASES: dict[str, Any] = {
     "q": "GPU",
     "present": "false",
     "new_within_days": "5",
-    "new_within_seconds": "1800",
+    "new_within_seconds": "7200",
 }
 CASES |= {f"exclude_{name}": CASES[name] for name in CASES if isinstance(CASES[name], list)}
 CASES |= {"exclude_scanner": "trivy"}
@@ -445,6 +450,14 @@ async def test_a_cluster_whose_hosts_nobody_scanned_has_no_findings(env: Any) ->
     assert groups == {"data": [], "next_cursor": None}
 
 
+async def _forget_the_end_of(client: AsyncOpenSearch, cluster: str, order: int) -> None:
+    index = f"javv-host-scans-{cluster}-000001"
+    of_cycle = [{"term": {"kind": "run"}}, {"term": {"scan_order": order}}]
+    end = await client.search(index=index, body={"query": {"bool": {"filter": of_cycle}}})
+    (record,) = end["hits"]["hits"]
+    await client.delete(index=index, id=record["_id"], params={"refresh": "true"})
+
+
 async def test_before_its_first_cycle_ends_a_scanner_has_the_hosts_that_it_scanned(
     client: AsyncOpenSearch,
 ) -> None:
@@ -457,11 +470,52 @@ async def test_before_its_first_cycle_ends_a_scanner_has_the_hosts_that_it_scann
         _cycle(cluster, "trivy", 1, TODAY, a="scanned", b="not_scanned"),
     )
     assert await hosts_in_cluster(client, cluster) == {"trivy": ["a", "b"]}
-    index = f"javv-host-scans-{cluster}-000001"
-    end = await client.search(index=index, body={"query": {"term": {"kind": "run"}}})
-    (record,) = end["hits"]["hits"]
-    await client.delete(index=index, id=record["_id"], params={"refresh": "true"})
+    await _forget_the_end_of(client, cluster, 1)
     assert await hosts_in_cluster(client, cluster) == {"trivy": ["a"]}
+
+
+async def test_a_later_cycle_that_did_not_end_adds_only_the_hosts_that_it_scanned(
+    client: AsyncOpenSearch,
+) -> None:
+    cluster = f"c-hosts-{uuid.uuid4().hex[:8]}"
+    await _write(
+        client,
+        _cycle(cluster, "trivy", 1, LONG_AGO, a="not_scanned"),
+        _scan(cluster, "trivy", "b", 2, TODAY, _one()),
+        _cycle(cluster, "trivy", 2, TODAY, b="scanned", c="not_scanned"),
+    )
+    assert await hosts_in_cluster(client, cluster) == {"trivy": ["b", "c"]}
+    await _forget_the_end_of(client, cluster, 2)
+    assert await hosts_in_cluster(client, cluster) == {"trivy": ["a", "b"]}
+
+
+async def test_the_read_of_the_names_refuses_an_answer_with_a_shard_missing(
+    client: AsyncOpenSearch, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A test cannot stop a shard. Without this guard, hosts look like they left the cluster."""
+    params: list[Any] = []
+    real = client.search
+
+    async def search(**kw: Any) -> Any:
+        params.append(kw["params"])
+        return await real(**kw)
+
+    monkeypatch.setattr(client, "search", search)
+    await hosts_in_cluster(client, world.cluster)
+    assert params == [{"allow_partial_search_results": "false"}] * 2
+
+
+async def test_a_new_host_shows_its_findings_as_soon_as_it_is_in_the_cluster(env: Any) -> None:
+    """The index of the rows refreshes only when the push asks for it."""
+    login, client = env
+    http, cluster = await login(), f"c-hosts-{uuid.uuid4().hex[:8]}"
+    await _write(client, _scan(cluster, "trivy", "a", 1, TODAY, _one()))
+    off = {"index": {"refresh_interval": "-1"}}
+    await client.indices.put_settings(index=f"javv-host-findings-{cluster}-*", body=off)
+    await ingest_host(client, _scan(cluster, "trivy", "b", 2, LATEST, _one()))
+    await client.indices.refresh(index=f"javv-host-scans-{cluster}-*")
+    page = await _get(http, URL, cluster)
+    assert sorted(row["host_id"] for row in page["data"]) == ["a", "b"]
 
 
 # --- the walk -------------------------------------------------------------------------------
@@ -603,6 +657,7 @@ async def test_each_route_needs_a_session_a_cluster_and_the_time_of_now(
         ("/facets", {"fields": ["host_id", "host_group"], "contains": "gpu"}),
         ("/groups", {"by": "severity"}),
         ("/groups", {"by": "cve_id", "cursor": "bad"}),
+        ("/groups", {"by": "cve_id", "cursor": encode_after({"wrong": "x"})}),
         ("/groups", {}),
     ],
     ids=str,

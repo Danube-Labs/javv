@@ -56,7 +56,7 @@ this table still agrees with that registry, so edit the two together.
 
 **Two exceptions, stated because a reader who assumes the pattern gets them wrong:**
 - **`/notifications` names its array `items`**, not the resource noun — "named key" does not mean "resource name".
-- **`/findings/groups` and `/hosts/findings/groups` are cursor-paged but carry no `total`** (composite-agg paging can't cheaply produce one), so "cursor ⇒ three keys" does not hold either.
+- **`/findings/groups` and `/hosts/findings/groups` are cursor-paged but carry no `total`** (a composite aggregation has no cheap total). So "cursor ⇒ three keys" does not hold either.
 
 A route may also carry siblings alongside its array — `/contributors` returns a **second** array (`handled_over_time`), `/decisions/approvals` echoes `size`/`offset`/`facets`, `/images` carries `inventory`.
 

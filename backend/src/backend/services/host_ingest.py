@@ -7,7 +7,8 @@ The order of the writes, in one push:
 2. The new rows and the copies of the old values.
 3. The updates of the open rows, only after each copy is in the store. An update with no copy loses
    the old values, and nothing can build them again.
-4. The record of the scan. Then the state row again, with no mark.
+4. A refresh, so that the reads see the rows. Then the record of the scan, and the state row again,
+   with no mark.
 
 A push that stops leaves its mark, and the scanner sends the same scan again. That push, or the
 next scan, reads the copies that end at or after the mark and completes the rows. It compares all
@@ -252,3 +253,6 @@ async def _write_rows(client: AsyncOpenSearch, index: str, change: HostChange) -
     await bulk_write_pairs(client, rows, per_request=ROWS_PER_SHORT_BULK)
     updates = [update_pair(index, key, fields) for key, fields in change.updates.items()]
     await bulk_write_pairs(client, updates, per_request=ROWS_PER_SHORT_BULK)
+    # the record of the scan puts a new host into the reads (`query/hosts.py`). If its rows do not
+    # show by then, it looks like a host with 0 findings
+    await client.indices.refresh(index=index)

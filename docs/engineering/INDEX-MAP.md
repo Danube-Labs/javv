@@ -224,9 +224,9 @@ does not replace the record of a scan, because the rows had the first one. It re
   `ingested_at`. So a count of the records can be too high. Count the values of `host_id`.
 - **A host with no scan in the newest cycle** keeps its open rows in `javv-host-findings`, with `present: true`. They are from
   its last scan, and the reads show them.
-- **The hosts in the cluster** (`query/hosts.py`, issue 1461), for each scanner: the hosts with a record whose `scan_order`
-  is the one of the newest `kind: run` record, or larger. With no `kind: run` record, each host with `state: scanned`
-  counts. Each read of the host findings gets these names first, and then takes the rows of these hosts only.
+- **The hosts in the cluster** (`query/hosts.py`, issue 1461), for each scanner: the hosts with a record of the
+  newest cycle, which is the `kind: run` record with the largest `scan_order`. Also each host with `state: scanned` in a
+  record with a larger `scan_order`. With no `kind: run` record, each host with `state: scanned` counts. Each read of the host findings gets these names first, and then takes the rows of these hosts only.
 - **A scanner that stopped for longer than the `retention_days`** has no record here. Then the reads show no host and no
   finding of this scanner, and its rows stay in `javv-host-findings`. The next scan shows them again.
 ```

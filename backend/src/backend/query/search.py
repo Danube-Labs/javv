@@ -248,12 +248,12 @@ def _new_in_range(filters: SearchFilters, end: datetime) -> dict[str, str]:
 
 
 def contains_any(fields: Iterable[str], text: str) -> dict[str, Any]:
-    """The rows where one of the keyword `fields` contains `text` (M9b slice 4, operator ask).
-    Structured wildcard clauses — NEVER query_string (DSL injection surface). `*`/`?` in user input
-    are escaped so a crafted pattern can't go pathological; `case_insensitive` rides the
-    lc-normalized keywords. COST NOTE: a leading wildcard scans the field's terms — fine at
-    fleet-scaled MVP size; past that the fix is an INDEX-MAP change (wildcard field type /
-    n-grams), not a bigger box."""
+    """The rows where one of the keyword `fields` contains `text`, in any case. The text of a user
+    never goes into a `query_string`: that is a language of its own. Here, `*` and `?` in the text
+    are plain characters, so a user cannot send a slow pattern.
+
+    The search looks at each term of a field. When that gets too slow, change the mapping to a
+    `wildcard` field or to n-grams (docs/engineering/INDEX-MAP.md)."""
     escaped = text.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?")
     should = [
         {"wildcard": {f: {"value": f"*{escaped}*", "case_insensitive": True}}} for f in fields
@@ -447,7 +447,7 @@ def decode_cursor(
 
 
 def cursor_pit_id(cursor: str) -> str:
-    """The PIT that the cursor of any walk holds; `ValueError` for one that does not decode."""
+    """The PIT of the cursor of any walk. A cursor that is not valid raises `ValueError`."""
     return decode_cursor(cursor, walk=_cursor_payload(cursor).get("w"))[0]
 
 
@@ -462,7 +462,7 @@ async def search_pit_page(
     keep_open: bool,
 ) -> tuple[dict[str, Any], bool]:
     """(the answer, more pages can follow) for one page of a walk. Each walk of the app reads its
-    pages here, so each one keeps its PIT by the same rules (D38):
+    pages here. So each one keeps its PIT by the same rules (D38):
 
     - The PIT ends with the final page, unless a continuation has `keep_open`. A first page gave the
       client no cursor to close it by, so its PIT ends always.
@@ -473,21 +473,21 @@ async def search_pit_page(
     keep_alive = get_settings().search_pit_keep_alive
     try:
         resp = await client.search(body=body | {"pit": {"id": pit_id, "keep_alive": keep_alive}})
-    except NotFoundError as exc:  # the PIT is gone — expired past keep_alive, or a tampered id
-        if opened_here:  # our just-created PIT vanished — reclaim (near-impossible) and surface
+    except NotFoundError as exc:  # the PIT expired, or somebody changed its id
+        if opened_here:
             await client.delete_pit(body={"pit_id": [pit_id]})
             raise
-        # a client-owned cursor PIT expired: 410, not 500 — and never reclaim it (already gone)
+        # the route answers with 410. OpenSearch has no PIT to delete
         log.info("cursor PIT expired — client should restart", read=read, cluster_id=cluster_id)
         raise CursorExpired(
             f"cursor expired — restart the search (PIT keep-alive is {keep_alive})"
         ) from exc
-    except RequestError as exc:  # a decodable cursor OpenSearch rejects (tampered pit_id/fields)
-        if opened_here:  # a server-built query shouldn't 400 — reclaim our PIT and surface as-is
+    except RequestError as exc:  # somebody changed the values in the cursor
+        if opened_here:  # no cursor: the fault is in our query, so it must show
             await client.delete_pit(body={"pit_id": [pit_id]})
             raise
         raise ValueError("invalid cursor") from exc
-    except BaseException:  # transient transport/cluster hiccup (or a cursorless re-raise above)
+    except BaseException:
         if opened_here:
             await client.delete_pit(body={"pit_id": [pit_id]})
             log.warning(

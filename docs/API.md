@@ -637,7 +637,7 @@ You must have a session only, and `cluster_id` is necessary. A time in the past 
 |---|---|---|---|
 | GET | `/api/v1/hosts/findings` | session | One page of the findings, with a cursor ([Read a list page by page](#read-a-list-page-by-page)). `size` is 1 to 500, default 50. `sort` is `severity_rank`, `first_seen_at`, `cvss` or `epss`, and `order` is `desc` (default) or `asc`. `keep_open` is the one of `GET /api/v1/findings`. |
 | GET | `/api/v1/hosts/findings/facets` | session | The count of findings for each value of a field, for each scanner. `fields` is one or more of `severity`, `scanner`, `fixable`, `kev`, `host_id`, `host_group` and `source_package`. Each field gives the 32 largest values. The counts of `host_id`, `host_group` and `source_package` leave out the filter on the same field. `contains` (2 to 128 characters) is a value search on one of these three fields. It gives at most 32 values, and `more` tells if there are more. |
-| GET | `/api/v1/hosts/findings/groups` | session | The findings in groups, page by page with a cursor. `by` is `cve_id`, `source_package`, `host_id` or `host_group`. Each group has its findings in `count`, the findings of each scanner in `by_scanner`, and the number of its hosts in `hosts`. Above 3,000 hosts, `hosts` is an estimate. |
+| GET | `/api/v1/hosts/findings/groups` | session | The findings in groups, page by page with a cursor. `by` is `cve_id`, `source_package`, `host_id` or `host_group`. Each group has its findings in `count`, the findings of each scanner in `by_scanner`, and the number of its hosts in `hosts`. With some thousands of hosts, `hosts` can be wrong by a small number. |
 
 **What a row is.** One row is one vulnerability in one source package on one host, for one scanner.
 A scanner reports a finding for each installed package. `packages` lists the installed packages of
@@ -652,8 +652,7 @@ different things. The rows do not show the triage yet.
 - The hosts of its newest complete scan cycle
   ([Close a scan cycle of hosts](#close-a-scan-cycle-of-hosts)). When the scanner did not scan one of
   these hosts, the host shows the findings of its last scan.
-- Each host with a later scan.
-- Before the end of the first cycle, each host with a scan.
+- Each host with a later scan. Before the end of the first cycle, this is each host with a scan.
 
 A host that is not in the newest cycle left the cluster, so its findings do not count. When the host
 comes back, its findings are there again, with the same `first_seen_at`.

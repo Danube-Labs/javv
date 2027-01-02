@@ -17,8 +17,9 @@ from backend.snapshots.host_rows import HOST_SCANS_SERIES
 from backend.snapshots.period_sync import ALL_SHARDS
 from backend.tenancy.read_path import tenant_search
 
-# The most values that OpenSearch takes in one `terms` filter. With more hosts than this, it refuses
-# the aggregation too (`search.max_buckets`), so no host is missing in silence
+# The most values that OpenSearch takes in one `terms` filter. The hosts of all scanners together
+# must be fewer (`search.max_buckets`): else OpenSearch refuses the read, and no host is missing in
+# silence
 MOST_NAMES = 65_536
 _SCANNERS = 4
 
@@ -58,13 +59,15 @@ async def hosts_in_cluster(
             await by_scanner({"filter": [{"term": {"kind": "run"}}]}, "run", {"top_hits": newest})
         ).items()
     }
-    here: list[dict[str, Any]] = [
-        {"bool": {"filter": [{"term": {"scanner": s}}, {"range": {"scan_order": {"gte": order}}}]}}
-        for s, order in cycles.items()
-    ]
+
+    def of(scanner: str, scan_order: dict[str, Any]) -> dict[str, Any]:
+        return {"bool": {"filter": [{"term": {"scanner": scanner}}, scan_order]}}
+
+    newest_cycle = [of(s, {"term": {"scan_order": order}}) for s, order in cycles.items()]
+    older = [of(s, {"range": {"scan_order": {"lt": order}}}) for s, order in cycles.items()]
     # before the end of the first cycle of a scanner, its scans are all that JAVV knows
-    no_cycle = {"terms": {"scanner": sorted(cycles)}}
-    here.append({"bool": {"filter": [{"term": {"state": "scanned"}}], "must_not": [no_cycle]}})
+    later_scan = {"bool": {"filter": [{"term": {"state": "scanned"}}], "must_not": older}}
+    here = [*newest_cycle, later_scan]
     hosts = await by_scanner(
         {"filter": [{"term": {"kind": "host"}}], "should": here, "minimum_should_match": 1},
         "hosts",
