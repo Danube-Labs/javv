@@ -585,3 +585,6 @@ async def test_each_read_logs_its_time_its_size_and_its_steps(
         steps = {k for k in entry if k.endswith("_ms")}
         assert steps == {"total_ms", "hosts_ms", "open_ms", "in_work_ms", "search_ms"}
         assert "openss" not in str(entry)  # no value of a filter
+    # the copies of the scan before the push do not go into the limit
+    await _get(http, URL, cluster, as_of=_at(5).isoformat())
+    assert (capture.entries[-1]["in_work"], capture.entries[-1]["copies"]) == (1, 0)
