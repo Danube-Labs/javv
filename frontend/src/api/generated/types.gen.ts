@@ -4197,6 +4197,226 @@ export type TriageApiV1FindingsFindingKeyTriagePatchResponses = {
 
 export type TriageApiV1FindingsFindingKeyTriagePatchResponse = TriageApiV1FindingsFindingKeyTriagePatchResponses[keyof TriageApiV1FindingsFindingKeyTriagePatchResponses];
 
+export type ListHostsApiV1HostsGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Cluster Id
+         */
+        cluster_id: string;
+        /**
+         * Sort
+         */
+        sort?: string;
+        /**
+         * Order
+         */
+        order?: string;
+        /**
+         * Size
+         */
+        size?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+        /**
+         * Host Id
+         */
+        host_id?: Array<string> | null;
+        /**
+         * Host Group
+         */
+        host_group?: Array<string> | null;
+        /**
+         * Os
+         */
+        os?: Array<string> | null;
+        /**
+         * Kernel
+         */
+        kernel?: Array<string> | null;
+        /**
+         * State
+         */
+        state?: Array<string> | null;
+        /**
+         * Scanner
+         */
+        scanner?: string | null;
+        /**
+         * Stale
+         */
+        stale?: boolean | null;
+        /**
+         * Restart Needed
+         */
+        restart_needed?: boolean | null;
+        /**
+         * Q
+         */
+        q?: string | null;
+        /**
+         * Exclude Host Id
+         */
+        exclude_host_id?: Array<string> | null;
+        /**
+         * Exclude Host Group
+         */
+        exclude_host_group?: Array<string> | null;
+        /**
+         * Exclude Os
+         */
+        exclude_os?: Array<string> | null;
+        /**
+         * Exclude Kernel
+         */
+        exclude_kernel?: Array<string> | null;
+        /**
+         * Exclude State
+         */
+        exclude_state?: Array<string> | null;
+        /**
+         * Exclude Scanner
+         */
+        exclude_scanner?: string | null;
+        /**
+         * As Of
+         */
+        as_of?: string | null;
+    };
+    url: '/api/v1/hosts';
+};
+
+export type ListHostsApiV1HostsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListHostsApiV1HostsGetError = ListHostsApiV1HostsGetErrors[keyof ListHostsApiV1HostsGetErrors];
+
+export type ListHostsApiV1HostsGetResponses = {
+    /**
+     * Response List Hosts Api V1 Hosts Get
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type ListHostsApiV1HostsGetResponse = ListHostsApiV1HostsGetResponses[keyof ListHostsApiV1HostsGetResponses];
+
+export type FacetHostsApiV1HostsFacetsGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Cluster Id
+         */
+        cluster_id: string;
+        /**
+         * Fields
+         */
+        fields?: Array<string> | null;
+        /**
+         * Contains
+         */
+        contains?: string | null;
+        /**
+         * Host Id
+         */
+        host_id?: Array<string> | null;
+        /**
+         * Host Group
+         */
+        host_group?: Array<string> | null;
+        /**
+         * Os
+         */
+        os?: Array<string> | null;
+        /**
+         * Kernel
+         */
+        kernel?: Array<string> | null;
+        /**
+         * State
+         */
+        state?: Array<string> | null;
+        /**
+         * Scanner
+         */
+        scanner?: string | null;
+        /**
+         * Stale
+         */
+        stale?: boolean | null;
+        /**
+         * Restart Needed
+         */
+        restart_needed?: boolean | null;
+        /**
+         * Q
+         */
+        q?: string | null;
+        /**
+         * Exclude Host Id
+         */
+        exclude_host_id?: Array<string> | null;
+        /**
+         * Exclude Host Group
+         */
+        exclude_host_group?: Array<string> | null;
+        /**
+         * Exclude Os
+         */
+        exclude_os?: Array<string> | null;
+        /**
+         * Exclude Kernel
+         */
+        exclude_kernel?: Array<string> | null;
+        /**
+         * Exclude State
+         */
+        exclude_state?: Array<string> | null;
+        /**
+         * Exclude Scanner
+         */
+        exclude_scanner?: string | null;
+        /**
+         * As Of
+         */
+        as_of?: string | null;
+    };
+    url: '/api/v1/hosts/facets';
+};
+
+export type FacetHostsApiV1HostsFacetsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type FacetHostsApiV1HostsFacetsGetError = FacetHostsApiV1HostsFacetsGetErrors[keyof FacetHostsApiV1HostsFacetsGetErrors];
+
+export type FacetHostsApiV1HostsFacetsGetResponses = {
+    /**
+     * Response Facet Hosts Api V1 Hosts Facets Get
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type FacetHostsApiV1HostsFacetsGetResponse = FacetHostsApiV1HostsFacetsGetResponses[keyof FacetHostsApiV1HostsFacetsGetResponses];
+
 export type SearchHostFindingsApiV1HostsFindingsGetData = {
     body?: never;
     path?: never;
@@ -4590,6 +4810,178 @@ export type GroupHostFindingsApiV1HostsFindingsGroupsGetResponses = {
 };
 
 export type GroupHostFindingsApiV1HostsFindingsGroupsGetResponse = GroupHostFindingsApiV1HostsFindingsGroupsGetResponses[keyof GroupHostFindingsApiV1HostsFindingsGroupsGetResponses];
+
+export type TopHostsOfFindingsApiV1HostsFindingsTopHostsGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Cluster Id
+         */
+        cluster_id: string;
+        /**
+         * Severity
+         */
+        severity?: Array<string> | null;
+        /**
+         * Scanner
+         */
+        scanner?: string | null;
+        /**
+         * Cve Id
+         */
+        cve_id?: Array<string> | null;
+        /**
+         * Host Id
+         */
+        host_id?: Array<string> | null;
+        /**
+         * Host Group
+         */
+        host_group?: Array<string> | null;
+        /**
+         * Source Package
+         */
+        source_package?: Array<string> | null;
+        /**
+         * Package Name
+         */
+        package_name?: Array<string> | null;
+        /**
+         * Kev
+         */
+        kev?: boolean | null;
+        /**
+         * Fixable
+         */
+        fixable?: boolean | null;
+        /**
+         * Q
+         */
+        q?: string | null;
+        /**
+         * Present
+         */
+        present?: boolean;
+        /**
+         * New Within Days
+         */
+        new_within_days?: number | null;
+        /**
+         * New Within Seconds
+         */
+        new_within_seconds?: number | null;
+        /**
+         * Exclude Severity
+         */
+        exclude_severity?: Array<string> | null;
+        /**
+         * Exclude Scanner
+         */
+        exclude_scanner?: string | null;
+        /**
+         * Exclude Cve Id
+         */
+        exclude_cve_id?: Array<string> | null;
+        /**
+         * Exclude Host Id
+         */
+        exclude_host_id?: Array<string> | null;
+        /**
+         * Exclude Host Group
+         */
+        exclude_host_group?: Array<string> | null;
+        /**
+         * Exclude Source Package
+         */
+        exclude_source_package?: Array<string> | null;
+        /**
+         * Exclude Package Name
+         */
+        exclude_package_name?: Array<string> | null;
+        /**
+         * As Of
+         */
+        as_of?: string | null;
+    };
+    url: '/api/v1/hosts/findings/top-hosts';
+};
+
+export type TopHostsOfFindingsApiV1HostsFindingsTopHostsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TopHostsOfFindingsApiV1HostsFindingsTopHostsGetError = TopHostsOfFindingsApiV1HostsFindingsTopHostsGetErrors[keyof TopHostsOfFindingsApiV1HostsFindingsTopHostsGetErrors];
+
+export type TopHostsOfFindingsApiV1HostsFindingsTopHostsGetResponses = {
+    /**
+     * Response Top Hosts Of Findings Api V1 Hosts Findings Top Hosts Get
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type TopHostsOfFindingsApiV1HostsFindingsTopHostsGetResponse = TopHostsOfFindingsApiV1HostsFindingsTopHostsGetResponses[keyof TopHostsOfFindingsApiV1HostsFindingsTopHostsGetResponses];
+
+export type ListHostScansApiV1HostsScansGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Cluster Id
+         */
+        cluster_id: string;
+        /**
+         * Host Id
+         */
+        host_id: string;
+        /**
+         * Scanner
+         */
+        scanner?: string | null;
+        /**
+         * Size
+         */
+        size?: number;
+        /**
+         * Cursor
+         */
+        cursor?: string | null;
+        /**
+         * As Of
+         */
+        as_of?: string | null;
+    };
+    url: '/api/v1/hosts/scans';
+};
+
+export type ListHostScansApiV1HostsScansGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListHostScansApiV1HostsScansGetError = ListHostScansApiV1HostsScansGetErrors[keyof ListHostScansApiV1HostsScansGetErrors];
+
+export type ListHostScansApiV1HostsScansGetResponses = {
+    /**
+     * Response List Host Scans Api V1 Hosts Scans Get
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type ListHostScansApiV1HostsScansGetResponse = ListHostScansApiV1HostsScansGetResponses[keyof ListHostScansApiV1HostsScansGetResponses];
 
 export type ListRunningImagesApiV1ImagesGetData = {
     body?: never;

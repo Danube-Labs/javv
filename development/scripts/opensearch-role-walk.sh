@@ -138,7 +138,7 @@ api GET "/api/v1/findings/facets?cluster_id=$C1" >/dev/null
 api GET "/api/v1/findings/groups?cluster_id=$C1&by=cve_id" >/dev/null
 api GET "/api/v1/findings/top-components?cluster_id=$C1" >/dev/null
 
-step "hosts: one scan, the end of its cycle, and the reads of its findings"
+step "hosts: one scan, the end of its cycle, the list of the hosts and the reads of its findings"
 host_token=$(api POST /api/v1/admin/tokens \
   "{\"cluster_id\":\"$C1\",\"scanner\":\"trivy\",\"scope\":\"push:hosts\"}" | jq -r .token)
 push_host() {  # push_host PATH: a body on stdin
@@ -162,6 +162,10 @@ cursor=$(api GET "$hosts?cluster_id=$C1&size=1" | jq -r '.next_cursor // empty')
 api GET "$hosts?cluster_id=$C1&size=1&cursor=$cursor" >/dev/null
 api GET "$hosts/facets?cluster_id=$C1" >/dev/null
 api GET "$hosts/groups?cluster_id=$C1&by=cve_id" >/dev/null
+api GET "$hosts/top-hosts?cluster_id=$C1" >/dev/null
+[ "$(api GET "/api/v1/hosts?cluster_id=$C1" | jq -r .total)" = 1 ] || fail "the list has no host"
+api GET "/api/v1/hosts/facets?cluster_id=$C1" >/dev/null
+api GET "/api/v1/hosts/scans?cluster_id=$C1&host_id=walk-node" >/dev/null
 
 step "triage: one finding, a bulk, the approvals queue"
 api PATCH "/api/v1/findings/$key/triage" '{"state":"acknowledged","notes":"role walk"}' >/dev/null
@@ -226,6 +230,7 @@ api GET "/api/v1/findings/groups?cluster_id=$C1&by=image_repo&as_of=$as_of" >/de
 api GET "/api/v1/trends/findings?cluster_id=$C1&as_of=$as_of" >/dev/null
 api GET "$hosts?cluster_id=$C1&as_of=$as_of" >/dev/null
 api GET "$hosts/facets?cluster_id=$C1&as_of=$as_of" >/dev/null
+api GET "/api/v1/hosts?cluster_id=$C1&as_of=$as_of" >/dev/null
 
 step "bootstrap upgrades an index on an older mapping version, as after an upgrade"
 os_as "$OS_ADMIN_LOGIN" -sf -X PUT "$OS_URL/system-config/_mapping" -H 'content-type: application/json' \

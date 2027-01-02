@@ -73,6 +73,7 @@ NEEDS = NEEDS | {
     "/api/v1/audit/export.csv": _OF_CLUSTER,
     "/api/v1/audit/facets": _OF_CLUSTER,
     "/api/v1/hosts/findings/groups": {"by": "cve_id"},
+    "/api/v1/hosts/scans": {"host_id": "node-0"},
     "/api/v1/images/timeline": {"image_repo": "app-0", "tag": "1"},
     "/api/v1/scanners/ingest-failures": {"scanner": "trivy"},
 }
@@ -95,6 +96,7 @@ READS: dict[str, tuple[str, dict[str, str]]] = {
     "findings, state": (FINDINGS, {"state": "open"}),
     "findings, assignee": (FINDINGS, {"assignee": "alice"}),
     "findings/groups, by assignee": (f"{FINDINGS}/groups", {"by": "assignee"}),
+    "hosts, sort host_id": ("/api/v1/hosts", {"sort": "host_id"}),
     "hosts/findings, gone": (HOST_FINDINGS, {"present": "false"}),
     "hosts/findings, q": (HOST_FINDINGS, {"q": "pkg"}),
 }
@@ -283,6 +285,12 @@ async def _seed_hosts(client: AsyncOpenSearch, cluster: str, hosts: int, finding
         if names:
             scanned = [{"host_id": name, "state": "scanned"} for name in names]
             await close_host_run(client, HostRun.model_validate({**cycle, "hosts": scanned}))
+            if order == 2:
+                # nobody scans the hosts in a third cycle, so the list also reads their last scans
+                later = {"scan_run_id": "hosts-3", "scan_order": 3, "last_seen_at": NOW.isoformat()}
+                none = [{"host_id": n, "state": "not_scanned", "reason": "a_reason"} for n in names]
+                run = HostRun.model_validate({**cycle, **later, "hosts": none})
+                await close_host_run(client, run)
     await client.indices.refresh(
         index=f"javv-host-findings-{cluster}-*,javv-host-scans-{cluster}-*"
     )

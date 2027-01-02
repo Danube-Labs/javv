@@ -274,9 +274,9 @@ A list has one of three forms. The form comes from how the endpoint pages its ro
 
 | Paging | Form | Endpoints |
 |---|---|---|
-| Cursor | `{"data": [...], "next_cursor": "...", "total": {"value": N, "relation": "eq"}}` | `/findings`, `/hosts/findings`, `/audit`, `/scanners/ingest-failures` |
-| Offset: `size` and `offset` | `{"<name>": [...], "total": N}` | `/decisions` (`decisions`), `/decisions/approvals` (`approvals`), `/admin/users` (`users`), `/admin/tokens` (`tokens`), `/admin/mcp-tokens` (`tokens`) |
-| None | `{"<name>": [...]}` | `/contributors` (`leaderboard`), `/images` (`images`), `/images/timeline` (`events`), `/findings/top-components` (`components`), `/findings/top-images` (`images`), `/findings/top-values` (`values`), `/clusters` (`clusters`), `/views` (`views`), `/dashboards` (`dashboards`), `/dashboards/roles` (`roles`), `/notifications` (`items`), `/admin/jobs` (`jobs`), `/admin/roles` (`roles`), `/admin/snapshots` (`snapshots`), `/scanners/provenance` (`scanners`), `/scanners/freshness` (`scanners`) |
+| Cursor | `{"data": [...], "next_cursor": "...", "total": {"value": N, "relation": "eq"}}` | `/findings`, `/hosts/findings`, `/hosts/scans`, `/audit`, `/scanners/ingest-failures` |
+| Offset: `size` and `offset` | `{"<name>": [...], "total": N}` | `/hosts` (`hosts`), `/decisions` (`decisions`), `/decisions/approvals` (`approvals`), `/admin/users` (`users`), `/admin/tokens` (`tokens`), `/admin/mcp-tokens` (`tokens`) |
+| None | `{"<name>": [...]}` | `/contributors` (`leaderboard`), `/images` (`images`), `/images/timeline` (`events`), `/findings/top-components` (`components`), `/findings/top-images` (`images`), `/findings/top-values` (`values`), `/hosts/findings/top-hosts` (`hosts`), `/clusters` (`clusters`), `/views` (`views`), `/dashboards` (`dashboards`), `/dashboards/roles` (`roles`), `/notifications` (`items`), `/admin/jobs` (`jobs`), `/admin/roles` (`roles`), `/admin/snapshots` (`snapshots`), `/scanners/provenance` (`scanners`), `/scanners/freshness` (`scanners`) |
 
 - `/findings/groups` and `/hosts/findings/groups` use a cursor, but they have no `total`.
 - `/notifications` puts its rows in `items`, not in a key with the name of the resource.
@@ -630,16 +630,20 @@ request. With `window_seconds`, a push that leaves the range during your read is
 
 ### Hosts: read
 
-These endpoints give the vulnerabilities of the hosts of a cluster, such as the nodes of Kubernetes.
+These endpoints give the hosts of a cluster, such as the nodes of Kubernetes, and their vulnerabilities.
 You must have a session only, and `cluster_id` is necessary. Each endpoint takes `as_of`.
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
+| GET | `/api/v1/hosts` | session | One page of the hosts, with their state and their counts ([The list of the hosts](#the-list-of-the-hosts)). `size` is 1 to 500, default 50, and `offset` is 0 to 65536. `sort` is `severity` (default), `host_id`, `host_group` or `last_scan_at`, and `order` is `desc` (default) or `asc`. |
+| GET | `/api/v1/hosts/facets` | session | The number of hosts for each value of a field. `fields` is one or more of `host_group`, `os`, `kernel`, `state`, `scanner`, `stale` and `restart_needed`. Each field gives the 32 largest values. The counts of `host_group`, `os` and `kernel` leave out the filter on the same field. `contains` (2 to 128 characters) is a value search on one of these three fields. It gives at most 32 values, and `more` tells if there are more. |
+| GET | `/api/v1/hosts/scans` | session | The scans of one host, from the newest to the oldest, with a cursor ([The scans of one host](#the-scans-of-one-host)). `host_id` is necessary, and `scanner` is optional. `size` is 1 to 500, default 50. |
 | GET | `/api/v1/hosts/findings` | session | One page of the findings, with a cursor ([Read a list page by page](#read-a-list-page-by-page)). `size` is 1 to 500, default 50. `sort` is `severity_rank`, `first_seen_at`, `cvss` or `epss`, and `order` is `desc` (default) or `asc`. `keep_open` is the one of `GET /api/v1/findings`. |
 | GET | `/api/v1/hosts/findings/facets` | session | The count of findings for each value of a field, for each scanner. `fields` is one or more of `severity`, `scanner`, `fixable`, `kev`, `host_id`, `host_group` and `source_package`. Each field gives the 32 largest values. The counts of `host_id`, `host_group` and `source_package` leave out the filter on the same field. `contains` (2 to 128 characters) is a value search on one of these three fields. It gives at most 32 values, and `more` tells if there are more. |
 | GET | `/api/v1/hosts/findings/groups` | session | The findings in groups, page by page with a cursor. `by` is `cve_id`, `source_package`, `host_id` or `host_group`. Each group has its findings in `count`, the findings of each scanner in `by_scanner`, and the number of its hosts in `hosts`. With some thousands of hosts, `hosts` can be wrong by a small number. |
+| GET | `/api/v1/hosts/findings/top-hosts` | session | The hosts with the most critical findings, then high, medium and low findings. The order adds the findings of the two scanners. It gives at most 100 hosts. A host with none of the four is not in the list. Each row has `host_id` and, for each scanner, its counts in `severity_by_scanner`. |
 
-**What a row is.** One row is one vulnerability in one source package on one host, for one scanner.
+**What a row of the findings is.** One row is one vulnerability in one source package on one host, for one scanner.
 A scanner reports a finding for each installed package. `packages` lists the installed packages of
 the row with their versions, and `package_count` is their number. Next to `total`, a page gives the
 sum of all `package_count` values.
@@ -657,7 +661,7 @@ different things. The rows do not show the triage yet.
 A host that is not in the newest cycle left the cluster, so its findings do not count. When the host
 comes back, its findings are there again, with the same `first_seen_at`.
 
-**A past time.** With a past `as_of`, the three endpoints show the hosts and the findings of that time.
+**A past time.** With a past `as_of`, the endpoints show the hosts and the findings of that time.
 A host that left the cluster later is in the answer. The newest cycle is then the newest one that
 ended up to that time. These rules are different from a read now:
 
@@ -671,9 +675,11 @@ ended up to that time. These rules are different from a read now:
   counts one time.
 - A push that runs now, or that stopped, makes a copy of each finding that it changed. When the hosts
   of the read have more than 65,535 such copies for that time, the read gets 503 with `Retry-After: 5`.
-  Without this limit, its counts can be wrong. Of the filters, only `scanner` makes this number smaller.
+  Without this limit, its counts can be wrong. Of the filters of the findings, only `scanner` makes this number
+  smaller. In the list of the hosts, the filters make it smaller too. Each order but `severity` counts only the hosts
+  of the page.
 
-These filters apply to the three endpoints:
+These filters apply to the endpoints of the findings:
 
 | Filter | What it selects |
 |---|---|
@@ -698,16 +704,18 @@ Each read of now writes one `host read` line to the log:
 
 | Field | What it gives |
 |---|---|
-| `read` | `page`, `facets` or `groups` |
+| `read` | `page`, `facets`, `groups`, `top_hosts`, `list`, `list_facets` or `scans` |
 | `cluster_id`, `hosts` | The cluster, and the number of its hosts in the read |
 | `rows`, `values` or `groups` | The size of the result |
 | `total_ms` | The time of the full read |
 | `hosts_ms` | The time to find the hosts in the cluster |
-| `open_ms` | The time to open the search of a first page |
+| `records_ms` | For `list` and `list_facets`: the time to read the newest record of each host |
+| `open_ms` | The time to open the search of a first page. The top hosts and the list by `severity` also have it. |
 | `search_ms` | The time of the search |
+| `order_ms`, `counts_ms` | For `list` and `top_hosts`, in place of `search_ms`: the time to put the hosts in order, and the time to count their findings |
 
-A read at a past time writes one `past-time read` line in place of it. `read` is then `host_page`,
-`host_facets` or `host_groups`. The line has the same fields, and these ones:
+A read at a past time writes one `past-time read` line in place of it. `read` is then the same word
+after `host_`, for example `host_page` or `host_list`. The line has the same fields, and these ones:
 
 | Field | What it gives |
 |---|---|
@@ -717,6 +725,72 @@ A read at a past time writes one `past-time read` line in place of it. `read` is
 | `in_work_ms` | The time to find these pushes and findings |
 
 A read that gets the 503 writes the warning `past-time read of hosts refused`.
+
+#### The list of the hosts
+
+A host has one row in `GET /api/v1/hosts`, also when two scanners know it:
+
+| Field | What it gives |
+|---|---|
+| `host_id`, `host_group` | The name of the host and its node pool |
+| `os`, `kernel` | The system, and the kernel that runs |
+| `restart_needed` | `true` when a newer kernel is installed than `kernel`. `null` when no scan of this kernel told it. |
+| `last_scan_at` | The newest scan of the scanners in `by_scanner` |
+| `by_scanner` | For each scanner that knows the host: `state`, `reason`, `last_scan_at`, `stale` and `counts` |
+
+- `state` is `scanned`, `not_scanned` or `not_supported`. It comes from the newest record of the
+  scanner. `reason` tells why there is no scan.
+- `stale` is `true` when the last scan is older than `freshness_days`
+  ([Staleness](CONFIGURATION.md#staleness)). At a past time, it is the age at that time, with the
+  setting of now.
+- `host_group`, `os` and `kernel` come from the newest record that has the value, of all scanners. The
+  filter `scanner` does not change them.
+- `counts` has `crit`, `high`, `med`, `low`, `negligible`, `unknown`, `total`, `fixable` and
+  `package_count`. They are the findings that `GET /api/v1/hosts/findings` gives.
+- **No scan is not 0 findings.** A host with a clean scan has 0 in `counts`. When JAVV knows no scan of
+  the host by this scanner, `counts` is `null`.
+- **A host with no scan in the newest cycle** keeps the counts of its last scan.
+- `last_scan_at` and `stale` are `null` when JAVV has no record of a scan. This is also the case when
+  the retention deleted the record. The findings stay, so a host with findings keeps its counts.
+- A scan that arrived after a newer one (`late`) changed no finding. So it does not count as the last
+  scan.
+- A second scan in the same cycle replaces the record of the host. For a time between the two scans,
+  `last_scan_at` is the scan before them, or `null`. With `null` and no findings, `counts` is `null` too.
+- With `sort=severity`, the order adds the findings of the scanners. The hosts with no finding come
+  last with `desc`, and first with `asc`. In the other orders, a host with no value comes last.
+- The pages come from separate requests. Thus a new scan between two requests can move a host to
+  another page.
+
+The list and its filter counts take these filters:
+
+| Filter | What it selects |
+|---|---|
+| `host_id`, `host_group`, `os`, `kernel` | The hosts with one of the values. Give the parameter one time for each value, 32 at most. |
+| `state` | The hosts for which one of the scanners has one of the states |
+| `scanner` | The hosts that this scanner knows. `by_scanner` then has this scanner only. |
+| `stale` | `true` or `false`: the hosts for which one of the scanners has this value |
+| `restart_needed` | `true` or `false` |
+| `q` | 2 to 128 characters. It finds the hosts where `host_id`, `host_group`, `os` or `kernel` contains the text, in any case. |
+
+- `host_id`, `host_group`, `os`, `kernel`, `state` and `scanner` have an `exclude_` form. A filter and
+  its `exclude_` form do not go together, and get 422.
+- In the filter counts, `count` is the number of hosts, and `by_scanner` has the hosts of each
+  scanner. Most hosts have two scanners. Thus `count` is not the sum of `by_scanner`.
+
+#### The scans of one host
+
+`GET /api/v1/hosts/scans` gives a row for each scan cycle of each scanner that knows the host, also
+when nobody scanned it. A host that left the cluster keeps its scans. With a past `as_of`, the list
+starts at that time.
+
+- Each row has `@timestamp`, `scanner`, `scan_order`, `state`, `reason`, `host_group`, `os`, `kernel`,
+  `restart_needed`, `scanner_version` and `scanner_db_built`.
+- The counts are `crit`, `high`, `med`, `low`, `negligible`, `unknown`, `total` and `fixable`. With no
+  scan, they are `null`.
+- `report_entries` is the number of findings in the report of the scanner.
+- `applied` is `false` for a scan that arrived after a newer one. It did not change the findings.
+- When the index of the records rolls over in the middle of a cycle, the cycle can have two rows.
+- When a push arrives after the end of its cycle and during your walk, its cycle can show two times.
 
 ### Findings: triage and decisions
 
@@ -1084,7 +1158,7 @@ error. The last step in the line is the one that failed.
 `POST /api/v1/ingest/host-run` accepts the hosts of one scan cycle from one scanner, each with its state.
 The scanner sends it one time, after the last push of the cycle. The body can have
 `Content-Encoding: gzip`. [Body of the end of a host cycle](INGEST-CONTRACT.md#body-of-the-end-of-a-host-cycle)
-gives the fields. No other endpoint gives this data yet, and no screen shows it.
+gives the fields. [Hosts: read](#hosts-read) gives the hosts with their states. No screen shows them yet.
 
 The backend does the checks of [Ingest a scan](#ingest-a-scan), in the same order and with the same
 limits. The token needs `push:hosts`. The call counts for the rate limit of the token, and a refused call
@@ -1239,7 +1313,7 @@ These reads have no tool. `test_mcp_read_coverage.py` fails when a new `GET` rou
 | `/api/v1/scan-scope` | It is the route of the scanner token. `read_settings` with kind `scan_scope` reads the same scope. |
 | `/api/v1/dashboards/roles` | It gives the role list of the share dialog of a dashboard. |
 | `/api/v1/reports/{report_id}`, `/api/v1/reports/{report_id}/download` | They give the state and the file of an export report. |
-| `/api/v1/hosts/findings`, `/api/v1/hosts/findings/facets`, `/api/v1/hosts/findings/groups` | The tools for the hosts do not exist yet. |
+| `/api/v1/hosts`, `/api/v1/hosts/facets`, `/api/v1/hosts/scans`, `/api/v1/hosts/findings`, `/api/v1/hosts/findings/facets`, `/api/v1/hosts/findings/groups`, `/api/v1/hosts/findings/top-hosts` | The tools for the hosts do not exist yet. |
 | `/api/v1/findings/export.csv`, `/api/v1/findings/export.vex`, `/api/v1/audit/export.csv`, `/api/v1/contributors/export.csv`, `/api/v1/decisions/approvals/export.csv`, `/api/v1/dashboards/export.ndjson` | They give an export file. The tool of the same list reads the same rows. |
 
 **The write tools.** Each write tool calls the function of one route, with the principal `mcp:<name>` and only the permissions of the token level. Before the call, it runs the permission check of the route. The route then does all its own checks, and it writes its own audit rows with the actor `mcp:<name>`. For example, a `write` token cannot set the state `risk_accepted`. With `set_triage` and `bulk_triage`, it cannot change the state of a finding with an accepted risk. But a `not_affected` decision for a smaller scope has precedence over a risk accept for a larger scope, as on the screens. For example, a `not_affected` decision for one image has precedence over a risk accept for the cluster.

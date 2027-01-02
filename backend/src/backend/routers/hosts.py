@@ -1,11 +1,12 @@
-"""The read routes of the hosts (issue 1461). `query/host_findings.py` has the reads.
+"""The read routes of the hosts (issue 1461). `query/host_list.py` has the reads of the list, and
+`query/host_findings.py` the ones of the findings.
 
 Any signed-in user reads them, as the findings of the images. `cluster_id` is necessary, and the
 tenant read path puts it into each query. The answers of hosts and of images count different things
 (a source package on a host, and a package in an image), so no route adds them.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any, cast
@@ -20,6 +21,8 @@ from backend.query.host_findings import (
     HostFindings,
     TooManyInWork,
 )
+from backend.query.host_list import LIST_FILTER_PAIRS, HostList, HostListFilters
+from backend.query.hosts import MOST_NAMES
 from backend.query.search import (
     MAX_FILTER_VALUES,
     FilterValue64,
@@ -93,20 +96,109 @@ def _filters(
     return filters
 
 
+def _list_filters(
+    host_id: _Values256 = None,
+    host_group: _Values256 = None,
+    os: _Values256 = None,
+    kernel: _Values256 = None,
+    state: _Values64 = None,
+    scanner: _Scanner = None,
+    stale: bool | None = None,
+    restart_needed: bool | None = None,
+    q: Annotated[str | None, Query(min_length=2, max_length=128)] = None,
+    exclude_host_id: _Values256 = None,
+    exclude_host_group: _Values256 = None,
+    exclude_os: _Values256 = None,
+    exclude_kernel: _Values256 = None,
+    exclude_state: _Values64 = None,
+    exclude_scanner: _Scanner = None,
+) -> HostListFilters:
+    filters = HostListFilters(
+        host_id=host_id,
+        host_group=host_group,
+        os=os,
+        kernel=kernel,
+        state=state,
+        scanner=scanner,
+        stale=stale,
+        restart_needed=restart_needed,
+        q=q,
+        exclude_host_id=exclude_host_id,
+        exclude_host_group=exclude_host_group,
+        exclude_os=exclude_os,
+        exclude_kernel=exclude_kernel,
+        exclude_state=exclude_state,
+        exclude_scanner=exclude_scanner,
+    )
+    if (message := conflicting_filter_pair(vars(filters), LIST_FILTER_PAIRS)) is not None:
+        raise HTTPException(422, message)
+    return filters
+
+
 Filters = Annotated[HostFilters, Depends(_filters)]
+ListFilters = Annotated[HostListFilters, Depends(_list_filters)]
 
 
 @contextmanager
-def _reads(
-    request: Request, cluster_id: str, filters: HostFilters, as_of_t: datetime | None
-) -> Iterator[HostFindings]:
+def _reads[F, R](
+    request: Request,
+    cluster_id: str,
+    filters: F,
+    as_of_t: datetime | None,
+    of: Callable[[Any, str, F, datetime | None], R] = HostFindings,
+) -> Iterator[R]:
     """The reads for one request. An error of a read gets its status code here."""
     try:
-        yield HostFindings(cast(Any, request.app.state.opensearch), cluster_id, filters, as_of_t)
+        yield of(cast(Any, request.app.state.opensearch), cluster_id, filters, as_of_t)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except TooManyInWork as exc:
         raise HTTPException(503, str(exc), headers={"Retry-After": "5"}) from exc
+
+
+@router.get("")
+async def list_hosts(
+    request: Request,
+    principal: Authenticated,
+    cluster_id: ClusterId,
+    filters: ListFilters,
+    as_of_t: AsOf,
+    sort: Annotated[str, Query(max_length=32)] = "severity",
+    order: Annotated[str, Query(max_length=4)] = "desc",
+    size: Annotated[int, Query(ge=1, le=500)] = 50,
+    offset: Annotated[int, Query(ge=0, le=MOST_NAMES)] = 0,
+) -> dict[str, Any]:
+    with _reads(request, cluster_id, filters, as_of_t, HostList) as reads:
+        return await reads.list_page(size=size, offset=offset, sort=sort, order=order)
+
+
+@router.get("/facets")
+async def facet_hosts(
+    request: Request,
+    principal: Authenticated,
+    cluster_id: ClusterId,
+    filters: ListFilters,
+    as_of_t: AsOf,
+    fields: Annotated[list[str] | None, Query()] = None,
+    contains: Annotated[str | None, Query(min_length=2, max_length=128)] = None,
+) -> dict[str, Any]:
+    with _reads(request, cluster_id, filters, as_of_t, HostList) as reads:
+        return await reads.list_facets(fields=fields, contains=contains)
+
+
+@router.get("/scans")
+async def list_host_scans(
+    request: Request,
+    principal: Authenticated,
+    cluster_id: ClusterId,
+    host_id: Annotated[FilterValue256, Query()],
+    as_of_t: AsOf,
+    scanner: _Scanner = None,
+    size: Annotated[int, Query(ge=1, le=500)] = 50,
+    cursor: Annotated[str | None, Query(max_length=1024)] = None,
+) -> dict[str, Any]:
+    with _reads(request, cluster_id, HostListFilters(), as_of_t, HostList) as reads:
+        return await reads.scans(host_id, scanner=scanner, size=size, cursor=cursor)
 
 
 @router.get("/findings")
@@ -160,3 +252,15 @@ async def group_host_findings(
 ) -> dict[str, Any]:
     with _reads(request, cluster_id, filters, as_of_t) as reads:
         return await reads.groups(by=by, size=size, cursor=cursor)
+
+
+@router.get("/findings/top-hosts")
+async def top_hosts_of_findings(
+    request: Request,
+    principal: Authenticated,
+    cluster_id: ClusterId,
+    filters: Filters,
+    as_of_t: AsOf,
+) -> dict[str, Any]:
+    with _reads(request, cluster_id, filters, as_of_t) as reads:
+        return await reads.top_hosts()

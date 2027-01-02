@@ -33,6 +33,11 @@ grow with the data. A read that must grow has a line in `GROWS` of the test belo
 All clusters sends requests for each cluster (issue 903), and Saved views sends one for each view.
 Do not copy these two to a new screen.
 
+**The list of the hosts** (`query/host_list.py`, issue 1461) is an exception to the first rule. The
+backend loads one small record for each host and scanner, about 240 bytes, and filters, sorts and
+counts the hosts itself. For a host with no scan in the newest cycle, it also loads the last scan. A host can have two records that count, and a search finds the host by the
+old one too. OpenSearch still counts and ranks the findings. Do not copy this to a list of findings.
+
 **The size table.** A plan for a new index, job or read has one before the first code
 (`development/standards/git-workflow.md`, "Tracking work").
 

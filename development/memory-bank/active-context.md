@@ -149,8 +149,8 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   kernel and the Kubernetes version of the nodes in the largest deployment.
 - Issue 1461, the read routes for hosts: comment 8283509630 has the plan in five slices, and comment 8301903703 the six
   decisions of the operator. Slice 1 gives the findings of the hosts now: a page, the filter counts and the groups.
-  Slice 2 gives the same three reads at a past time. The next slices give the list of hosts, the top lists with the
-  trend, and the cleanup.
+  Slice 2 gives the same three reads at a past time. Slice 3 gives the list of the hosts, its filter counts, the
+  scans of one host and the top hosts. The next slices give the top vulnerabilities with the trend, and the cleanup.
 
 Apart from this, the operator chooses the next step from the tables below.
 

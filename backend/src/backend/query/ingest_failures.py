@@ -38,20 +38,16 @@ def encode_cursor(sort_values: list[Any]) -> str:
     return base64.urlsafe_b64encode(json.dumps({"a": sort_values}).encode()).decode()
 
 
-def decode_cursor(cursor: str) -> list[Any]:
+def decode_cursor(cursor: str, kinds: tuple[type, ...] = (int, str)) -> list[Any]:
     """The last row's sort values, shape-checked so a tampered cursor is a 422, never a 500
-    from inside the search."""
+    from inside the search. `kinds` is the type of each value: the scans of a host
+    (`query/host_list.py`) have another sort."""
     try:
         after = json.loads(base64.urlsafe_b64decode(cursor.encode()))["a"]
     except (binascii.Error, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise ValueError("invalid cursor") from exc
-    if not (
-        isinstance(after, list)
-        and len(after) == 2
-        and isinstance(after[0], int)
-        and not isinstance(after[0], bool)
-        and isinstance(after[1], str)
-    ):
+    # the exact type: `True` is an `int` too
+    if not isinstance(after, list) or tuple(type(value) for value in after) != kinds:
         raise ValueError("invalid cursor")
     return after
 

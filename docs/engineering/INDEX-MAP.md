@@ -229,6 +229,9 @@ does not replace the record of a scan, because the rows had the first one. It re
 - **The hosts in the cluster** (`query/hosts.py`, issue 1461), for each scanner: the hosts with a record of the
   newest cycle, which is the `kind: run` record with the largest `scan_order`. Also each host with `state: scanned` in a
   record with a larger `scan_order`. With no `kind: run` record, each host with `state: scanned` counts. Each read of the host findings gets these names first, and then takes the rows of these hosts only.
+- **The newest record of a host** (`query/host_list.py`, issue 1461): a host with a record of the newest cycle and a later
+  scan has two records that count. The list of the hosts takes the one with the largest `scan_order`, for each scanner.
+  A search alone cannot do that for a filter, so the backend compares the records.
 - **A scanner that stopped for longer than the `retention_days`** has no record here. Then the reads show no host and no
   finding of this scanner, and its rows stay in `javv-host-findings`. The next scan shows them again.
 ```

@@ -106,7 +106,22 @@ REGISTRY: tuple[ListEndpoint, ...] = (
         total=ABSENT,
         why="the same exception as `/findings/groups`.",
     ),
+    ListEndpoint(
+        path=f"/api/v1/hosts/scans?cluster_id={EMPTY_CLUSTER}&host_id=node-1&size=1",
+        route_path="/api/v1/hosts/scans",
+        family=CURSOR,
+        list_key="data",
+        total=WRAPPED,
+        why="no PIT: a new record comes before the cursor, as on `/scanners/ingest-failures`.",
+    ),
     # offset-paged (size/offset): named key, total already unwrapped to a plain number
+    ListEndpoint(
+        path=f"/api/v1/hosts?cluster_id={EMPTY_CLUSTER}&size=1",
+        route_path="/api/v1/hosts",
+        family=OFFSET,
+        list_key="hosts",
+        total=BARE,
+    ),
     ListEndpoint(
         path=f"/api/v1/decisions/approvals?cluster_id={EMPTY_CLUSTER}&size=1",
         route_path="/api/v1/decisions/approvals",
@@ -185,6 +200,13 @@ REGISTRY: tuple[ListEndpoint, ...] = (
         route_path="/api/v1/findings/top-images",
         family=UNPAGED,
         list_key="images",
+        total=ABSENT,
+    ),
+    ListEndpoint(
+        path=f"/api/v1/hosts/findings/top-hosts?cluster_id={EMPTY_CLUSTER}",
+        route_path="/api/v1/hosts/findings/top-hosts",
+        family=UNPAGED,
+        list_key="hosts",
         total=ABSENT,
     ),
     ListEndpoint(
@@ -280,6 +302,7 @@ EXEMPT_GET_ROUTES: dict[str, str] = {
     "/api/v1/trends/ingest-failures": "series keyed by scanner, not a list envelope",
     "/api/v1/trends/new-findings": "series keyed by severity, not a list envelope",
     "/api/v1/findings/facets": "aggregation buckets, own shape",
+    "/api/v1/hosts/facets": "counts of hosts by value, own shape",
     "/api/v1/hosts/findings/facets": "aggregation buckets, own shape",
     "/api/v1/audit/facets": "aggregation buckets, own shape",
     "/api/v1/findings/export.csv": "CSV stream",
