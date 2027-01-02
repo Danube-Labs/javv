@@ -452,6 +452,11 @@ def cursor_pit_id(cursor: str) -> str:
     return decode_cursor(cursor, walk=_cursor_payload(cursor).get("w"))[0]
 
 
+class ReadRefused(Exception):
+    """A read stops by a rule of its own, and its log line has the reason. The search did not
+    fail."""
+
+
 @asynccontextmanager
 async def pit_errors(
     client: AsyncOpenSearch,
@@ -482,12 +487,16 @@ async def pit_errors(
             await client.delete_pit(body={"pit_id": [pit_id]})
             raise
         raise ValueError("invalid cursor") from exc
-    except BaseException:
+    except BaseException as exc:
         if opened_here:
             await client.delete_pit(body={"pit_id": [pit_id]})
-            log.warning(
-                "search page failed — PIT reclaimed", read=read, cluster_id=cluster_id, sort=sort
-            )
+            if not isinstance(exc, ReadRefused):
+                log.warning(
+                    "search page failed — PIT reclaimed",
+                    read=read,
+                    cluster_id=cluster_id,
+                    sort=sort,
+                )
         raise
 
 

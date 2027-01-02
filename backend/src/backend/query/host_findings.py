@@ -37,6 +37,7 @@ from backend.query.aggs import (
 )
 from backend.query.hosts import MOST_NAMES, hosts_in_cluster
 from backend.query.search import (
+    ReadRefused,
     contains_any,
     decode_cursor,
     encode_cursor,
@@ -87,13 +88,13 @@ _Q_FIELDS = ("cve_id", "host_id", "host_group", "source_package", "packages.name
 SEARCHABLE_FACETS = ("host_id", "host_group", "source_package")
 FACET_FIELDS = ("severity", "scanner", "fixable", "kev", *SEARCHABLE_FACETS)
 # the most copies of pushes in work. At one time, a finding has one copy, so this is also the number
-# of their findings. OpenSearch gives no more values (`search.max_buckets`)
+# of their findings. OpenSearch fails a search that gives more values (`search.max_buckets`)
 MOST_COPIES = 65_535
 _WALK = "hosts"
 _IS_OPEN = {"term": {"valid_to": OPEN_END}}
 
 
-class TooManyInWork(Exception):
+class TooManyInWork(ReadRefused):
     """The pushes in work have more copies than one filter of OpenSearch takes. Without the filter,
     the read counts findings two times."""
 
@@ -140,19 +141,34 @@ def _of_scanners(hosts: Mapping[str, list[str]], filters: HostFilters) -> dict[s
     }
 
 
+def _of_hosts(
+    hosts: Mapping[str, list[str]], more: Mapping[str, dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """The documents of these hosts. `more` is one more clause for each scanner."""
+    each = [
+        {
+            "bool": {
+                "filter": [
+                    {"term": {"scanner": scanner}},
+                    {"terms": {"host_id": names}},
+                    *([] if more is None else [more[scanner]]),
+                ]
+            }
+        }
+        for scanner, names in hosts.items()
+    ]
+    return {"bool": {"should": each or [{"match_none": {}}], "minimum_should_match": 1}}
+
+
 def _rows(
     hosts: Mapping[str, list[str]], t: datetime | None = None, copied: Collection[str] = ()
 ) -> list[dict[str, Any]]:
     """The clauses of the rows of these hosts: the open ones, or the ones that count at `t`.
     `copied` are the findings with a copy for `t`, so their open rows do not count."""
-    each = [
-        {"bool": {"filter": [{"term": {"scanner": s}}, {"terms": {"host_id": names}}]}}
-        for s, names in hosts.items()
-    ]
     rows = [
         {"term": {"kind": "finding"}},
         *([_IS_OPEN] if t is None else valid_at(t)),
-        {"bool": {"should": each or [{"match_none": {}}], "minimum_should_match": 1}},
+        _of_hosts(hosts),
     ]
     if copied:
         two_rows = {"bool": {"filter": [_IS_OPEN, {"terms": {"finding_key": list(copied)}}]}}
@@ -346,50 +362,57 @@ class HostFindings:
         return opened["pit_id"]
 
     @asynccontextmanager
-    async def _view(self) -> AsyncIterator[str | None]:
+    async def _view(self, hosts: Mapping[str, list[str]]) -> AsyncIterator[str | None]:
         """The PIT of a read that is no walk, for a past time only. One search of now sees the rows
         of one moment without it, and no other search must agree with them."""
-        pit_id = None if self.t is None else await self._open()
+        pit_id = None if self.t is None or not hosts else await self._open()
         if pit_id is None:
             yield None
             return
         try:
-            await self._find_copied(pit_id)
+            await self._find_copied(pit_id, hosts)
             yield pit_id
         finally:
             with suppress(TransportError):  # it ends by itself after its `keep_alive`
                 await self.client.delete_pit(body={"pit_id": [pit_id]})
 
-    async def _find_copied(self, pit_id: str) -> None:
-        """Sets `copied`. A push in work has a mark in the state row of its host: the earliest time
-        that its copies end. When a copy counts at T, the open row is a second row of the finding.
-        So a copy from another push or scanner does no harm in this list."""
+    async def _find_copied(self, pit_id: str, hosts: Mapping[str, list[str]]) -> None:
+        """Sets `copied`. A push in work has a mark in the state row of its host and scanner: the
+        earliest time that its copies end. When a copy counts at T, the open row is a second row of
+        the finding. So one time for all marks of a scanner does no harm: it can only find more of
+        these copies. The list is for all hosts of the read, also with a filter on `host_id`: the
+        filter counts of the hosts leave out that filter."""
         if self.t is None:
             return
         with self.steps.step("in_work"):
-            in_work = [{"term": {"kind": "state"}}, {"exists": {"field": "in_work_from"}}]
+            in_work = [
+                {"term": {"kind": "state"}},
+                {"exists": {"field": "in_work_from"}},
+                _of_hosts(hosts),
+            ]
+            of_scanner = {
+                "hosts": {"terms": {"field": "host_id", "size": MOST_NAMES}},
+                "earliest": {"min": {"field": "in_work_from"}},
+            }
+            scanners = {"terms": {"field": "scanner", "size": len(hosts)}, "aggs": of_scanner}
             marks = {
                 "size": 0,
                 "query": {"bool": {"filter": in_work}},
-                "aggs": {
-                    "hosts": {"terms": {"field": "host_id", "size": MOST_NAMES}},
-                    "earliest": {"min": {"field": "in_work_from"}},
-                },
+                "aggs": {"scanners": scanners},
             }
-            found = (await self._search_pit(marks, pit_id))["aggregations"]
-            hosts = [bucket["key"] for bucket in found["hosts"]["buckets"]]
-            self.in_work = len(hosts)
-            if not hosts:
+            found = (await self._search_pit(marks, pit_id))["aggregations"]["scanners"]["buckets"]
+            marked = {b["key"]: [h["key"] for h in b["hosts"]["buckets"]] for b in found}
+            self.in_work = len({name for names in marked.values() for name in names})
+            if not marked:
                 return
-            copies = [
-                {"term": {"kind": "finding"}},
-                {"terms": {"host_id": hosts}},
-                *valid_at(self.t),
-                {"range": {"valid_to": {"gte": found["earliest"]["value_as_string"]}}},
-            ]
+            ends = {
+                b["key"]: {"range": {"valid_to": {"gte": b["earliest"]["value_as_string"]}}}
+                for b in found
+            }
+            copies = [{"term": {"kind": "finding"}}, *valid_at(self.t), _of_hosts(marked, ends)]
             # `map` takes the keys from the copies. By default, OpenSearch first makes a table of
             # all keys of the index, again after each push. Pages of hits took 6 times as long
-            keys = {"field": "finding_key", "size": MOST_NAMES, "execution_hint": "map"}
+            keys = {"field": "finding_key", "size": MOST_COPIES, "execution_hint": "map"}
             body = {
                 "size": 0,
                 "track_total_hits": MOST_COPIES + 1,
@@ -456,7 +479,7 @@ class HostFindings:
             "opened_here": cursor is None,
         }
         async with pit_errors(self.client, pit_id, **walk, sort=sort):
-            await self._find_copied(pit_id)
+            await self._find_copied(pit_id, hosts)
         body = build_page_body(
             self._rows(hosts),
             self.filters,
@@ -511,7 +534,7 @@ class HostFindings:
             rows = self._rows(of_scanner)
             return build_facets_body(rows, self.filters, chosen, now=now, contains=contains)
 
-        async with self._view() as pit_id:
+        async with self._view(hosts) as pit_id:
             with self.steps.step("search"):
                 answers = await asyncio.gather(
                     *(self._search(body({s: names}), pit_id) for s, names in hosts.items())
@@ -531,7 +554,7 @@ class HostFindings:
             raise ValueError(f"not groupable (whitelist {GROUP_FIELDS}): {by!r}")
         after = decode_after(cursor) if cursor else None
         hosts = await self._hosts()
-        async with self._view() as pit_id:
+        async with self._view(hosts) as pit_id:
             body = build_groups_body(
                 self._rows(hosts),
                 self.filters,
@@ -541,7 +564,8 @@ class HostFindings:
                 after=after,
             )
             with self.steps.step("search"):
-                groups = (await self._search(body, pit_id)).get("groups", {"buckets": []})
+                found = await self._search(body, pit_id) if hosts else {}
+                groups = found.get("groups", {"buckets": []})
         data = [
             {
                 "key": bucket["key"]["key"],

@@ -15,10 +15,11 @@ from typing import Any, NamedTuple
 import pytest
 import structlog
 from opensearchpy import AsyncOpenSearch
+from opensearchpy.helpers import async_bulk
 from prometheus_client import REGISTRY
 
 from backend.models.envelope import HostEnvelope, HostRun
-from backend.query import host_findings
+from backend.query import host_findings, search
 from backend.query.host_findings import FACET_FIELDS, PAST_SORTS
 from backend.query.hosts import hosts_in_cluster
 from backend.services import host_ingest
@@ -176,14 +177,16 @@ class Stopped(ConnectionError):
 
 
 def _stop_after(monkeypatch: pytest.MonkeyPatch, rows: int) -> None:
-    """A push stops after it wrote so many rows: new rows and copies first, then the updates."""
-    real, left = host_ingest.bulk_write_pairs, [rows]
+    """A push stops after it wrote its mark and so many rows: new rows and copies first, then the
+    updates."""
+    real, left, marked = host_ingest.bulk_write_pairs, [rows], []
 
     async def write(client: Any, pairs: Any, **kw: Any) -> None:
         pairs = list(pairs)
         if "per_request" not in kw:  # the mark of the push, or its record
-            if left[0] == 0:
+            if marked:
                 raise Stopped
+            marked.append(True)
             return await real(client, pairs, **kw)
         await real(client, pairs[: left[0]], **kw)
         stops = len(pairs) > left[0]
@@ -315,6 +318,65 @@ async def test_a_clock_that_goes_back_counts_no_finding_two_times(
     assert page["total"]["value"] == len({_name(row) for row in page["data"]}) == len(OLD)
 
 
+async def test_pushes_that_stopped_at_different_times_count_no_finding_two_times(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each mark has its own time, and the earliest one of a scanner decides."""
+    login, client = env
+    http, cluster = await login(), _new_cluster()
+    pushes: list[HostEnvelope | HostRun] = [
+        _scan(cluster, scanner, host, 1, _at(0), _versions("1", *OLD))
+        for scanner in ("trivy", "grype")
+        for host in "abc"
+    ]
+    await _write(client, *pushes)
+    # the scans of host `c` are complete, and none of its rows is in question
+    pushes.append(_scan(cluster, "trivy", "c", 2, _at(30), _versions("2", *NEW)))
+    await _write(client, pushes[-1])
+    for scanner, host, hours in (("trivy", "a", 10), ("trivy", "b", 20), ("grype", "a", 15)):
+        last = _scan(cluster, scanner, host, 2, _at(hours), _versions("2", *NEW))
+        pushes.append(last)
+        _stop_after(monkeypatch, COPIES + 7)
+        with pytest.raises(Stopped):
+            await ingest_host(client, last)
+        monkeypatch.undo()
+    await client.indices.refresh(index=f"javv-host-findings-{cluster}-*")
+    capture = structlog.testing.LogCapture()
+    monkeypatch.setattr(host_findings, "log", structlog.wrap_logger(None, processors=[capture]))
+    for query in ({}, {"host_id": ["a"]}, {"scanner": "grype"}):
+        at = _at(5)
+        await assert_answers(http, cluster, _model(pushes, at), query, as_of=at.isoformat())
+    # the copies of host `c`, and for the last read those of the other scanner, are not in the list
+    sizes = [(line["in_work"], line["copies"]) for line in capture.entries]
+    assert (sizes[0], sizes[-1]) == ((2, 60), (1, 20))
+
+
+async def test_the_limit_is_the_one_of_the_store(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """OpenSearch fails a search with one value more than its own limit. Then the answer tells that
+    the store is down, and not that pushes are in work."""
+    login, client = env
+    http, cluster = await login(), _new_cluster()
+    await _with_a_push_in_work(client, monkeypatch, cluster, COPIES + 20)
+    index = f"javv-host-findings-{cluster}"
+    copy = {
+        "kind": "finding",
+        "cluster_id": cluster,
+        "scanner": "trivy",
+        "host_id": "a",
+        "present": True,
+        "valid_from": _at(10).isoformat(),
+        "valid_to": _at(20).isoformat(),
+    }
+    more = host_findings.MOST_COPIES - 20  # the push has 20
+    at = {"cluster_id": cluster, "as_of": _at(15).isoformat()}
+    for keys, status in ((range(more), 200), (range(more, more + 1), 503)):
+        lines = ({"_index": index, **copy, "finding_key": f"made-up-{n}"} for n in keys)
+        await async_bulk(client, lines, chunk_size=10_000, refresh=True)
+        r = await http.get(f"{URL}/groups", params={"by": "host_id", **at})
+        assert r.status_code == status, r.text
+    assert r.headers["Retry-After"] == "5" and "in work" in r.json()["title"]
+
+
 async def test_too_many_copies_give_no_answer(env: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """A filter of OpenSearch takes only so many values. Without all of them, a count is wrong."""
     login, client = env
@@ -323,6 +385,7 @@ async def test_too_many_copies_give_no_answer(env: Any, monkeypatch: pytest.Monk
     capture = structlog.testing.LogCapture()
     log = structlog.wrap_logger(None, processors=[capture])
     monkeypatch.setattr(host_findings, "log", log)
+    monkeypatch.setattr(search, "log", log)  # one refusal is one line, also of a page
     opened = _pits(client, monkeypatch)
     at = {"cluster_id": cluster, "as_of": _at(15).isoformat()}
     for most, status in ((20, 200), (19, 503)):
