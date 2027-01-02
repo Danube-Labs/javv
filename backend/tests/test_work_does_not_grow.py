@@ -1,11 +1,11 @@
 """The work of a read does not grow with the data of a cluster (issue 1457).
 
 A read that loads all rows of a cluster gives the correct answer, so the other tests pass, and on a
-large cluster it takes a minute. This test sends each read to four clusters and measures what the
+large cluster it takes a minute. This test sends each read to five clusters and measures what the
 backend gets from OpenSearch:
 
 - 4 times the findings: the same number of requests, and answers of the same size.
-- The same findings on 4 times the images: the same number of requests.
+- The same findings on 4 times the images, and on 4 times the hosts: the same number of requests.
 - 4 times the triaged findings: the same number of requests, and answers of the same size.
 
 It measures no time, so a slow machine does not change the result. The routes come from the API
@@ -63,7 +63,7 @@ GETS: dict[str, set[str]] = {
     for path, methods in create_app().openapi()["paths"].items()
     if "get" in methods
 }
-FINDINGS = "/api/v1/findings"
+FINDINGS, HOST_FINDINGS = "/api/v1/findings", "/api/v1/hosts/findings"
 # the audit log also shows the rows with no cluster, such as jobs and settings. The other tests add
 # such rows at any time, so the audit reads ask for one action of the seed: a row for each triaged
 # finding, so each page of rows has the same number of findings
@@ -72,6 +72,7 @@ NEEDS = NEEDS | {
     "/api/v1/audit": _OF_CLUSTER,
     "/api/v1/audit/export.csv": _OF_CLUSTER,
     "/api/v1/audit/facets": _OF_CLUSTER,
+    "/api/v1/hosts/findings/groups": {"by": "cve_id"},
     "/api/v1/images/timeline": {"image_repo": "app-0", "tag": "1"},
     "/api/v1/scanners/ingest-failures": {"scanner": "trivy"},
 }
@@ -94,6 +95,8 @@ READS: dict[str, tuple[str, dict[str, str]]] = {
     "findings, state": (FINDINGS, {"state": "open"}),
     "findings, assignee": (FINDINGS, {"assignee": "alice"}),
     "findings/groups, by assignee": (f"{FINDINGS}/groups", {"by": "assignee"}),
+    "hosts/findings, gone": (HOST_FINDINGS, {"present": "false"}),
+    "hosts/findings, q": (HOST_FINDINGS, {"q": "pkg"}),
 }
 PAGED = {path for path, params in GETS.items() if "size" in params}
 # the routes with no `cluster_id`, and why their work does not follow the data of a cluster
@@ -138,6 +141,7 @@ NOW_ONLY = {
     "findings/top-values": 422,
     "findings/export.csv": 501,  # at a past time, a job makes the export
     "findings/export.vex": 501,
+    **{read: 501 for read, (path, _) in READS.items() if path.startswith(HOST_FINDINGS)},
 }
 # the rules that a read breaks, and why it must
 _AUDIT = ({"size for triage"}, "the file has a row for each change")
@@ -184,6 +188,8 @@ class Size(NamedTuple):
     images: int
     findings: int  # of the first scan of each image. The last one has 3 of 4, so one of 4 is gone
     triaged: int
+    hosts: int
+    host_findings: int  # as `findings`, for each host
 
 
 # The small cluster must fill the lists of top values (100) and each page, also the page of triaged
@@ -192,11 +198,12 @@ class Size(NamedTuple):
 # `empty` gives the answer of a read that finds nothing
 PAGE = 20
 SIZES = {
-    "small": Size(1, 160, 20),
-    "more_findings": Size(1, 640, 20),
-    "more_images": Size(4, 40, 20),
-    "more_triage": Size(1, 160, 80),
-    "empty": Size(0, 0, 0),
+    "small": Size(1, 160, 20, 1, 160),
+    "more_findings": Size(1, 640, 20, 1, 640),
+    "more_images": Size(4, 40, 20, 1, 160),
+    "more_hosts": Size(1, 160, 20, 4, 40),
+    "more_triage": Size(1, 160, 80, 1, 160),
+    "empty": Size(0, 0, 0, 0, 0),
 }
 ADDED_FINDINGS = SIZES["more_findings"].findings - SIZES["small"].findings
 ADDED_TRIAGE = SIZES["more_triage"].triaged - SIZES["small"].triaged
@@ -245,6 +252,43 @@ async def _seed(client: AsyncOpenSearch, cluster: str, images: int, findings: in
     await _refresh(client, cluster)
 
 
+# The filter counts of the hosts get each source package. A host has the packages of its system, so
+# more findings do not add packages. The small cluster has all of them
+HOST_PACKAGES = 120
+
+
+async def _seed_hosts(client: AsyncOpenSearch, cluster: str, hosts: int, findings: int) -> None:
+    for order, at, count in ((1, FIRST_SCAN, findings), (2, LAST_SCAN, findings * 3 // 4)):
+        cycle = {
+            "schema_version": 1,
+            "cluster_id": cluster,
+            "scanner": "trivy",
+            "scan_run_id": f"hosts-{order}",
+            "scan_order": order,
+            "last_seen_at": at.isoformat(),
+        }
+        entries = [
+            {
+                "vuln_id": f"CVE-2026-{n:04d}",
+                "source_package": f"pkg-{n % HOST_PACKAGES}",
+                "package_name": f"lib-{n}",
+                "package_version": "1",
+                "severity": "CRITICAL",
+            }
+            for n in range(count)
+        ]
+        names = [f"node-{n}" for n in range(hosts)]
+        for name in names:
+            env = {**cycle, "host_id": name, "host_group": f"pool-{name}", "findings": entries}
+            await ingest_host(client, HostEnvelope.model_validate(env))
+        if names:
+            scanned = [{"host_id": name, "state": "scanned"} for name in names]
+            await close_host_run(client, HostRun.model_validate({**cycle, "hosts": scanned}))
+    await client.indices.refresh(
+        index=f"javv-host-findings-{cluster}-*,javv-host-scans-{cluster}-*"
+    )
+
+
 async def _people(client: AsyncOpenSearch, cluster: str, triaged: int) -> None:
     """What people and a failed push add to a cluster."""
     query = {"bool": {"filter": [{"term": {"cluster_id": cluster}}, {"term": {"present": True}}]}}
@@ -288,6 +332,7 @@ def seed() -> Seed:
         client = AsyncOpenSearch(hosts=[OS_URL], maxsize=writes)
         for name, size in SIZES.items():
             await _seed(client, clusters[name], size.images, size.findings)
+            await _seed_hosts(client, clusters[name], size.hosts, size.host_findings)
         full = {name: size.triaged for name, size in SIZES.items() if size.images}
         await asyncio.gather(*(_people(client, clusters[name], n) for name, n in full.items()))
         await client.indices.refresh(index="javv-ingest-failures-c-grow-*")
@@ -365,7 +410,7 @@ def _faults(work: dict[str, Work]) -> dict[str, str]:
     for what, added in (("findings", ADDED_FINDINGS), ("triage", ADDED_TRIAGE)):
         if (more := (work[f"more_{what}"].size - small.size) / added) > MOST_BYTES:
             faults[f"size for {what}"] = f"{more:.0f} bytes more for each added one"
-    for what in ("findings", "images", "triage"):
+    for what in ("findings", "images", "hosts", "triage"):
         if (now := work[f"more_{what}"].requests) > small.requests:
             faults[f"requests for {what}"] = f"{now} for 4 times as many, not {small.requests}"
     return faults
@@ -379,7 +424,7 @@ def test_each_rule_finds_the_smallest_fault() -> None:
     for what, added in (("findings", ADDED_FINDINGS), ("triage", ADDED_TRIAGE)):
         keys = Work(6, 30_000 + 64 * added)
         assert set(_faults(work | {f"more_{what}": keys})) == {f"size for {what}"}
-    for what in ("findings", "images", "triage"):
+    for what in ("findings", "images", "hosts", "triage"):
         one_more = Work(7, 30_000)
         assert set(_faults(work | {f"more_{what}": one_more})) == {f"requests for {what}"}
 

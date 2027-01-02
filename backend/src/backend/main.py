@@ -26,6 +26,7 @@ from backend.routers import (
     exports,
     findings,
     health,
+    hosts,
     images,
     ingest,
     inspect,
@@ -80,6 +81,7 @@ def create_app() -> FastAPI:
     app.include_router(scanners.router)
     app.include_router(audit.router)
     app.include_router(images.router)
+    app.include_router(hosts.router)
     app.include_router(clusters.router)
     app.include_router(views.router)
     app.include_router(dashboards_io.router)  # first: export.ndjson is not a dashboard id

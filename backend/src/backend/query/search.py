@@ -17,8 +17,9 @@ import base64
 import binascii
 import json
 import string
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from dataclasses import fields as dataclass_fields
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -130,26 +131,30 @@ class SearchFilters:
     exclude_tag: list[str] | None = None
 
 
+def exclude_pairs(filters: type) -> list[tuple[str, str]]:
+    """Each filter of a filter class with its `exclude_` side."""
+    names = [f.name for f in dataclass_fields(filters)]
+    return [(n.removeprefix("exclude_"), n) for n in names if n.startswith("exclude_")]
+
+
 # the filters that cannot be sent together: a filter with its exclude_ side, a named owner
 # with "unassigned", and a named tag with "untagged". The findings route, saved views and
 # export settings refuse them with 422 from this one list, so a stored view or a queued export
 # cannot hold what the screen refuses.
 FILTER_PAIRS: tuple[tuple[str, str], ...] = (
-    *(
-        (name.removeprefix("exclude_"), name)
-        for name in SearchFilters.__dataclass_fields__
-        if name.startswith("exclude_")
-    ),
+    *exclude_pairs(SearchFilters),
     ("assignee", "unassigned"),
     ("tag", "untagged"),
     ("new_within_days", "new_within_seconds"),
 )
 
 
-def conflicting_filter_pair(values: Mapping[str, Any]) -> str | None:
+def conflicting_filter_pair(
+    values: Mapping[str, Any], pairs: Iterable[tuple[str, str]] = FILTER_PAIRS
+) -> str | None:
     """The message for the first pair with both sides set, or None. Set means not None, as the
     route reads its query: `unassigned=false` and an empty list are both real values here."""
-    for first, second in FILTER_PAIRS:
+    for first, second in pairs:
         if values.get(first) is not None and values.get(second) is not None:
             return f"{first} and {second} are mutually exclusive"
     return None
@@ -240,6 +245,20 @@ def _new_in_range(filters: SearchFilters, end: datetime) -> dict[str, str]:
         raise ValueError("new in range needs new_within_days or new_within_seconds")
     w = trend_window(filters.new_within_days, filters.new_within_seconds, end)
     return {"gte": w.gte, "lte": w.lte}
+
+
+def contains_any(fields: Iterable[str], text: str) -> dict[str, Any]:
+    """The rows where one of the keyword `fields` contains `text` (M9b slice 4, operator ask).
+    Structured wildcard clauses — NEVER query_string (DSL injection surface). `*`/`?` in user input
+    are escaped so a crafted pattern can't go pathological; `case_insensitive` rides the
+    lc-normalized keywords. COST NOTE: a leading wildcard scans the field's terms — fine at
+    fleet-scaled MVP size; past that the fix is an INDEX-MAP change (wildcard field type /
+    n-grams), not a bigger box."""
+    escaped = text.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?")
+    should = [
+        {"wildcard": {f: {"value": f"*{escaped}*", "case_insensitive": True}}} for f in fields
+    ]
+    return {"bool": {"should": should, "minimum_should_match": 1}}
 
 
 def build_search_body(
@@ -335,25 +354,8 @@ def build_search_body(
     if mn:
         bool_q["must_not"] = mn
     if filters.q is not None:
-        # contains-match across the identifier fields (M9b slice 4, operator ask). Structured
-        # wildcard clauses — NEVER query_string (DSL injection surface). `*`/`?` in user input
-        # are escaped so a crafted pattern can't go pathological; `case_insensitive` rides the
-        # lc-normalized keywords. COST NOTE: a leading wildcard scans the field's terms — fine
-        # at fleet-scaled MVP size; past that the fix is an INDEX-MAP change (wildcard field
-        # type / n-grams), not a bigger box.
-        escaped = filters.q.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?")
-        pattern = f"*{escaped}*"
-        bool_q["must"] = [
-            {
-                "bool": {
-                    "should": [
-                        {"wildcard": {f: {"value": pattern, "case_insensitive": True}}}
-                        for f in ("cve_id", "image_repo", "namespaces", "assignee", "package_name")
-                    ],
-                    "minimum_should_match": 1,
-                }
-            }
-        ]
+        fields = ("cve_id", "image_repo", "namespaces", "assignee", "package_name")
+        bool_q["must"] = [contains_any(fields, filters.q)]
     body: dict[str, Any] = {
         "size": size,
         "track_total_hits": True,
