@@ -5,6 +5,8 @@ tenant read path puts it into each query. The answers of hosts and of images cou
 (a source package on a host, and a package in an image), so no route adds them.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any, cast
 
@@ -12,7 +14,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from backend.auth.principal import Principal, get_current_principal
 from backend.core.identifiers import ClusterId
-from backend.query.host_findings import HOST_FILTER_PAIRS, HostFilters, HostFindings
+from backend.query.host_findings import (
+    HOST_FILTER_PAIRS,
+    HostFilters,
+    HostFindings,
+    TooManyInWork,
+)
 from backend.query.search import (
     MAX_FILTER_VALUES,
     FilterValue64,
@@ -89,12 +96,17 @@ def _filters(
 Filters = Annotated[HostFilters, Depends(_filters)]
 
 
+@contextmanager
 def _reads(
     request: Request, cluster_id: str, filters: HostFilters, as_of_t: datetime | None
-) -> HostFindings:
-    if as_of_t is not None:  # never the answer of now
-        raise HTTPException(501, "the findings of hosts at a past as_of are not available yet")
-    return HostFindings(cast(Any, request.app.state.opensearch), cluster_id, filters)
+) -> Iterator[HostFindings]:
+    """The reads for one request. An error of a read gets its status code here."""
+    try:
+        yield HostFindings(cast(Any, request.app.state.opensearch), cluster_id, filters, as_of_t)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except TooManyInWork as exc:
+        raise HTTPException(503, str(exc), headers={"Retry-After": "5"}) from exc
 
 
 @router.get("/findings")
@@ -110,14 +122,15 @@ async def search_host_findings(
     cursor: Annotated[str | None, Query(max_length=4096)] = None,
     keep_open: bool = False,
 ) -> dict[str, Any]:
-    reads = _reads(request, cluster_id, filters, as_of_t)
-    return await read_walk_page(
-        principal,
-        lambda: reads.page(size=size, sort=sort, order=order, cursor=cursor, keep_open=keep_open),
-        name="host_findings_page",
-        cursor=cursor,
-        keep_open=keep_open,
-    )
+    page = {"size": size, "sort": sort, "order": order, "cursor": cursor, "keep_open": keep_open}
+    with _reads(request, cluster_id, filters, as_of_t) as reads:
+        return await read_walk_page(
+            principal,
+            lambda: reads.page(**page),
+            name="host_findings_page",
+            cursor=cursor,
+            keep_open=keep_open,
+        )
 
 
 @router.get("/findings/facets")
@@ -130,11 +143,8 @@ async def facet_host_findings(
     fields: Annotated[list[str] | None, Query()] = None,
     contains: Annotated[str | None, Query(min_length=2, max_length=128)] = None,
 ) -> dict[str, Any]:
-    reads = _reads(request, cluster_id, filters, as_of_t)
-    try:
+    with _reads(request, cluster_id, filters, as_of_t) as reads:
         return await reads.facets(fields=fields, contains=contains)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/findings/groups")
@@ -148,8 +158,5 @@ async def group_host_findings(
     size: Annotated[int, Query(ge=1, le=500)] = 50,
     cursor: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> dict[str, Any]:
-    reads = _reads(request, cluster_id, filters, as_of_t)
-    try:
+    with _reads(request, cluster_id, filters, as_of_t) as reads:
         return await reads.groups(by=by, size=size, cursor=cursor)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc

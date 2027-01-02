@@ -106,6 +106,11 @@ PAST_TIME_COPIES_NOT_KEPT = Counter(
     "Reads of present rows at a past time whose rows the backend did not keep for a later read",
     ["reason"],  # too_many_rows | changed_during_read
 )
+HOST_PAST_TIME_REFUSED = Counter(
+    "javv_host_past_time_refused_total",
+    "Reads of host findings at a past time that the backend refused, because too many pushes were"
+    " in work",
+)
 STORED_SETTING_UNKNOWN_FIELDS = Counter(
     "javv_stored_setting_unknown_fields_total",
     "Stored-setting reads that dropped fields this release doesn't know (issue 640) — non-zero"

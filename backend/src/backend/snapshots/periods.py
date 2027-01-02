@@ -59,6 +59,12 @@ def time_of(value: str) -> datetime:
     return at.replace(microsecond=at.microsecond // 1000 * 1000)
 
 
+def valid_at(t: datetime) -> list[dict[str, Any]]:
+    """The clauses of the rows that count at T."""
+    iso = t.isoformat()
+    return [{"range": {"valid_from": {"lte": iso}}}, {"range": {"valid_to": {"gt": iso}}}]
+
+
 def _values(run: Mapping[str, Any], finding: Mapping[str, Any]) -> dict[str, Any]:
     """The values that start a new row when one of them changes."""
     # derived, as the past-time reader does: the rows from before mapping v15 do not hold it

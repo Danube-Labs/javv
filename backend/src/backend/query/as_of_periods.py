@@ -42,7 +42,7 @@ from backend.query.pit import latest_committed_runs
 from backend.query.search import SearchFilters, build_search_body, untagged_clause
 from backend.query.triage_at import BY_SCANNER, TooMuchTriage, TriageAt, read_triage
 from backend.snapshots.period_sync import ALL_SHARDS, periods_index, state_id, trusted_from
-from backend.snapshots.periods import ALL_TIMES, CHECK_ID, time_of
+from backend.snapshots.periods import ALL_TIMES, CHECK_ID, time_of, valid_at
 from backend.tenancy.read_path import tenant_query
 
 SORTS = ("severity_rank", "first_seen_at", "cvss", "last_scan_at")
@@ -127,25 +127,20 @@ def _usable(
     return list(out.values())
 
 
-def _open_at(t: datetime) -> list[dict[str, Any]]:
-    iso = t.isoformat()
-    return [{"range": {"valid_from": {"lte": iso}}}, {"range": {"valid_to": {"gt": iso}}}]
-
-
 def _rows_at(t: datetime, in_work: list[ScanInWork]) -> list[dict[str, Any]]:
     """The clauses of the rows at T. A scan in work ends rows and adds rows at its time. So 1 ms
     before it, the rows of its image and scanner are complete at each step of the scan."""
     if not in_work:
-        return _open_at(t)
+        return valid_at(t)
     pairs = [
         [{"term": {"image_digest": s.image_digest}}, {"term": {"scanner": s.scanner}}]
         for s in in_work
     ]
     others = {
-        "bool": {"filter": _open_at(t), "must_not": [{"bool": {"filter": pair}} for pair in pairs]}
+        "bool": {"filter": valid_at(t), "must_not": [{"bool": {"filter": pair}} for pair in pairs]}
     }
     before = [
-        {"bool": {"filter": [*pair, *_open_at(s.at - timedelta(milliseconds=1))]}}
+        {"bool": {"filter": [*pair, *valid_at(s.at - timedelta(milliseconds=1))]}}
         for s, pair in zip(in_work, pairs, strict=True)
     ]
     return [{"bool": {"should": [others, *before], "minimum_should_match": 1}}]
