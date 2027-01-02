@@ -217,8 +217,10 @@ does not replace the record of a scan, because the rows had the first one. It re
 - **How to read the hosts of a cycle:** take the `kind: run` record with the largest `scan_order` for a scanner. Then read
   the records with its `scan_run_id` and `kind: host`. An index can roll over in a cycle, so read all indices of the
   cluster.
-- **At a past time T,** take only the `kind: run` records with `@timestamp <= T`. This is the time of the scan, as in
-  `valid_from` of the rows. A push that arrives after the end of a cycle changes the record of its host, also for a T in the past.
+- **At a past time T,** take only the `kind: run` records and the later scans with `@timestamp <= T`. This is the time
+  of the scan, as in `valid_from` of the rows. The hosts of the newest cycle have no time limit. A second scan of a host
+  in that cycle replaces its record, and the new record has a later time. A push that
+  arrives after the end of a cycle changes the record of its host, also for a T in the past.
 - **Two records of one host:** an `_id` is unique in one index only. When an index rolls over between two writes for a host in
   one cycle, the host has two records. The record with `state: scanned` counts more, then the one with the newest
   `ingested_at`. So a count of the records can be too high. Count the values of `host_id`.
@@ -520,8 +522,13 @@ package. The packages of one source share their vulnerabilities, so one row list
   If the mark is there already, it keeps the earlier time. The mark comes with the `scan_order` of the push, so an older
   scan does not change its rows. The next push also reads the copies that end at or after the
   mark, and gives them a new end. Before that read, it refreshes the index, and it refuses a part of the answer. If
-  not, it does not see the copies, and the two rows stay. While the state row has the mark, a read at a past time can
-  count a finding two times.
+  not, it does not see the copies, and the two rows stay.
+- **A read at a past time T counts a finding one time.** While a state row has the mark, an open row can have a copy
+  that also counts at T. So the read gets the `finding_key` of each such copy, and leaves out the open rows with these
+  keys. When no copy counts at T, the open row stays. All searches of the read use one PIT of this index. OpenSearch
+  gives at most 65,535 keys in one answer. With more, the read answers 503.
+- **A push that nobody sends again** ends with the next scan. Some of its changes then start at its own time, and the
+  others start at the time of the next scan. Each finding still has one row at each time.
 - **A push with the digest of the last one** changes no row, so the push stops there. This is true only when
   `in_work_from` is null. If not, the rows of a push that stopped stay in the state of now.
 - **One push at a time** for each host and scanner: a lock in the backend holds the others back. JAVV runs one backend.

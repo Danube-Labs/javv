@@ -244,7 +244,7 @@ def _matches(row: dict[str, Any], query: dict[str, Any]) -> bool:
         return any(value in mine for value in values)
 
     for name, value in ({"present": "true"} | query).items():
-        if value is None:
+        if value is None or name == "as_of":
             continue
         if name in ("kev", "fixable", "present"):
             good = row[name] == (value == "true")
@@ -287,14 +287,13 @@ def test_each_filter_has_a_case() -> None:
     assert set(CASES) == {f.name for f in fields(HostFilters)}
 
 
-@pytest.mark.parametrize("query", QUERIES, ids=str)
-async def test_the_answers_are_the_rows_of_the_scans(env: Any, world: World, query: Any) -> None:
-    http = await env[0]()
-    want = [row for row in world.rows if _matches(row, query)]
-    gone = query == {"host_id": ["d"], "scanner": "trivy"}
-    assert bool(want) != gone and (not query or len(want) < len(world.rows))
-
-    pages = await _walk(http, URL, world.cluster, size=97, **query)
+async def assert_answers(
+    http: httpx.AsyncClient, cluster: str, model: list[dict[str, Any]], query: Any, **at: str
+) -> None:
+    """Each of the three reads gives the rows of `model` that `query` keeps. `at` is the time."""
+    query = query | at
+    want = [row for row in model if _matches(row, query)]
+    pages = await _walk(http, URL, cluster, size=97, **query)
     rows = [row for page in pages for row in page["data"]]
     assert Counter(map(_name, rows)) == Counter(map(_name, want))
     for page in pages:
@@ -302,30 +301,39 @@ async def test_the_answers_are_the_rows_of_the_scans(env: Any, world: World, que
         assert page["package_count"] == sum(row["package_count"] for row in want)
     by_name = {_name(row): row for row in want}
     for row in rows:
-        model = by_name[_name(row)]
+        values = by_name[_name(row)]
         same = ("host_group", "package_count", "kev", "fixable", "cvss", "present")
-        assert {f: row[f] for f in same} == {f: model[f] for f in same}
-        assert row["severity_canonical"] == model["severity"]
-        assert {package["name"] for package in row["packages"]} == model["packages"]
-        assert datetime.fromisoformat(row["first_seen_at"]) == model["first_seen"]
+        assert {f: row[f] for f in same} == {f: values[f] for f in same}
+        assert row["severity_canonical"] == values["severity"]
+        assert {package["name"] for package in row["packages"]} == values["packages"]
+        assert datetime.fromisoformat(row["first_seen_at"]) == values["first_seen"]
 
-    facets = (await _get(http, f"{URL}/facets", world.cluster, **query))["facets"]
+    facets = (await _get(http, f"{URL}/facets", cluster, **query))["facets"]
     assert set(facets) == set(FACET_FIELDS)
     for field, buckets in facets.items():
         free = {}
         if field in ("host_id", "host_group", "source_package"):
             free = {field: None, f"exclude_{field}": None}
-        under = [row for row in world.rows if _matches(row, query | free)]
+        under = [row for row in model if _matches(row, query | free)]
         assert buckets == _buckets(under, field)[:32], field
 
     for by in GROUP_FIELDS:
-        groups = await _walk(http, f"{URL}/groups", world.cluster, by=by, size=10, **query)
+        groups = await _walk(http, f"{URL}/groups", cluster, by=by, size=10, **query)
         data = [group for page in groups for group in page["data"]]
         hosts: dict[str, set[str]] = defaultdict(set)
         for row in want:
             hosts[row[by]].add(row["host_id"])
         counts = {bucket["key"]: bucket for bucket in _buckets(want, by)}
         assert data == [counts[key] | {"hosts": len(hosts[key])} for key in sorted(counts)], by
+
+
+@pytest.mark.parametrize("query", QUERIES, ids=str)
+async def test_the_answers_are_the_rows_of_the_scans(env: Any, world: World, query: Any) -> None:
+    http = await env[0]()
+    want = [row for row in world.rows if _matches(row, query)]
+    gone = query == {"host_id": ["d"], "scanner": "trivy"}
+    assert bool(want) != gone and (not query or len(want) < len(world.rows))
+    await assert_answers(http, world.cluster, world.rows, query)
 
 
 def _buckets(rows: list[dict[str, Any]], field: str) -> list[dict[str, Any]]:
@@ -628,7 +636,7 @@ async def test_each_route_needs_a_session_a_cluster_and_the_time_of_now(
         ({}, 200),
         ({"as_of": "now"}, 200),
         ({"as_of": later}, 200),
-        ({"as_of": past}, 501),
+        ({"as_of": past}, 200),
         ({"as_of": "yesterday"}, 422),
         ({"cluster_id": "UPPER"}, 422),
         ({"cve_id": "a", "exclude_cve_id": "b"}, 422),

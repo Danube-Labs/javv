@@ -144,11 +144,13 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 - Issue 1457, part 4b: the limits of the nightly test for time, memory and answer size. They come
   from ten nights of results, so the work starts on 2027-01-09 or later. Part 4b closes the issue.
 - Issue 1239, the Hosts page: comment 8187956506 has the plan, and issues 1458 to 1466 have its
-  parts. The operator did not decide yet about the permission to start pods in a monitored
-  cluster. Issues 1459 and 1460 wait for that decision.
+  parts. On 2027-01-02, the operator gave the permission to start one small pod on each node
+  (`rulings.md`). Issues 1459 and 1460 have no start yet. They still need the operating system, the
+  kernel and the Kubernetes version of the nodes in the largest deployment.
 - Issue 1461, the read routes for hosts: comment 8283509630 has the plan in five slices, and comment 8301903703 the six
-  decisions of the operator. Slice 1 gives the findings of the hosts now: a page, the filter counts and the groups. The
-  next slices give the past times, the list of hosts, the top lists with the trend, and the cleanup.
+  decisions of the operator. Slice 1 gives the findings of the hosts now: a page, the filter counts and the groups.
+  Slice 2 gives the same three reads at a past time. The next slices give the list of hosts, the top lists with the
+  trend, and the cleanup.
 
 Apart from this, the operator chooses the next step from the tables below.
 
@@ -278,7 +280,7 @@ Small items that no issue tracks.
 | 1457 | A guard in CI for reads and pushes whose work grows with the data | Part 4b is open, see Next |
 | 1177 | Research: what an app is, from Kubernetes labels, as a future triage column | Research |
 | 1239 | Host vulnerabilities: a Hosts page for the packages of each node | In work, see Next |
-| 1459 to 1466 | The other parts of issue 1239 | 1459 and 1460 wait for the decision on the permission |
+| 1459 to 1466 | The other parts of issue 1239 | 1459 and 1460 wait for the versions of the nodes |
 
 ## After 1.0
 

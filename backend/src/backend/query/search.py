@@ -17,7 +17,8 @@ import base64
 import binascii
 import json
 import string
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from dataclasses import fields as dataclass_fields
 from datetime import UTC, datetime
@@ -451,6 +452,54 @@ def cursor_pit_id(cursor: str) -> str:
     return decode_cursor(cursor, walk=_cursor_payload(cursor).get("w"))[0]
 
 
+class ReadRefused(Exception):
+    """A read stops by a rule of its own, and its log line has the reason. The search did not
+    fail."""
+
+
+@asynccontextmanager
+async def pit_errors(
+    client: AsyncOpenSearch,
+    pit_id: str,
+    *,
+    read: str,
+    cluster_id: str,
+    opened_here: bool,
+    sort: str,
+) -> AsyncIterator[None]:
+    """Each search of a page in its PIT runs in here. An error deletes the PIT only when this call
+    opened it (`opened_here`). The PIT of a cursor is the walk of the client: it lives to
+    `keep_alive` for another try."""
+    try:
+        yield
+    except NotFoundError as exc:  # the PIT expired, or somebody changed its id
+        if opened_here:
+            await client.delete_pit(body={"pit_id": [pit_id]})
+            raise
+        # the route answers with 410. OpenSearch has no PIT to delete
+        log.info("cursor PIT expired — client should restart", read=read, cluster_id=cluster_id)
+        keep_alive = get_settings().search_pit_keep_alive
+        raise CursorExpired(
+            f"cursor expired — restart the search (PIT keep-alive is {keep_alive})"
+        ) from exc
+    except RequestError as exc:  # somebody changed the values in the cursor
+        if opened_here:  # no cursor: the fault is in our query, so it must show
+            await client.delete_pit(body={"pit_id": [pit_id]})
+            raise
+        raise ValueError("invalid cursor") from exc
+    except BaseException as exc:
+        if opened_here:
+            await client.delete_pit(body={"pit_id": [pit_id]})
+            if not isinstance(exc, ReadRefused):
+                log.warning(
+                    "search page failed — PIT reclaimed",
+                    read=read,
+                    cluster_id=cluster_id,
+                    sort=sort,
+                )
+        raise
+
+
 async def search_pit_page(
     client: AsyncOpenSearch,
     pit_id: str,
@@ -466,37 +515,15 @@ async def search_pit_page(
 
     - The PIT ends with the final page, unless a continuation has `keep_open`. A first page gave the
       client no cursor to close it by, so its PIT ends always.
-    - An error on a page deletes the PIT only when this call opened it (`opened_here`). The PIT of a
-      cursor is the walk of the client: it lives to `keep_alive` for another try.
+    - `pit_errors` has the rules for an error on a page.
 
     `body` has the tenant filter and a `size`. `read` names the walk in the log."""
-    keep_alive = get_settings().search_pit_keep_alive
-    try:
-        resp = await client.search(body=body | {"pit": {"id": pit_id, "keep_alive": keep_alive}})
-    except NotFoundError as exc:  # the PIT expired, or somebody changed its id
-        if opened_here:
-            await client.delete_pit(body={"pit_id": [pit_id]})
-            raise
-        # the route answers with 410. OpenSearch has no PIT to delete
-        log.info("cursor PIT expired — client should restart", read=read, cluster_id=cluster_id)
-        raise CursorExpired(
-            f"cursor expired — restart the search (PIT keep-alive is {keep_alive})"
-        ) from exc
-    except RequestError as exc:  # somebody changed the values in the cursor
-        if opened_here:  # no cursor: the fault is in our query, so it must show
-            await client.delete_pit(body={"pit_id": [pit_id]})
-            raise
-        raise ValueError("invalid cursor") from exc
-    except BaseException:
-        if opened_here:
-            await client.delete_pit(body={"pit_id": [pit_id]})
-            log.warning(
-                "search page failed — PIT reclaimed",
-                read=read,
-                cluster_id=cluster_id,
-                sort=next(iter(body["sort"][0])),
-            )
-        raise
+    sort = next(iter(body["sort"][0]))
+    async with pit_errors(
+        client, pit_id, read=read, cluster_id=cluster_id, opened_here=opened_here, sort=sort
+    ):
+        pit = {"id": pit_id, "keep_alive": get_settings().search_pit_keep_alive}
+        resp = await client.search(body=body | {"pit": pit})
     if len(resp["hits"]["hits"]) == body["size"]:
         return resp, True
     if opened_here or not keep_open:

@@ -57,7 +57,8 @@ fails review.
 - **Our own scanner images.** One Dockerfile for each scanner, with a pinned scanner version. No
   Trivy Operator and no third-party scanner operator.
 - **The build sets the scanner version (D41).** The operator changes it with a new image
-  tag. JAVV never writes to a monitored cluster.
+  tag. JAVV never writes to a monitored cluster. One exception: a host scan, which is off by default,
+  can start one small pod on each node for some seconds (issue 1460).
 - **One file for external versions (D42).** Scanner and OpenSearch versions are in
   [`versions.yaml`](../../versions.yaml).
 

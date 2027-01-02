@@ -264,7 +264,7 @@ Each answer that is not a success has the same body, with the type `application/
 | 413 | The request asks for too many rows, or its body is too large. Make the request smaller. |
 | 415 | The sign-in body has a JSON type that is not `application/json`, or a dashboard import body is not `application/x-ndjson`. |
 | 422 | A field is not valid. `detail` names the field. |
-| 501 | The CSV or VEX export of findings got a past `as_of`. Make a report with `as_of_t` instead ([A past time: `as_of`](#a-past-time-as_of)). The findings of hosts also give 501 for a past `as_of`. |
+| 501 | The CSV or VEX export of findings got a past `as_of`. Make a report with `as_of_t` instead ([A past time: `as_of`](#a-past-time-as_of)). |
 | 429 | Too many requests. Some answers have a `Retry-After` header with the seconds to wait. The title "The search backend is busy" tells that OpenSearch itself has too much work (a full queue or a circuit breaker). That answer has `Retry-After: 5`. |
 | 503 | OpenSearch is not available. Do the request again later. The type `store-read-only`, with the title `The store is read-only: its disk is full`, tells that the disk of OpenSearch is past its flood-stage watermark. Reads work. Each change that OpenSearch refuses, also a sign-in, gets this 503 until OpenSearch has free disk space. An ingest push gets the ingest 503 instead ([Ingest a scan](#ingest-a-scan)). |
 
@@ -537,7 +537,7 @@ state. With a time in the past, JAVV builds the state at that time from the hist
   recorded fields apply as usual. A group by `image_repo` works.
 - The CSV and VEX exports of findings get 501. A report (`POST /api/v1/reports`) can use a past
   `as_of_t`.
-- The findings of hosts get 501 too. They show only the current state.
+- The findings of hosts take a past `as_of` too. [Hosts: read](#hosts-read) gives the differences.
 - The audit log and the failed pushes end their window at that time.
 - `present=false` can show a finding whose last scan the retention deleted. In such a row,
   `last_seen_at` and the `last_scan_` fields are `null`. When the row has paths
@@ -631,7 +631,7 @@ request. With `window_seconds`, a push that leaves the range during your read is
 ### Hosts: read
 
 These endpoints give the vulnerabilities of the hosts of a cluster, such as the nodes of Kubernetes.
-You must have a session only, and `cluster_id` is necessary. A time in the past in `as_of` gets 501.
+You must have a session only, and `cluster_id` is necessary. Each endpoint takes `as_of`.
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
@@ -657,6 +657,22 @@ different things. The rows do not show the triage yet.
 A host that is not in the newest cycle left the cluster, so its findings do not count. When the host
 comes back, its findings are there again, with the same `first_seen_at`.
 
+**A past time.** With a past `as_of`, the three endpoints show the hosts and the findings of that time.
+A host that left the cluster later is in the answer. The newest cycle is then the newest one that
+ended up to that time. These rules are different from a read now:
+
+- `epss` is `null` in the rows, and `sort=epss` gets 422. `kev` applies as usual.
+- `new_within_days` and `new_within_seconds` get 422.
+- `host_group` can be a later node pool than the one of that time. JAVV keeps no history of the node pool.
+- A `cursor` of `GET /api/v1/hosts/findings` belongs to its time. With a different `as_of`, it gets 422.
+  A `cursor` of the groups does not hold its time, so send the same `as_of` with each page.
+- A time before the oldest scan record of the cluster gives an empty answer.
+- At a time after the start of a push that runs now, a read can show a part of its changes. Each finding
+  counts one time.
+- A push that runs now, or that stopped, makes a copy of each finding that it changed. When the hosts
+  of the read have more than 65,535 such copies for that time, the read gets 503 with `Retry-After: 5`.
+  Without this limit, its counts can be wrong. Of the filters, only `scanner` makes this number smaller.
+
 These filters apply to the three endpoints:
 
 | Filter | What it selects |
@@ -675,10 +691,10 @@ These filters apply to the three endpoints:
   pairs gets 422.
 - A host with no node pool has `null` in `host_group`. The counts and the groups of `host_group` leave
   out its rows.
-- The rows of a walk with `cursor` do not change. But when a host leaves the cluster during the walk,
-  the next pages do not show its rows.
+- The rows of a walk with `cursor` do not change. But when a host leaves the cluster during a walk of
+  now, the next pages do not show its rows.
 
-Each read writes one `host read` line to the log:
+Each read of now writes one `host read` line to the log:
 
 | Field | What it gives |
 |---|---|
@@ -689,6 +705,18 @@ Each read writes one `host read` line to the log:
 | `hosts_ms` | The time to find the hosts in the cluster |
 | `open_ms` | The time to open the search of a first page |
 | `search_ms` | The time of the search |
+
+A read at a past time writes one `past-time read` line in place of it. `read` is then `host_page`,
+`host_facets` or `host_groups`. The line has the same fields, and these ones:
+
+| Field | What it gives |
+|---|---|
+| `as_of` | The time of the read |
+| `in_work` | The number of hosts in the read with a push that runs now, or that stopped |
+| `copies` | The findings of these hosts that have a copy for that time. The read counts each one time. |
+| `in_work_ms` | The time to find these pushes and findings |
+
+A read that gets the 503 writes the warning `past-time read of hosts refused`.
 
 ### Findings: triage and decisions
 
@@ -1234,6 +1262,7 @@ A write route that is not in this table has no tool. `test_mcp_read_coverage.py`
 | `javv_ingest_accepted_total` | counter | `scanner` | Scans of images that the backend accepted and wrote |
 | `javv_host_ingest_accepted_total` | counter | `scanner`, `result` | Scans of hosts that the backend accepted. `result` is `changed`, `unchanged` or `late` ([Ingest the scan of a host](#ingest-the-scan-of-a-host)). |
 | `javv_host_ingest_rows_written_total` | counter | `scanner` | Rows that the scans of hosts wrote. A changed row counts two times: the copy of the old row, and the new values. |
+| `javv_host_past_time_refused_total` | counter | none | Reads of hosts at a past time that got 503. The pushes in work had too many copies ([Hosts: read](#hosts-read)). |
 | `javv_host_run_hosts_total` | counter | `scanner`, `state` | Hosts of the scan cycles, by their state: `scanned`, `not_scanned` or `not_supported` ([Close a scan cycle of hosts](#close-a-scan-cycle-of-hosts)). A second call for a cycle does not count. |
 | `javv_host_run_push_missing_total` | counter | `scanner` | Hosts that the scanner reported as scanned, but JAVV had no scan of them. They also count as `not_scanned`. |
 | `javv_ingest_rejected_total` | counter | `reason` | Pushes of images and of hosts that the backend refused, and refused ends of host cycles. `reason` is `bad_token`, `rate_limited`, `too_large`, `bad_gzip`, `bad_json`, `invalid_envelope`, `unallocated_order`, `clock_skew`, `scope_mismatch` or `storage_error`. |

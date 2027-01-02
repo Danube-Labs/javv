@@ -224,6 +224,8 @@ api GET "/api/v1/findings?cluster_id=$C1&sort=last_scan_at&as_of=$as_of" >/dev/n
 api GET "/api/v1/findings?cluster_id=$C1&present=false&as_of=$as_of" >/dev/null
 api GET "/api/v1/findings/groups?cluster_id=$C1&by=image_repo&as_of=$as_of" >/dev/null
 api GET "/api/v1/trends/findings?cluster_id=$C1&as_of=$as_of" >/dev/null
+api GET "$hosts?cluster_id=$C1&as_of=$as_of" >/dev/null
+api GET "$hosts/facets?cluster_id=$C1&as_of=$as_of" >/dev/null
 
 step "bootstrap upgrades an index on an older mapping version, as after an upgrade"
 os_as "$OS_ADMIN_LOGIN" -sf -X PUT "$OS_URL/system-config/_mapping" -H 'content-type: application/json' \

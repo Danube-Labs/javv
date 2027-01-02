@@ -141,7 +141,6 @@ NOW_ONLY = {
     "findings/top-values": 422,
     "findings/export.csv": 501,  # at a past time, a job makes the export
     "findings/export.vex": 501,
-    **{read: 501 for read, (path, _) in READS.items() if path.startswith(HOST_FINDINGS)},
 }
 # the rules that a read breaks, and why it must
 _AUDIT = ({"size for triage"}, "the file has a row for each change")
