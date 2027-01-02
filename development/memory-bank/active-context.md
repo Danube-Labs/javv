@@ -1,6 +1,6 @@
 # Active context
 
-As of: 2027-01-01
+As of: 2027-01-02
 
 This file shows the open, held and next work on the date above. The live status is on GitHub:
 issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR updates this file.
@@ -128,6 +128,15 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
   - PR 1474 (slice 4, part 4a): the nightly test. It compares the newest release with `main` on a
     cluster with about 260,000 findings. PR 1475 made its list of known differences empty after
     release 0.10.4.
+- Issue 1458 closed on 2027-01-01. It is the store and the push for host scans, in five slices (comment 8251213135).
+  - PR 1477 (slice 1): the two indices and the functions for their rows.
+  - PR 1479 (slice 2): a token has a scope (images, hosts, or the two), and each scanner route uses it.
+  - PR 1480 (slice 3): `POST /api/v1/ingest/host` takes the scan of a host and writes its rows.
+  - PR 1481 (slice 4): `POST /api/v1/ingest/host-run` takes the hosts of a scan cycle, each with its state. It adds
+    fields to an index of slice 3, and an index that exists does not get them. So slices 3 and 4 go into
+    one release.
+  - PR 1484 (slice 5): the window for a new token has the switch Scope, for images, hosts or the two. The list of
+    the tokens shows the scope in words.
 - The phase is phase 3 of issue 555, which makes JAVV ready for 1.0.
 
 ## Next
@@ -137,15 +146,9 @@ issue 555 (the roadmap) and the 1.0.0 milestone. After each release, a docs PR u
 - Issue 1239, the Hosts page: comment 8187956506 has the plan, and issues 1458 to 1466 have its
   parts. The operator did not decide yet about the permission to start pods in a monitored
   cluster. Issues 1459 and 1460 wait for that decision.
-- Issue 1458, the store and the push for host scans: comment 8251213135 has the plan in five slices.
-  - PR 1477 (slice 1): the two indices and the functions for their rows.
-  - PR 1479 (slice 2): a token has a scope (images, hosts, or the two), and each scanner route checks it.
-  - PR 1480 (slice 3): `POST /api/v1/ingest/host` takes the scan of a host and writes its rows.
-  - PR 1481 (slice 4): `POST /api/v1/ingest/host-run` takes the hosts of a scan cycle, each with its state. It adds
-    fields to an index of slice 3, and an index that exists does not get them. So slices 3 and 4 go into
-    one release.
-  - PR 1484 (slice 5): the window for a new token has the switch Scope, for images, hosts or the two. The list of
-    the tokens shows the scope in words.
+- Issue 1461, the read routes for hosts: comment 8283509630 has the plan in five slices, and comment 8301903703 the six
+  decisions of the operator. Slice 1 gives the findings of the hosts now: a page, the filter counts and the groups. The
+  next slices give the past times, the list of hosts, the top lists with the trend, and the cleanup.
 
 Apart from this, the operator chooses the next step from the tables below.
 
@@ -275,7 +278,6 @@ Small items that no issue tracks.
 | 1457 | A guard in CI for reads and pushes whose work grows with the data | Part 4b is open, see Next |
 | 1177 | Research: what an app is, from Kubernetes labels, as a future triage column | Research |
 | 1239 | Host vulnerabilities: a Hosts page for the packages of each node | In work, see Next |
-| 1458 | Hosts: the store and the push for host scans | All five slices are complete, see Next. The operator closes it |
 | 1459 to 1466 | The other parts of issue 1239 | 1459 and 1460 wait for the decision on the permission |
 
 ## After 1.0

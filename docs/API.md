@@ -264,7 +264,7 @@ Each answer that is not a success has the same body, with the type `application/
 | 413 | The request asks for too many rows, or its body is too large. Make the request smaller. |
 | 415 | The sign-in body has a JSON type that is not `application/json`, or a dashboard import body is not `application/x-ndjson`. |
 | 422 | A field is not valid. `detail` names the field. |
-| 501 | The CSV or VEX export of findings got a past `as_of`. Make a report with `as_of_t` instead ([A past time: `as_of`](#a-past-time-as_of)). |
+| 501 | The CSV or VEX export of findings got a past `as_of`. Make a report with `as_of_t` instead ([A past time: `as_of`](#a-past-time-as_of)). The findings of hosts also give 501 for a past `as_of`. |
 | 429 | Too many requests. Some answers have a `Retry-After` header with the seconds to wait. The title "The search backend is busy" tells that OpenSearch itself has too much work (a full queue or a circuit breaker). That answer has `Retry-After: 5`. |
 | 503 | OpenSearch is not available. Do the request again later. The type `store-read-only`, with the title `The store is read-only: its disk is full`, tells that the disk of OpenSearch is past its flood-stage watermark. Reads work. Each change that OpenSearch refuses, also a sign-in, gets this 503 until OpenSearch has free disk space. An ingest push gets the ingest 503 instead ([Ingest a scan](#ingest-a-scan)). |
 
@@ -274,11 +274,11 @@ A list has one of three forms. The form comes from how the endpoint pages its ro
 
 | Paging | Form | Endpoints |
 |---|---|---|
-| Cursor | `{"data": [...], "next_cursor": "...", "total": {"value": N, "relation": "eq"}}` | `/findings`, `/audit`, `/scanners/ingest-failures` |
+| Cursor | `{"data": [...], "next_cursor": "...", "total": {"value": N, "relation": "eq"}}` | `/findings`, `/hosts/findings`, `/audit`, `/scanners/ingest-failures` |
 | Offset: `size` and `offset` | `{"<name>": [...], "total": N}` | `/decisions` (`decisions`), `/decisions/approvals` (`approvals`), `/admin/users` (`users`), `/admin/tokens` (`tokens`), `/admin/mcp-tokens` (`tokens`) |
 | None | `{"<name>": [...]}` | `/contributors` (`leaderboard`), `/images` (`images`), `/images/timeline` (`events`), `/findings/top-components` (`components`), `/findings/top-images` (`images`), `/findings/top-values` (`values`), `/clusters` (`clusters`), `/views` (`views`), `/dashboards` (`dashboards`), `/dashboards/roles` (`roles`), `/notifications` (`items`), `/admin/jobs` (`jobs`), `/admin/roles` (`roles`), `/admin/snapshots` (`snapshots`), `/scanners/provenance` (`scanners`), `/scanners/freshness` (`scanners`) |
 
-- `/findings/groups` uses a cursor, but it has no `total`.
+- `/findings/groups` and `/hosts/findings/groups` use a cursor, but they have no `total`.
 - `/notifications` puts its rows in `items`, not in a key with the name of the resource.
 - Some answers have more keys next to the list. For example, `/images` also has `inventory`.
 - In a cursor list, `total` is an object. In an offset list, `total` is a number.
@@ -467,7 +467,7 @@ These endpoints need a session only. Each one needs `cluster_id`, except
 | GET | `/api/v1/scanners/ingest-failures` | session | The pushes that the ingest refused after the token check, newest first. `scanner` is necessary. The range is `days` (1 to 365, default 30) or `window_seconds`, as in [Trends](#trends). `size` is 1 to 100 (default 25). [Failed pushes](#failed-pushes) gives the fields. |
 | GET | `/api/v1/scanners/provenance` | session | For each scanner: the versions and `effective_config` of the last committed run, and the last `runs` runs (1 to 50, default 10). `findings_total` of a run counts findings. A run that JAVV stored before release 0.9.5 counts the entries of the scanner reports. |
 | GET | `/api/v1/audit` | session | The audit log, page by page with a cursor. Filters: `entity_type`, `action`, `actor` and `finding_key`, each with an `exclude_` form except `finding_key`. `entity_type`, `action` and `actor` take several values, for example `actor=a&actor=b`, at most 32 for each filter. A row matches when it has one of the values. An `exclude_` filter with several values leaves out the rows with any of them. `finding_key` also returns each bulk change that included the finding (`action` `bulk_triage`). Such a row lists the changed findings in `target_ids`. `order` is `desc` (default) or `asc`. `keep_open` is as in `/findings`. Each row also shows the CVE, image and scanner of the finding or decision that it changed. |
-| POST | `/api/v1/cursors/close` | session | Closes a cursor of `/findings` or `/audit` before its last page. Body: `{cursor}`. It closes the search of the cursor and frees your slot ([Exports and reports](#exports-and-reports)), and answers 204. A cursor of a different user, of a list that ended, or that expired also gets 204, and nothing changes. A cursor that is not valid gets 422. |
+| POST | `/api/v1/cursors/close` | session | Closes a cursor of `/findings`, `/hosts/findings` or `/audit` before its last page. Body: `{cursor}`. It closes the search of the cursor and frees your slot ([Exports and reports](#exports-and-reports)), and answers 204. A cursor of a different user, of a list that ended, or that expired also gets 204, and nothing changes. A cursor that is not valid gets 422. |
 | GET | `/api/v1/audit/facets` | session | The counts of `entity_type`, `action` and `actor`, with the same filters. The `actor` counts leave out the `actor` and `exclude_actor` filters, so the other users keep their counts. With `interval` (`day` or `hour`), it also gives `activity`: the events in each interval. The range is `window_days` (1 to 365, default 30) back from the time of the request or from `as_of`, or `window_seconds`, as in [Trends](#trends). `contains` is a value search on the `actor` values, with 2 to 128 characters. It gives the users that contain the text, in any case, from all users and not only the 32 with the most events. The counts use the same filters as the `actor` counts. It gives at most 32 values, and `more` is `true` when more users contain the text. It gives no `entity_type`, `action` or `activity`. `contains` with `interval` gives 422. |
 | GET | `/api/v1/audit/export.csv` | `can_export` | The audit log as CSV, with the same filters. A file larger than `JAVV_EXPORT_MAX_ROWS` rows gets 413. |
 | GET | `/api/v1/images` | session | The running images: the images of the last committed inventory. It also shows images with no findings. If JAVV has no committed inventory, `inventory` is `null`. The severity counts of an image count findings, as the counts of a scan in `/images/timeline` do. An image that JAVV scanned before release 0.9.5 counts the entries of the scanner report until its next scan. |
@@ -537,6 +537,7 @@ state. With a time in the past, JAVV builds the state at that time from the hist
   recorded fields apply as usual. A group by `image_repo` works.
 - The CSV and VEX exports of findings get 501. A report (`POST /api/v1/reports`) can use a past
   `as_of_t`.
+- The findings of hosts get 501 too. They show only the current state.
 - The audit log and the failed pushes end their window at that time.
 - `present=false` can show a finding whose last scan the retention deleted. In such a row,
   `last_seen_at` and the `last_scan_` fields are `null`. When the row has paths
@@ -626,6 +627,69 @@ request. With `window_seconds`, a push that leaves the range during your read is
   again.
 - `retirement_mode`: `manual` or `auto` for a retired cluster, else `null`. A manual
   retirement revoked the tokens. To bring the cluster back, make a new token.
+
+### Hosts: read
+
+These endpoints give the vulnerabilities of the hosts of a cluster, such as the nodes of Kubernetes.
+You must have a session only, and `cluster_id` is necessary. A time in the past in `as_of` gets 501.
+
+| Method | Path | Access | What it does |
+|---|---|---|---|
+| GET | `/api/v1/hosts/findings` | session | One page of the findings, with a cursor ([Read a list page by page](#read-a-list-page-by-page)). `size` is 1 to 500, default 50. `sort` is `severity_rank`, `first_seen_at`, `cvss` or `epss`, and `order` is `desc` (default) or `asc`. `keep_open` is the one of `GET /api/v1/findings`. |
+| GET | `/api/v1/hosts/findings/facets` | session | The count of findings for each value of a field, for each scanner. `fields` is one or more of `severity`, `scanner`, `fixable`, `kev`, `host_id`, `host_group` and `source_package`. Each field gives the 32 largest values. The counts of `host_id`, `host_group` and `source_package` leave out the filter on the same field. `contains` (2 to 128 characters) is a value search on one of these three fields. It gives at most 32 values, and `more` tells if there are more. |
+| GET | `/api/v1/hosts/findings/groups` | session | The findings in groups, page by page with a cursor. `by` is `cve_id`, `source_package`, `host_id` or `host_group`. Each group has its findings in `count`, the findings of each scanner in `by_scanner`, and the number of its hosts in `hosts`. Above 3,000 hosts, `hosts` is an estimate. |
+
+**What a row is.** One row is one vulnerability in one source package on one host, for one scanner.
+A scanner reports a finding for each installed package. `packages` lists the installed packages of
+the row with their versions, and `package_count` is their number. Next to `total`, a page gives the
+sum of all `package_count` values.
+
+Do not add the rows of hosts to the findings of images: they count
+different things. The rows do not show the triage yet.
+
+**Which hosts count.** Each scanner has its own list of hosts:
+
+- The hosts of its newest complete scan cycle
+  ([Close a scan cycle of hosts](#close-a-scan-cycle-of-hosts)). When the scanner did not scan one of
+  these hosts, the host shows the findings of its last scan.
+- Each host with a later scan.
+- Before the end of the first cycle, each host with a scan.
+
+A host that is not in the newest cycle left the cluster, so its findings do not count. When the host
+comes back, its findings are there again, with the same `first_seen_at`.
+
+These filters apply to the three endpoints:
+
+| Filter | What it selects |
+|---|---|
+| `severity`, `cve_id`, `host_id`, `host_group`, `source_package` | The rows with one of the values. Give the parameter one time for each value. Each filter takes at most 32 values. `host_id` is the name of the host, and `host_group` is its node pool. |
+| `package_name` | The rows with an installed package of that name. It also takes at most 32 values. |
+| `scanner` | The rows of one scanner |
+| `kev`, `fixable` | `true` or `false` |
+| `present` | `true` (default): the findings in the last scan of the host. `false`: the findings that are gone. |
+| `new_within_days`, `new_within_seconds` | The findings first seen in the range, as on `GET /api/v1/findings` |
+| `q` | 2 to 128 characters. It finds the rows where `cve_id`, `host_id`, `host_group`, `source_package` or the name of an installed package contains the text, in any case. |
+
+- `severity`, `cve_id`, `host_id`, `host_group`, `source_package`, `package_name` and `scanner` have an
+  `exclude_` form. It leaves out the rows with one of its values. A filter and its `exclude_` form do
+  not go together, and `new_within_days` and `new_within_seconds` do not go together. Each of these
+  pairs gets 422.
+- A host with no node pool has `null` in `host_group`. The counts and the groups of `host_group` leave
+  out its rows.
+- The rows of a walk with `cursor` do not change. But when a host leaves the cluster during the walk,
+  the next pages do not show its rows.
+
+Each read writes one `host read` line to the log:
+
+| Field | What it gives |
+|---|---|
+| `read` | `page`, `facets` or `groups` |
+| `cluster_id`, `hosts` | The cluster, and the number of its hosts in the read |
+| `rows`, `values` or `groups` | The size of the result |
+| `total_ms` | The time of the full read |
+| `hosts_ms` | The time to find the hosts in the cluster |
+| `open_ms` | The time to open the search of a first page |
+| `search_ms` | The time of the search |
 
 ### Findings: triage and decisions
 
@@ -947,7 +1011,8 @@ entry, and it counts the finding one time.
 
 `POST /api/v1/ingest/host` accepts the scan of one host from one scanner, as JSON. The body can have
 `Content-Encoding: gzip`. [Push the scan of a host](INGEST-CONTRACT.md#push-the-scan-of-a-host) gives
-the fields and an example. No other endpoint gives the data of the hosts yet, and no screen shows it.
+the fields and an example. [Hosts: read](#hosts-read) gives the findings of the hosts. No screen shows
+them yet.
 
 The backend does the checks of [Ingest a scan](#ingest-a-scan), in the same order and with the same
 limits. Only the scope is different: the token needs `push:hosts`. The endpoints share the rate
@@ -1147,6 +1212,7 @@ These reads have no tool. `test_mcp_read_coverage.py` fails when a new `GET` rou
 | `/api/v1/scan-scope` | It is the route of the scanner token. `read_settings` with kind `scan_scope` reads the same scope. |
 | `/api/v1/dashboards/roles` | It gives the role list of the share dialog of a dashboard. |
 | `/api/v1/reports/{report_id}`, `/api/v1/reports/{report_id}/download` | They give the state and the file of an export report. |
+| `/api/v1/hosts/findings`, `/api/v1/hosts/findings/facets`, `/api/v1/hosts/findings/groups` | The tools for the hosts do not exist yet. |
 | `/api/v1/findings/export.csv`, `/api/v1/findings/export.vex`, `/api/v1/audit/export.csv`, `/api/v1/contributors/export.csv`, `/api/v1/decisions/approvals/export.csv`, `/api/v1/dashboards/export.ndjson` | They give an export file. The tool of the same list reads the same rows. |
 
 **The write tools.** Each write tool calls the function of one route, with the principal `mcp:<name>` and only the permissions of the token level. Before the call, it runs the permission check of the route. The route then does all its own checks, and it writes its own audit rows with the actor `mcp:<name>`. For example, a `write` token cannot set the state `risk_accepted`. With `set_triage` and `bulk_triage`, it cannot change the state of a finding with an accepted risk. But a `not_affected` decision for a smaller scope has precedence over a risk accept for a larger scope, as on the screens. For example, a `not_affected` decision for one image has precedence over a risk accept for the cluster.

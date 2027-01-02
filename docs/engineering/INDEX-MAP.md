@@ -223,7 +223,12 @@ does not replace the record of a scan, because the rows had the first one. It re
   one cycle, the host has two records. The record with `state: scanned` counts more, then the one with the newest
   `ingested_at`. So a count of the records can be too high. Count the values of `host_id`.
 - **A host with no scan in the newest cycle** keeps its open rows in `javv-host-findings`, with `present: true`. They are from
-  its last scan. Issue 1461 decides what a read shows for them.
+  its last scan, and the reads show them.
+- **The hosts in the cluster** (`query/hosts.py`, issue 1461), for each scanner: the hosts with a record whose `scan_order`
+  is the one of the newest `kind: run` record, or larger. With no `kind: run` record, each host with `state: scanned`
+  counts. Each read of the host findings gets these names first, and then takes the rows of these hosts only.
+- **A scanner that stopped for longer than the `retention_days`** has no record here. Then the reads show no host and no
+  finding of this scanner, and its rows stay in `javv-host-findings`. The next scan shows them again.
 ```
 @timestamp        date          scan time
 ingested_at       date          SERVER-stamped append time - the retention age basis (task F m-4)
@@ -501,6 +506,8 @@ package. The packages of one source share their vulnerabilities, so one row list
 
 - **How to read it:** the state of a host at T is the rows with `kind: finding`, `present: true` and
   `valid_from <= T < valid_to`. The state of now is the open rows (`valid_to` = `9999-12-31`).
+- **A host that left the cluster** keeps its open rows with `present: true`, and no job writes them (issue 1461). So a
+  read must also have a filter on the hosts in the cluster. `query/host_findings.py` is the reader.
 - **The `_id` of an open row is its `finding_key`:** hash(cluster_id + host_id + scanner + cve_id + source_package).
   The versions of the packages are not in the key. So a package update keeps the row, its triage and its first seen
   time. A new node with the name of an old one keeps the rows of the old one.
