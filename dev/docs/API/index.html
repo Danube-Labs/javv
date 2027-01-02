@@ -1512,6 +1512,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Hosts: read">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-list-of-the-hosts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The list of the hosts
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-scans-of-one-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The scans of one host
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2160,6 +2188,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Hosts: read">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-list-of-the-hosts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The list of the hosts
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-scans-of-one-host" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The scans of one host
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2799,17 +2855,17 @@ a hyphen.</p>
 <tr>
 <td>Cursor</td>
 <td><code>{"data": [...], "next_cursor": "...", "total": {"value": N, "relation": "eq"}}</code></td>
-<td><code>/findings</code>, <code>/hosts/findings</code>, <code>/audit</code>, <code>/scanners/ingest-failures</code></td>
+<td><code>/findings</code>, <code>/hosts/findings</code>, <code>/hosts/scans</code>, <code>/audit</code>, <code>/scanners/ingest-failures</code></td>
 </tr>
 <tr>
 <td>Offset: <code>size</code> and <code>offset</code></td>
 <td><code>{"&lt;name&gt;": [...], "total": N}</code></td>
-<td><code>/decisions</code> (<code>decisions</code>), <code>/decisions/approvals</code> (<code>approvals</code>), <code>/admin/users</code> (<code>users</code>), <code>/admin/tokens</code> (<code>tokens</code>), <code>/admin/mcp-tokens</code> (<code>tokens</code>)</td>
+<td><code>/hosts</code> (<code>hosts</code>), <code>/decisions</code> (<code>decisions</code>), <code>/decisions/approvals</code> (<code>approvals</code>), <code>/admin/users</code> (<code>users</code>), <code>/admin/tokens</code> (<code>tokens</code>), <code>/admin/mcp-tokens</code> (<code>tokens</code>)</td>
 </tr>
 <tr>
 <td>None</td>
 <td><code>{"&lt;name&gt;": [...]}</code></td>
-<td><code>/contributors</code> (<code>leaderboard</code>), <code>/images</code> (<code>images</code>), <code>/images/timeline</code> (<code>events</code>), <code>/findings/top-components</code> (<code>components</code>), <code>/findings/top-images</code> (<code>images</code>), <code>/findings/top-values</code> (<code>values</code>), <code>/clusters</code> (<code>clusters</code>), <code>/views</code> (<code>views</code>), <code>/dashboards</code> (<code>dashboards</code>), <code>/dashboards/roles</code> (<code>roles</code>), <code>/notifications</code> (<code>items</code>), <code>/admin/jobs</code> (<code>jobs</code>), <code>/admin/roles</code> (<code>roles</code>), <code>/admin/snapshots</code> (<code>snapshots</code>), <code>/scanners/provenance</code> (<code>scanners</code>), <code>/scanners/freshness</code> (<code>scanners</code>)</td>
+<td><code>/contributors</code> (<code>leaderboard</code>), <code>/images</code> (<code>images</code>), <code>/images/timeline</code> (<code>events</code>), <code>/findings/top-components</code> (<code>components</code>), <code>/findings/top-images</code> (<code>images</code>), <code>/findings/top-values</code> (<code>values</code>), <code>/hosts/findings/top-hosts</code> (<code>hosts</code>), <code>/clusters</code> (<code>clusters</code>), <code>/views</code> (<code>views</code>), <code>/dashboards</code> (<code>dashboards</code>), <code>/dashboards/roles</code> (<code>roles</code>), <code>/notifications</code> (<code>items</code>), <code>/admin/jobs</code> (<code>jobs</code>), <code>/admin/roles</code> (<code>roles</code>), <code>/admin/snapshots</code> (<code>snapshots</code>), <code>/scanners/provenance</code> (<code>scanners</code>), <code>/scanners/freshness</code> (<code>scanners</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -3534,7 +3590,7 @@ request. With <code>window_seconds</code>, a push that leaves the range during y
   retirement revoked the tokens. To bring the cluster back, make a new token.</li>
 </ul>
 <h3 id="hosts-read">Hosts: read<a class="headerlink" href="#hosts-read" title="Permanent link">&para;</a></h3>
-<p>These endpoints give the vulnerabilities of the hosts of a cluster, such as the nodes of Kubernetes.
+<p>These endpoints give the hosts of a cluster, such as the nodes of Kubernetes, and their vulnerabilities.
 You must have a session only, and <code>cluster_id</code> is necessary. Each endpoint takes <code>as_of</code>.</p>
 <table>
 <thead>
@@ -3546,6 +3602,24 @@ You must have a session only, and <code>cluster_id</code> is necessary. Each end
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>GET</td>
+<td><code>/api/v1/hosts</code></td>
+<td>session</td>
+<td>One page of the hosts, with their state and their counts (<a href="#the-list-of-the-hosts">The list of the hosts</a>). <code>size</code> is 1 to 500, default 50, and <code>offset</code> is 0 to 65536. <code>sort</code> is <code>severity</code> (default), <code>host_id</code>, <code>host_group</code> or <code>last_scan_at</code>, and <code>order</code> is <code>desc</code> (default) or <code>asc</code>.</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/v1/hosts/facets</code></td>
+<td>session</td>
+<td>The number of hosts for each value of a field. <code>fields</code> is one or more of <code>host_group</code>, <code>os</code>, <code>kernel</code>, <code>state</code>, <code>scanner</code>, <code>stale</code> and <code>restart_needed</code>. Each field gives the 32 largest values. The counts of <code>host_group</code>, <code>os</code> and <code>kernel</code> leave out the filter on the same field. <code>contains</code> (2 to 128 characters) is a value search on one of these three fields. It gives at most 32 values, and <code>more</code> tells if there are more.</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/v1/hosts/scans</code></td>
+<td>session</td>
+<td>The scans of one host, from the newest to the oldest, with a cursor (<a href="#the-scans-of-one-host">The scans of one host</a>). <code>host_id</code> is necessary, and <code>scanner</code> is optional. <code>size</code> is 1 to 500, default 50.</td>
+</tr>
 <tr>
 <td>GET</td>
 <td><code>/api/v1/hosts/findings</code></td>
@@ -3564,9 +3638,15 @@ You must have a session only, and <code>cluster_id</code> is necessary. Each end
 <td>session</td>
 <td>The findings in groups, page by page with a cursor. <code>by</code> is <code>cve_id</code>, <code>source_package</code>, <code>host_id</code> or <code>host_group</code>. Each group has its findings in <code>count</code>, the findings of each scanner in <code>by_scanner</code>, and the number of its hosts in <code>hosts</code>. With some thousands of hosts, <code>hosts</code> can be wrong by a small number.</td>
 </tr>
+<tr>
+<td>GET</td>
+<td><code>/api/v1/hosts/findings/top-hosts</code></td>
+<td>session</td>
+<td>The hosts with the most critical findings, then high, medium and low findings. The order adds the findings of the two scanners. It gives at most 100 hosts. A host with none of the four is not in the list. Each row has <code>host_id</code> and, for each scanner, its counts in <code>severity_by_scanner</code>.</td>
+</tr>
 </tbody>
 </table>
-<p><strong>What a row is.</strong> One row is one vulnerability in one source package on one host, for one scanner.
+<p><strong>What a row of the findings is.</strong> One row is one vulnerability in one source package on one host, for one scanner.
 A scanner reports a finding for each installed package. <code>packages</code> lists the installed packages of
 the row with their versions, and <code>package_count</code> is their number. Next to <code>total</code>, a page gives the
 sum of all <code>package_count</code> values.</p>
@@ -3581,7 +3661,7 @@ different things. The rows do not show the triage yet.</p>
 </ul>
 <p>A host that is not in the newest cycle left the cluster, so its findings do not count. When the host
 comes back, its findings are there again, with the same <code>first_seen_at</code>.</p>
-<p><strong>A past time.</strong> With a past <code>as_of</code>, the three endpoints show the hosts and the findings of that time.
+<p><strong>A past time.</strong> With a past <code>as_of</code>, the endpoints show the hosts and the findings of that time.
 A host that left the cluster later is in the answer. The newest cycle is then the newest one that
 ended up to that time. These rules are different from a read now:</p>
 <ul>
@@ -3595,9 +3675,11 @@ ended up to that time. These rules are different from a read now:</p>
   counts one time.</li>
 <li>A push that runs now, or that stopped, makes a copy of each finding that it changed. When the hosts
   of the read have more than 65,535 such copies for that time, the read gets 503 with <code>Retry-After: 5</code>.
-  Without this limit, its counts can be wrong. Of the filters, only <code>scanner</code> makes this number smaller.</li>
+  Without this limit, its counts can be wrong. Of the filters of the findings, only <code>scanner</code> makes this number
+  smaller. In the list of the hosts, the filters make it smaller too. Each order but <code>severity</code> counts only the hosts
+  of the page.</li>
 </ul>
-<p>These filters apply to the three endpoints:</p>
+<p>These filters apply to the endpoints of the findings:</p>
 <table>
 <thead>
 <tr>
@@ -3657,7 +3739,7 @@ ended up to that time. These rules are different from a read now:</p>
 <tbody>
 <tr>
 <td><code>read</code></td>
-<td><code>page</code>, <code>facets</code> or <code>groups</code></td>
+<td><code>page</code>, <code>facets</code>, <code>groups</code>, <code>top_hosts</code>, <code>list</code>, <code>list_facets</code> or <code>scans</code></td>
 </tr>
 <tr>
 <td><code>cluster_id</code>, <code>hosts</code></td>
@@ -3676,17 +3758,25 @@ ended up to that time. These rules are different from a read now:</p>
 <td>The time to find the hosts in the cluster</td>
 </tr>
 <tr>
+<td><code>records_ms</code></td>
+<td>For <code>list</code> and <code>list_facets</code>: the time to read the newest record of each host</td>
+</tr>
+<tr>
 <td><code>open_ms</code></td>
-<td>The time to open the search of a first page</td>
+<td>The time to open the search of a first page. The top hosts and the list by <code>severity</code> also have it.</td>
 </tr>
 <tr>
 <td><code>search_ms</code></td>
 <td>The time of the search</td>
 </tr>
+<tr>
+<td><code>order_ms</code>, <code>counts_ms</code></td>
+<td>For <code>list</code> and <code>top_hosts</code>, in place of <code>search_ms</code>: the time to put the hosts in order, and the time to count their findings</td>
+</tr>
 </tbody>
 </table>
-<p>A read at a past time writes one <code>past-time read</code> line in place of it. <code>read</code> is then <code>host_page</code>,
-<code>host_facets</code> or <code>host_groups</code>. The line has the same fields, and these ones:</p>
+<p>A read at a past time writes one <code>past-time read</code> line in place of it. <code>read</code> is then the same word
+after <code>host_</code>, for example <code>host_page</code> or <code>host_list</code>. The line has the same fields, and these ones:</p>
 <table>
 <thead>
 <tr>
@@ -3714,6 +3804,117 @@ ended up to that time. These rules are different from a read now:</p>
 </tbody>
 </table>
 <p>A read that gets the 503 writes the warning <code>past-time read of hosts refused</code>.</p>
+<h4 id="the-list-of-the-hosts">The list of the hosts<a class="headerlink" href="#the-list-of-the-hosts" title="Permanent link">&para;</a></h4>
+<p>A host has one row in <code>GET /api/v1/hosts</code>, also when two scanners know it:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it gives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>host_id</code>, <code>host_group</code></td>
+<td>The name of the host and its node pool</td>
+</tr>
+<tr>
+<td><code>os</code>, <code>kernel</code></td>
+<td>The system, and the kernel that runs</td>
+</tr>
+<tr>
+<td><code>restart_needed</code></td>
+<td><code>true</code> when a newer kernel is installed than <code>kernel</code>. <code>null</code> when no scan of this kernel told it.</td>
+</tr>
+<tr>
+<td><code>last_scan_at</code></td>
+<td>The newest scan of the scanners in <code>by_scanner</code></td>
+</tr>
+<tr>
+<td><code>by_scanner</code></td>
+<td>For each scanner that knows the host: <code>state</code>, <code>reason</code>, <code>last_scan_at</code>, <code>stale</code> and <code>counts</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>state</code> is <code>scanned</code>, <code>not_scanned</code> or <code>not_supported</code>. It comes from the newest record of the
+  scanner. <code>reason</code> tells why there is no scan.</li>
+<li><code>stale</code> is <code>true</code> when the last scan is older than <code>freshness_days</code>
+  (<a href="../CONFIGURATION/#staleness">Staleness</a>). At a past time, it is the age at that time, with the
+  setting of now.</li>
+<li><code>host_group</code>, <code>os</code> and <code>kernel</code> come from the newest record that has the value, of all scanners. The
+  filter <code>scanner</code> does not change them.</li>
+<li><code>counts</code> has <code>crit</code>, <code>high</code>, <code>med</code>, <code>low</code>, <code>negligible</code>, <code>unknown</code>, <code>total</code>, <code>fixable</code> and
+  <code>package_count</code>. They are the findings that <code>GET /api/v1/hosts/findings</code> gives.</li>
+<li><strong>No scan is not 0 findings.</strong> A host with a clean scan has 0 in <code>counts</code>. When JAVV knows no scan of
+  the host by this scanner, <code>counts</code> is <code>null</code>.</li>
+<li><strong>A host with no scan in the newest cycle</strong> keeps the counts of its last scan.</li>
+<li><code>last_scan_at</code> and <code>stale</code> are <code>null</code> when JAVV has no record of a scan. This is also the case when
+  the retention deleted the record. The findings stay, so a host with findings keeps its counts.</li>
+<li>A scan that arrived after a newer one (<code>late</code>) changed no finding. So it does not count as the last
+  scan.</li>
+<li>A second scan in the same cycle replaces the record of the host. For a time between the two scans,
+  <code>last_scan_at</code> is the scan before them, or <code>null</code>. With <code>null</code> and no findings, <code>counts</code> is <code>null</code> too.</li>
+<li>With <code>sort=severity</code>, the order adds the findings of the scanners. The hosts with no finding come
+  last with <code>desc</code>, and first with <code>asc</code>. In the other orders, a host with no value comes last.</li>
+<li>The pages come from separate requests. Thus a new scan between two requests can move a host to
+  another page.</li>
+</ul>
+<p>The list and its filter counts take these filters:</p>
+<table>
+<thead>
+<tr>
+<th>Filter</th>
+<th>What it selects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>host_id</code>, <code>host_group</code>, <code>os</code>, <code>kernel</code></td>
+<td>The hosts with one of the values. Give the parameter one time for each value, 32 at most.</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td>The hosts for which one of the scanners has one of the states</td>
+</tr>
+<tr>
+<td><code>scanner</code></td>
+<td>The hosts that this scanner knows. <code>by_scanner</code> then has this scanner only.</td>
+</tr>
+<tr>
+<td><code>stale</code></td>
+<td><code>true</code> or <code>false</code>: the hosts for which one of the scanners has this value</td>
+</tr>
+<tr>
+<td><code>restart_needed</code></td>
+<td><code>true</code> or <code>false</code></td>
+</tr>
+<tr>
+<td><code>q</code></td>
+<td>2 to 128 characters. It finds the hosts where <code>host_id</code>, <code>host_group</code>, <code>os</code> or <code>kernel</code> contains the text, in any case.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>host_id</code>, <code>host_group</code>, <code>os</code>, <code>kernel</code>, <code>state</code> and <code>scanner</code> have an <code>exclude_</code> form. A filter and
+  its <code>exclude_</code> form do not go together, and get 422.</li>
+<li>In the filter counts, <code>count</code> is the number of hosts, and <code>by_scanner</code> has the hosts of each
+  scanner. Most hosts have two scanners. Thus <code>count</code> is not the sum of <code>by_scanner</code>.</li>
+</ul>
+<h4 id="the-scans-of-one-host">The scans of one host<a class="headerlink" href="#the-scans-of-one-host" title="Permanent link">&para;</a></h4>
+<p><code>GET /api/v1/hosts/scans</code> gives a row for each scan cycle of each scanner that knows the host, also
+when nobody scanned it. A host that left the cluster keeps its scans. With a past <code>as_of</code>, the list
+starts at that time.</p>
+<ul>
+<li>Each row has <code>@timestamp</code>, <code>scanner</code>, <code>scan_order</code>, <code>state</code>, <code>reason</code>, <code>host_group</code>, <code>os</code>, <code>kernel</code>,
+  <code>restart_needed</code>, <code>scanner_version</code> and <code>scanner_db_built</code>.</li>
+<li>The counts are <code>crit</code>, <code>high</code>, <code>med</code>, <code>low</code>, <code>negligible</code>, <code>unknown</code>, <code>total</code> and <code>fixable</code>. With no
+  scan, they are <code>null</code>.</li>
+<li><code>report_entries</code> is the number of findings in the report of the scanner.</li>
+<li><code>applied</code> is <code>false</code> for a scan that arrived after a newer one. It did not change the findings.</li>
+<li>When the index of the records rolls over in the middle of a cycle, the cycle can have two rows.</li>
+<li>When a push arrives after the end of its cycle and during your walk, its cycle can show two times.</li>
+</ul>
 <h3 id="findings-triage-and-decisions">Findings: triage and decisions<a class="headerlink" href="#findings-triage-and-decisions" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -4479,7 +4680,7 @@ error. The last step in the line is the one that failed.</p>
 <p><code>POST /api/v1/ingest/host-run</code> accepts the hosts of one scan cycle from one scanner, each with its state.
 The scanner sends it one time, after the last push of the cycle. The body can have
 <code>Content-Encoding: gzip</code>. <a href="../INGEST-CONTRACT/#body-of-the-end-of-a-host-cycle">Body of the end of a host cycle</a>
-gives the fields. No other endpoint gives this data yet, and no screen shows it.</p>
+gives the fields. <a href="#hosts-read">Hosts: read</a> gives the hosts with their states. No screen shows them yet.</p>
 <p>The backend does the checks of <a href="#ingest-a-scan">Ingest a scan</a>, in the same order and with the same
 limits. The token needs <code>push:hosts</code>. The call counts for the rate limit of the token, and a refused call
 gets the same status as a refused push. The answer is 202 with these fields:</p>
@@ -4795,7 +4996,7 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td>They give the state and the file of an export report.</td>
 </tr>
 <tr>
-<td><code>/api/v1/hosts/findings</code>, <code>/api/v1/hosts/findings/facets</code>, <code>/api/v1/hosts/findings/groups</code></td>
+<td><code>/api/v1/hosts</code>, <code>/api/v1/hosts/facets</code>, <code>/api/v1/hosts/scans</code>, <code>/api/v1/hosts/findings</code>, <code>/api/v1/hosts/findings/facets</code>, <code>/api/v1/hosts/findings/groups</code>, <code>/api/v1/hosts/findings/top-hosts</code></td>
 <td>The tools for the hosts do not exist yet.</td>
 </tr>
 <tr>
