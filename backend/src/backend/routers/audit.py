@@ -31,7 +31,6 @@ from backend.query.aggs import cap_value_search, facet_aggregation
 from backend.query.as_of import parse_as_of
 from backend.query.audit import (
     AuditFilters,
-    CursorExpired,
     audit_tenant_query,
     build_actor_search_body,
     build_audit_facets_body,
@@ -41,10 +40,10 @@ from backend.query.search import (
     MAX_FILTER_VALUES,
     FilterValue64,
     FilterValue128,
-    cursor_pit_id,
 )
 from backend.query.trends import pick_window
 from backend.routers.trends import WindowSeconds
+from backend.routers.walks import read_walk_page
 
 router = APIRouter(prefix="/api/v1/audit", tags=["audit"])
 log = structlog.get_logger()
@@ -119,15 +118,9 @@ async def read_audit_log(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     filters = replace(params, finding_key=finding_key, until=until)
-    slot: pit_guard.Slot | None = None  # a cursor-less page opens a fresh PIT and takes a slot
-    if cursor is None:
-        try:
-            slot = pit_guard.acquire(principal.user_id)  # A-m12/#189: bound concurrent PITs
-        except pit_guard.PitCapExceeded as exc:
-            log.warning("PIT cap reached for principal", format="audit_page")
-            raise HTTPException(429, str(exc), headers={"Retry-After": "5"}) from exc
-    try:
-        out = await run_audit_search(
+    return await read_walk_page(
+        principal,
+        lambda: run_audit_search(
             client,
             cluster_id=cluster_id,
             filters=filters,
@@ -137,32 +130,11 @@ async def read_audit_log(
             keep_open=keep_open,
             account_events=holds(principal, "can_manage_users"),
             dashboard_events=holds(principal, "can_manage_settings"),
-        )
-    except CursorExpired as exc:  # A-m1: idled past keep_alive → 410 Gone, restart the walk
-        pit_guard.release(principal.user_id, slot)
-        if cursor is not None:  # the walk's PIT is gone, so its slot is too
-            pit_guard.release_pit(principal.user_id, cursor_pit_id(cursor))
-        raise HTTPException(410, str(exc)) from exc
-    except ValueError as exc:  # tampered/undecodable cursor or bad order — 422, not a 500
-        pit_guard.release(principal.user_id, slot)
-        raise HTTPException(422, str(exc)) from exc
-    except (OSConnectionError, ConnectionTimeout) as exc:  # A-m1: cluster down/slow → 503
-        pit_guard.release(principal.user_id, slot)
-        kind = "timeout" if isinstance(exc, ConnectionTimeout) else "conn"
-        OS_REQUEST_ERRORS.labels(kind).inc()  # M-2 (#220)
-        raise HTTPException(503, "search backend unavailable — retry") from exc
-    except BaseException:
-        pit_guard.release(principal.user_id, slot)
-        raise
-    walk = out["next_cursor"] or cursor
-    pit_guard.settle(
-        principal.user_id,
-        slot,
-        cursor_pit_id(walk) if walk else None,
-        # the final page closed its PIT (D38), unless a continuation asked to keep it
-        ended=out["next_cursor"] is None and not (keep_open and cursor is not None),
+        ),
+        name="audit_page",
+        cursor=cursor,
+        keep_open=keep_open,
     )
-    return out
 
 
 @router.get("/facets")

@@ -22,6 +22,7 @@ from backend.query.search import (
     SearchFilters,
     build_search_body,
     conflicting_filter_pair,
+    cursor_pit_id,
     decode_cursor,
     encode_cursor,
     has_owner_clause,
@@ -299,6 +300,25 @@ def test_overdue_cutoffs_derive_from_the_live_policy() -> None:
     assert cut["low"] == (now - timedelta(days=90)).isoformat()
     edited = overdue_cutoffs(SlaPolicy(critical_days=10), now=now)
     assert edited["critical"] == (now - timedelta(days=10)).isoformat()
+
+
+def test_a_route_refuses_the_cursor_of_another_walk() -> None:
+    """The rows of the hosts have other fields, so the Findings route cannot answer with them."""
+    page = {"pit_id": "pit-1", "search_after": [4, "k"], "sort": "severity_rank", "order": "desc"}
+    of_findings, of_hosts = encode_cursor(**page), encode_cursor(**page, walk="hosts")
+    assert decode_cursor(of_hosts, walk="hosts") == decode_cursor(of_findings)
+    for cursor, walk in ((of_hosts, None), (of_findings, "hosts"), (of_hosts, "other")):
+        with pytest.raises(ValueError, match="invalid cursor"):
+            decode_cursor(cursor, walk=walk)
+    assert cursor_pit_id(of_hosts) == cursor_pit_id(of_findings) == "pit-1"  # closes any walk
+
+
+@pytest.mark.parametrize("payload", ["[]", "1", "null", '"text"'])
+def test_a_cursor_that_is_no_object_is_refused(payload: str) -> None:
+    cursor = base64.urlsafe_b64encode(payload.encode()).decode()
+    for read in (decode_cursor, cursor_pit_id):
+        with pytest.raises(ValueError, match="invalid cursor"):
+            read(cursor)
 
 
 def test_decode_cursor_rejects_decodable_but_tampered_fields() -> None:
