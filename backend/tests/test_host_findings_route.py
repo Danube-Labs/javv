@@ -24,7 +24,7 @@ from backend.models.envelope import HostEnvelope, HostRun
 from backend.query import host_findings
 from backend.query.host_findings import FACET_FIELDS, GROUP_FIELDS, ROW_FIELDS, HostFilters
 from backend.query.hosts import hosts_in_cluster
-from backend.query.search import cursor_pit_id, decode_cursor
+from backend.query.search import cursor_pit_id, decode_cursor, encode_cursor
 from backend.services.host_ingest import ingest_host
 from backend.services.host_run import close_host_run
 from os_env import OS_URL, requires_opensearch
@@ -445,6 +445,25 @@ async def test_a_cluster_whose_hosts_nobody_scanned_has_no_findings(env: Any) ->
     assert groups == {"data": [], "next_cursor": None}
 
 
+async def test_before_its_first_cycle_ends_a_scanner_has_the_hosts_that_it_scanned(
+    client: AsyncOpenSearch,
+) -> None:
+    """The end of a cycle writes the hosts with no scan first. When it stops there, the cycle did
+    not end."""
+    cluster = f"c-hosts-{uuid.uuid4().hex[:8]}"
+    await _write(
+        client,
+        _scan(cluster, "trivy", "a", 1, TODAY, _one()),
+        _cycle(cluster, "trivy", 1, TODAY, a="scanned", b="not_scanned"),
+    )
+    assert await hosts_in_cluster(client, cluster) == {"trivy": ["a", "b"]}
+    index = f"javv-host-scans-{cluster}-000001"
+    end = await client.search(index=index, body={"query": {"term": {"kind": "run"}}})
+    (record,) = end["hits"]["hits"]
+    await client.delete(index=index, id=record["_id"], params={"refresh": "true"})
+    assert await hosts_in_cluster(client, cluster) == {"trivy": ["a"]}
+
+
 # --- the walk -------------------------------------------------------------------------------
 
 
@@ -472,6 +491,20 @@ async def test_a_walk_keeps_its_rows_and_a_host_that_leaves_leaves_it(env: Any) 
     }
 
 
+async def test_new_in_range_ends_at_the_time_of_the_first_page(env: Any, world: World) -> None:
+    """Else a row can leave the range between two pages."""
+    http = await env[0]()
+    new = {"new_within_seconds": 3600 * 24}
+    first = await _get(http, URL, world.cluster, size=1, **new)
+    pit_id, after, sort, order, _, started = decode_cursor(first["next_cursor"], walk="hosts")
+    assert started is not None and NOW < started < datetime.now(UTC)
+    page = {"pit_id": pit_id, "search_after": after, "sort": sort, "order": order, "walk": "hosts"}
+    earlier = encode_cursor(**page, now=LONG_AGO + timedelta(hours=1))
+    second = await _get(http, URL, world.cluster, size=1, **new, cursor=earlier)
+    long_ago = [r for r in world.rows if r["present"] and r["first_seen"] == LONG_AGO]
+    assert second["total"]["value"] == len(long_ago) != first["total"]["value"]
+
+
 async def test_the_search_of_a_walk_ends_with_its_last_page(
     env: Any, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -484,9 +517,6 @@ async def test_the_search_of_a_walk_ends_with_its_last_page(
         second = first["next_cursor"]
         busy = await http.get(URL, params={"cluster_id": world.cluster})
         assert busy.status_code == 429 and busy.headers["Retry-After"]
-        # the time of the first page goes with the walk: "new in range" ends at it
-        *_, started = decode_cursor(second, walk="hosts")
-        assert started is not None
         last = await _get(http, URL, world.cluster, size=500, cursor=second, keep_open="true")
         assert last["next_cursor"] is None
         assert await _pit_alive(client, cursor_pit_id(second))
