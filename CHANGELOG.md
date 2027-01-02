@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.10.5](https://github.com/Danube-Labs/javv/compare/v0.10.4...v0.10.5) (2027-01-02)
+
+
+### Features
+
+* a scanner token has a scope for images, for hosts or for the two ([#1479](https://github.com/Danube-Labs/javv/issues/1479)) ([0ae4d3b](https://github.com/Danube-Labs/javv/commit/0ae4d3b29e19dae8892145333aca3620c8f36952))
+* the API gives the findings of the hosts ([#1488](https://github.com/Danube-Labs/javv/issues/1488)) ([fc115ae](https://github.com/Danube-Labs/javv/commit/fc115ae489ad02c1b4bb8ab1d37f7f4176eb0c73)), refs [#1461](https://github.com/Danube-Labs/javv/issues/1461)
+* the API gives the findings of the hosts at a past time ([#1489](https://github.com/Danube-Labs/javv/issues/1489)) ([fa4cda6](https://github.com/Danube-Labs/javv/commit/fa4cda6b240ff06a62e846047f1cc76c73a44490)), refs [#1461](https://github.com/Danube-Labs/javv/issues/1461)
+* the API gives the list of the hosts ([#1490](https://github.com/Danube-Labs/javv/issues/1490)) ([03ce7aa](https://github.com/Danube-Labs/javv/commit/03ce7aa92cbfc6d238f25ea001c09d86a94504de)), refs [#1461](https://github.com/Danube-Labs/javv/issues/1461)
+* the backend takes the hosts of a scan cycle ([#1481](https://github.com/Danube-Labs/javv/issues/1481)) ([361cab9](https://github.com/Danube-Labs/javv/commit/361cab952c4f8bdabbcc88c3de3e913e8bcf63d3))
+* the backend takes the scan of a host ([#1480](https://github.com/Danube-Labs/javv/issues/1480)) ([a093fe1](https://github.com/Danube-Labs/javv/commit/a093fe1a05e00f52b902457f31ecb514a44b179a))
+* the host findings have their indices and the comparison of a scan ([#1477](https://github.com/Danube-Labs/javv/issues/1477)) ([2c42172](https://github.com/Danube-Labs/javv/commit/2c4217253a72b5b111c5bfc390755e86d42dc930))
+* the window for a new token has a choice for images, hosts or the two ([#1484](https://github.com/Danube-Labs/javv/issues/1484)) ([a393973](https://github.com/Danube-Labs/javv/commit/a3939731ad2e919469d7c654324c2055122d4839))
+
+
+### Bug Fixes
+
+* **deps:** update dependency fastapi to &gt;=0.170,&lt;0.171 ([#1486](https://github.com/Danube-Labs/javv/issues/1486)) ([405c633](https://github.com/Danube-Labs/javv/commit/405c633e3acf4f357afb883996b86cb1b99b47bc))
+* **deps:** update dependency zensical to v0.1.9 ([#1485](https://github.com/Danube-Labs/javv/issues/1485)) ([7210dbb](https://github.com/Danube-Labs/javv/commit/7210dbb89d4650b326d84bd0f8ae2c3bb13698e4))
+
 ## [0.10.4](https://github.com/Danube-Labs/javv/compare/v0.10.3...v0.10.4) (2026-12-30)
 
 
