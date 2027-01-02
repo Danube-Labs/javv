@@ -1,5 +1,5 @@
-"""The findings of the hosts (issue 1461): a page, the filter counts and the groups, now and at a
-past time T.
+"""The findings of the hosts (issue 1461): a page, the filter counts, the groups and the top hosts,
+now and at a past time T.
 
 One row is one vulnerability in one source package on one host, for one scanner
 (`snapshots/host_rows.py`). The two scanners stay apart. `package_count` is the number of installed
@@ -29,11 +29,15 @@ from backend.core.metrics import HOST_PAST_TIME_REFUSED
 from backend.core.settings import get_settings
 from backend.core.step_times import StepTimes
 from backend.query.aggs import (
+    SEVERITY_BUCKETS,
+    TOP_IMAGES_RANK,
+    TOP_IMAGES_SIZE,
     cap_value_search,
     contains_pattern,
     decode_after,
     encode_after,
     facet_aggregation,
+    severity_buckets,
 )
 from backend.query.hosts import MOST_NAMES, hosts_in_cluster
 from backend.query.search import (
@@ -90,6 +94,13 @@ FACET_FIELDS = ("severity", "scanner", "fixable", "kev", *SEARCHABLE_FACETS)
 # the most copies of pushes in work. At one time, a finding has one copy, so this is also the number
 # of their findings. OpenSearch fails a search that gives more values (`search.max_buckets`)
 MOST_COPIES = 65_535
+# the same rank and the same length as the Riskiest images
+TOP_HOSTS_SIZE = TOP_IMAGES_SIZE
+_RANK = {
+    bucket: {"term": {"severity_canonical": severity}}
+    for severity, bucket in SEVERITY_BUCKETS.items()
+    if bucket in TOP_IMAGES_RANK
+}
 _WALK = "hosts"
 _IS_OPEN = {"term": {"valid_to": OPEN_END}}
 
@@ -132,13 +143,20 @@ def _field(name: str) -> str:
     return _FIELD.get(name, name)
 
 
-def _of_scanners(hosts: Mapping[str, list[str]], filters: HostFilters) -> dict[str, list[str]]:
+def of_scanners(hosts: Mapping[str, list[str]], filters: HostFilters) -> dict[str, list[str]]:
     """The hosts of the scanners that the filter keeps."""
     return {
         scanner: names
         for scanner, names in hosts.items()
         if filters.scanner in (None, scanner) and scanner != filters.exclude_scanner
     }
+
+
+def only_hosts(hosts: Mapping[str, list[str]], names: Collection[str]) -> dict[str, list[str]]:
+    """`hosts` with these names only. A scanner with none of them is not a key."""
+    keep = set(names)
+    some = {scanner: [name for name in mine if name in keep] for scanner, mine in hosts.items()}
+    return {scanner: mine for scanner, mine in some.items() if mine}
 
 
 def _of_hosts(
@@ -299,9 +317,67 @@ def build_groups_body(
     }
 
 
+def build_rank_body(
+    rows: list[dict[str, Any]],
+    filters: HostFilters,
+    *,
+    size: int,
+    hosts: int,
+    now: datetime,
+    order: str = "desc",
+) -> dict[str, Any]:
+    """The names of `size` hosts by their critical, then high, medium and low findings. The findings
+    of the two scanners count together for the order only. OpenSearch can divide the search into
+    parts, and each part then keeps its own top hosts only. With `shard_size` for all `hosts`, no
+    part leaves one out, so the order is exact. One pass over the index took 2 times as long."""
+    by = [*({bucket: order} for bucket in _RANK), {"_key": "asc"}]
+    return {
+        "size": 0,
+        "query": _query(rows, filters, now),
+        "aggs": {
+            "hosts": {
+                "terms": {"field": "host_id", "size": size, "shard_size": hosts, "order": by},
+                "aggs": {bucket: {"filter": clause} for bucket, clause in _RANK.items()},
+            }
+        },
+    }
+
+
+def build_counts_body(
+    rows: list[dict[str, Any]], filters: HostFilters, *, hosts: int, now: datetime
+) -> dict[str, Any]:
+    """The counts of each host, for each scanner."""
+    counts = {
+        "severity": {"terms": {"field": "severity_canonical", "size": len(SEVERITY_BUCKETS)}},
+        "fixable": {"filter": {"term": {"fixable": True}}},
+        "package_count": {"sum": {"field": "package_count"}},
+    }
+    by_scanner = {"terms": {"field": "scanner", "size": 4}, "aggs": counts}
+    return {
+        "size": 0,
+        "query": _query(rows, filters, now),
+        "aggs": {
+            "hosts": {
+                "terms": {"field": "host_id", "size": hosts},
+                "aggs": {"by_scanner": by_scanner},
+            }
+        },
+    }
+
+
+def host_counts(by_severity: dict[str, int], fixable: int, package_count: int) -> dict[str, int]:
+    total = sum(by_severity.values())
+    return {
+        **severity_buckets(by_severity),
+        "total": total,
+        "fixable": fixable,
+        "package_count": package_count,
+    }
+
+
 class HostFindings:
-    """The three reads of one cluster, for one request: now, or at the past time `t`. `prefix`
-    isolates index names (tests only)."""
+    """The reads of one cluster, for one request: now, or at the past time `t`. `prefix` isolates
+    index names (tests only)."""
 
     def __init__(
         self,
@@ -323,6 +399,7 @@ class HostFindings:
         self.index = f"{prefix}{HOST_FINDINGS_SERIES}-{cluster_id}"
         # a cursor belongs to its time: a page at another time has other rows
         self.walk = _WALK if t is None else f"{_WALK} {t.astimezone(UTC).isoformat()}"
+        self.now = datetime.now(UTC)
         self.steps = StepTimes()
         self.in_work = 0  # the hosts with a push in work
         self.copied: list[str] = []  # the findings with a copy for `t` from these pushes
@@ -330,23 +407,79 @@ class HostFindings:
     async def _hosts(self) -> dict[str, list[str]]:
         with self.steps.step("hosts"):
             found = await hosts_in_cluster(self.client, self.cluster_id, self.t, prefix=self.prefix)
-        return _of_scanners(found, self.filters)
+        return of_scanners(found, self.filters)
 
     def _rows(self, hosts: Mapping[str, list[str]]) -> list[dict[str, Any]]:
         return _rows(hosts, self.t, self.copied)
 
-    async def _search(self, body: dict[str, Any], pit_id: str | None) -> dict[str, Any]:
+    async def _search(
+        self, body: dict[str, Any], pit_id: str | None, **params: str
+    ) -> dict[str, Any]:
         """The aggregations. `{}` for a cluster with no index (`_open`)."""
         if pit_id is not None:
-            return (await self._search_pit(body, pit_id))["aggregations"]
-        found = await tenant_search(
-            self.client, index=f"{self.index}-*", cluster_id=self.cluster_id, body=body
-        )
+            found = await self._search_pit(body, pit_id, **params)
+        else:
+            found = await tenant_search(
+                self.client,
+                index=f"{self.index}-*",
+                cluster_id=self.cluster_id,
+                body=body,
+                params=params,
+            )
         return found.get("aggregations", {})
 
-    async def _search_pit(self, body: dict[str, Any], pit_id: str) -> dict[str, Any]:
+    async def _search_pit(self, body: dict[str, Any], pit_id: str, **params: str) -> dict[str, Any]:
         pit = {"id": pit_id, "keep_alive": get_settings().search_pit_keep_alive}
-        return await self.client.search(body=tenant_query(self.cluster_id, body) | {"pit": pit})
+        body = tenant_query(self.cluster_id, body) | {"pit": pit}
+        return await self.client.search(body=body, params=params)
+
+    async def _ranked(
+        self,
+        hosts: Mapping[str, list[str]],
+        pit_id: str | None,
+        *,
+        size: int | None = None,
+        order: str = "desc",
+    ) -> list[str]:
+        """The names of the hosts with a finding, in their order (`build_rank_body`). With no
+        `size`, all of them."""
+        names = len({name for of_scanner in hosts.values() for name in of_scanner})
+        if not names:
+            return []
+        body = build_rank_body(
+            self._rows(hosts),
+            self.filters,
+            size=names if size is None else min(size, names),
+            hosts=names,
+            now=self.now,
+            order=order,
+        )
+        only = "aggregations.hosts.buckets.key"  # with 1,000 hosts, the counts are 4 times as large
+        with self.steps.step("order"):
+            found = await self._search(body, pit_id, filter_path=only)
+        return [bucket["key"] for bucket in found.get("hosts", {}).get("buckets", [])]
+
+    async def _counts(
+        self, hosts: Mapping[str, list[str]], pit_id: str | None
+    ) -> dict[str, dict[str, dict[str, int]]]:
+        """host -> scanner -> its counts. A host with no finding of a scanner has no entry."""
+        names = {name for of_scanner in hosts.values() for name in of_scanner}
+        if not names:
+            return {}
+        body = build_counts_body(self._rows(hosts), self.filters, hosts=len(names), now=self.now)
+        with self.steps.step("counts"):
+            found = await self._search(body, pit_id)
+        return {
+            host["key"]: {
+                scanner["key"]: host_counts(
+                    {s["key"]: s["doc_count"] for s in scanner["severity"]["buckets"]},
+                    scanner["fixable"]["doc_count"],
+                    int(scanner["package_count"]["value"]),
+                )
+                for scanner in host["by_scanner"]["buckets"]
+            }
+            for host in found.get("hosts", {}).get("buckets", [])
+        }
 
     async def _open(self) -> str | None:
         """A new PIT. The first scan of a host makes the index. A cluster with cycles in which
@@ -455,7 +588,7 @@ class HostFindings:
     ) -> dict[str, Any]:
         """`{data, next_cursor, total, package_count}`. The rows of a walk do not change. But a host
         that leaves the cluster during a walk of now also leaves its next pages."""
-        pit_id, after, now = "", None, datetime.now(UTC)
+        pit_id, after, now = "", None, self.now
         if cursor is not None:
             pit_id, after, sort, order, _, started = decode_cursor(cursor, walk=self.walk)
             now = started or now
@@ -528,11 +661,11 @@ class HostFindings:
             raise ValueError(f"not facetable (whitelist {FACET_FIELDS}): {bad}")
         if contains is not None and (len(chosen) != 1 or chosen[0] not in SEARCHABLE_FACETS):
             raise ValueError(f"contains needs exactly one field of {SEARCHABLE_FACETS}")
-        now, hosts = datetime.now(UTC), await self._hosts()
+        hosts = await self._hosts()
 
         def body(of_scanner: Mapping[str, list[str]]) -> dict[str, Any]:
             rows = self._rows(of_scanner)
-            return build_facets_body(rows, self.filters, chosen, now=now, contains=contains)
+            return build_facets_body(rows, self.filters, chosen, now=self.now, contains=contains)
 
         async with self._view(hosts) as pit_id:
             with self.steps.step("search"):
@@ -560,7 +693,7 @@ class HostFindings:
                 self.filters,
                 by=by,
                 size=size,
-                now=datetime.now(UTC),
+                now=self.now,
                 after=after,
             )
             with self.steps.step("search"):
@@ -579,3 +712,18 @@ class HostFindings:
         # a full page can have more groups after it. A short page is the end
         more = len(data) == size
         return {"data": data, "next_cursor": encode_after(groups["after_key"]) if more else None}
+
+    async def top_hosts(self) -> dict[str, Any]:
+        """`{hosts}`: at most 100, from the most critical findings to the fewest, then by high,
+        medium and low ones. A host with none of the four is not a row, as on Riskiest images."""
+        hosts = await self._hosts()
+        async with self._view(hosts) as pit_id:
+            names = await self._ranked(hosts, pit_id, size=TOP_HOSTS_SIZE)
+            counts = await self._counts(only_hosts(hosts, names), pit_id)
+        data = [
+            {"host_id": name, "severity_by_scanner": counts[name]}
+            for name in names
+            if any(of[bucket] for of in counts.get(name, {}).values() for bucket in _RANK)
+        ]
+        self._log("top_hosts", hosts, rows=len(data))
+        return {"hosts": data}

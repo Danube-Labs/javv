@@ -73,6 +73,7 @@ NEEDS = NEEDS | {
     "/api/v1/audit/export.csv": _OF_CLUSTER,
     "/api/v1/audit/facets": _OF_CLUSTER,
     "/api/v1/hosts/findings/groups": {"by": "cve_id"},
+    "/api/v1/hosts/scans": {"host_id": "node-0"},
     "/api/v1/images/timeline": {"image_repo": "app-0", "tag": "1"},
     "/api/v1/scanners/ingest-failures": {"scanner": "trivy"},
 }
@@ -95,6 +96,7 @@ READS: dict[str, tuple[str, dict[str, str]]] = {
     "findings, state": (FINDINGS, {"state": "open"}),
     "findings, assignee": (FINDINGS, {"assignee": "alice"}),
     "findings/groups, by assignee": (f"{FINDINGS}/groups", {"by": "assignee"}),
+    "hosts, sort host_id": ("/api/v1/hosts", {"sort": "host_id"}),
     "hosts/findings, gone": (HOST_FINDINGS, {"present": "false"}),
     "hosts/findings, q": (HOST_FINDINGS, {"q": "pkg"}),
 }

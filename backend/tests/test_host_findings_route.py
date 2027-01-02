@@ -1,4 +1,5 @@
-"""The findings of the hosts now: a page, the filter counts and the groups (issue 1461).
+"""The findings of the hosts now: a page, the filter counts, the groups and the top hosts (issue
+1461).
 
 The seed has two clusters with the same host names, hosts that left, hosts that nobody scanned, and
 a cycle in work. A model in memory replays its scans, and each answer must be equal to the model,
@@ -46,6 +47,16 @@ NAMES = {  # as a scanner writes them -> as the filters name them
     "critical": "critical",
     "high": "high",
     "medium": "medium",
+    "low": "low",
+    "negligible": "negligible",
+    "unknown": "unknown",
+}
+
+
+SHORT = {  # a severity -> its name in the counts
+    "critical": "crit",
+    "high": "high",
+    "medium": "med",
     "low": "low",
     "negligible": "negligible",
     "unknown": "unknown",
@@ -290,7 +301,7 @@ def test_each_filter_has_a_case() -> None:
 async def assert_answers(
     http: httpx.AsyncClient, cluster: str, model: list[dict[str, Any]], query: Any, **at: str
 ) -> None:
-    """Each of the three reads gives the rows of `model` that `query` keeps. `at` is the time."""
+    """Each of the four reads gives the rows of `model` that `query` keeps. `at` is the time."""
     query = query | at
     want = [row for row in model if _matches(row, query)]
     pages = await _walk(http, URL, cluster, size=97, **query)
@@ -325,6 +336,40 @@ async def assert_answers(
             hosts[row[by]].add(row["host_id"])
         counts = {bucket["key"]: bucket for bucket in _buckets(want, by)}
         assert data == [counts[key] | {"hosts": len(hosts[key])} for key in sorted(counts)], by
+
+    top = await _get(http, f"{URL}/top-hosts", cluster, **query)
+    assert top == {"hosts": _top_hosts(want)}
+
+
+def _top_hosts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each host with a critical, high, medium or low finding, in the order of these counts."""
+    hosts: dict[str, dict[str, dict[str, int]]] = defaultdict(dict)
+    for row in rows:
+        new = dict.fromkeys((*SHORT.values(), "total", "fixable", "package_count"), 0)
+        counts = hosts[row["host_id"]].setdefault(row["scanner"], new)
+        counts[SHORT[row["severity"]]] += 1
+        counts["total"] += 1
+        counts["fixable"] += row["fixable"]
+        counts["package_count"] += row["package_count"]
+
+    def rank(name: str) -> tuple[int, ...]:
+        each = hosts[name].values()
+        return tuple(sum(c[bucket] for c in each) for bucket in ("crit", "high", "med", "low"))
+
+    names = sorted(
+        (name for name in hosts if any(rank(name))), key=lambda n: (*(-v for v in rank(n)), n)
+    )
+    return [{"host_id": name, "severity_by_scanner": hosts[name]} for name in names]
+
+
+def test_no_part_of_a_search_leaves_a_host_out_of_the_order() -> None:
+    """On a node with more CPUs, OpenSearch divides the search. Each part gives `shard_size` hosts,
+    and a host with some findings in each part is missing from a shorter list. A small store does
+    not divide it, so no answer here shows the fault."""
+    now = datetime.now(UTC)
+    body = host_findings.build_rank_body([], HostFilters(), size=100, hosts=2_000, now=now)
+    terms = body["aggs"]["hosts"]["terms"]
+    assert (terms["size"], terms["shard_size"]) == (100, 2_000)
 
 
 @pytest.mark.parametrize("query", QUERIES, ids=str)
@@ -621,7 +666,12 @@ async def test_a_cursor_of_one_cluster_gives_no_row_of_another(env: Any, world: 
 
 # --- the requests that the routes refuse ----------------------------------------------------
 
-EACH = {URL: {}, f"{URL}/facets": {}, f"{URL}/groups": {"by": "cve_id"}}
+EACH = {
+    URL: {},
+    f"{URL}/facets": {},
+    f"{URL}/groups": {"by": "cve_id"},
+    f"{URL}/top-hosts": {},
+}
 
 
 @pytest.mark.parametrize("url", EACH)
@@ -704,15 +754,25 @@ async def test_each_read_logs_its_size_and_its_steps(
     await _get(http, f"{URL}/groups", world.cluster, by="host_id")
     await _get(http, f"{URL}/groups", world.cluster, by="host_id", scanner="grype")
     await _get(http, URL, "c-hosts-none")
-    page, facets, groups, grype, empty = capture.entries
+    await _get(http, f"{URL}/top-hosts", world.cluster, severity="negligible")
+    await _get(http, f"{URL}/top-hosts", world.cluster, q="src-0")
+    page, facets, groups, grype, empty, none, top = capture.entries
     assert {e["event"] for e in capture.entries} == {"host read"}
     assert {e["log_level"] for e in capture.entries} == {"info"}
-    assert [e["read"] for e in capture.entries] == ["page", "facets", "groups", "groups", "page"]
+    reads = ["page", "facets", "groups", "groups", "page", "top_hosts", "top_hosts"]
+    assert [e["read"] for e in capture.entries] == reads
     assert page["rows"] == sum(_matches(row, {"q": "src-0"}) for row in now)
     assert facets["values"] == 3 and groups["groups"] == len({row["host_id"] for row in now})
     each_host = world.hosts["trivy"] | world.hosts["grype"]
     assert page["hosts"] == groups["hosts"] == len(each_host) and grype["hosts"] == 3
     assert (empty["hosts"], empty["rows"]) == (0, 0)
+    assert none["rows"] == 0 < top["rows"] <= top["hosts"]
+    assert {k for k in top if k.endswith("_ms")} == {
+        "total_ms",
+        "hosts_ms",
+        "order_ms",
+        "counts_ms",
+    }
     steps = {k for k in page if k.endswith("_ms")}
     assert steps == {"total_ms", "hosts_ms", "open_ms", "search_ms"}
     for entry in capture.entries:

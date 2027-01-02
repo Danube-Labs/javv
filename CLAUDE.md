@@ -119,7 +119,8 @@ process before debugging behaviour (`ps -o lstart -p <pid>`), and confirm what i
   backend container and one frontend container, with no CronJob and no second backend for jobs.
   Scanners are the exception: they stay CronJobs in the monitored clusters.
 - **Server-side everything** - never ship raw findings to the client to compute counts; every number/page
-  comes from an OpenSearch aggregation/query.
+  comes from an OpenSearch aggregation/query. One exception (issue 1461, 2027-01-02): the backend filters,
+  sorts and counts the hosts in the list of the hosts, never findings (`.claude/rules/performance.md`).
 - **Multi-tenant by immutable `cluster_id`** - every read/export query carries an explicit `cluster_id`
   filter (enforced in the query layer, never UI-only). Route indices on `cluster_id`, never the
   relabelable `cluster_name`.

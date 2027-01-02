@@ -1,5 +1,5 @@
-"""The findings of the hosts at a past time (issue 1461): the page, the filter counts and the
-groups.
+"""The findings of the hosts at a past time (issue 1461): the page, the filter counts, the groups
+and the top hosts. `test_hosts_route.py` has the list of the hosts at a past time.
 
 The seed has random scan cycles of two scanners, hosts that leave and come back, hosts that nobody
 scanned and cycles that did not end. At each time, a model in memory replays the scans up to then,
@@ -278,7 +278,8 @@ async def test_a_walk_goes_on_while_a_push_ends(env: Any, monkeypatch: pytest.Mo
 async def test_each_search_has_the_filter_for_the_cluster(
     env: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An index has one cluster, so no answer shows a filter that is missing."""
+    """An index has one cluster, so no answer shows a filter that is missing. And the searches of
+    the findings share one PIT: else a push can change the rows between two of them."""
     login, client = env
     http, cluster = await login(), _new_cluster()
     await _with_a_push_in_work(client, monkeypatch, cluster, COPIES + 1)
@@ -287,14 +288,16 @@ async def test_each_search_has_the_filter_for_the_cluster(
 
     async def search(**kw: Any) -> Any:
         queries.append(kw["body"]["query"])
+        assert "pit" in kw["body"] or "host-scans" in kw["index"]
         return await real(**kw)
 
     monkeypatch.setattr(client, "search", search)
     for url, params in EACH.items():
         queries.clear()
         await _get(http, url, cluster, **params, as_of=_at(15).isoformat())
-        # the cycles, the hosts, the marks, the copies, and the rows: for facets, of each scanner
-        assert len(queries) == (6 if url.endswith("/facets") else 5)
+        # the cycles, the hosts, the marks, the copies, and the rows: for facets, of each scanner,
+        # and for the top hosts, their order and their counts
+        assert len(queries) == (6 if url.endswith(("/facets", "/top-hosts")) else 5)
         for query in queries:
             assert query["bool"]["filter"] == [{"term": {"cluster_id": cluster}}]
 
@@ -515,6 +518,7 @@ async def test_a_time_before_the_data_gives_an_empty_answer(env: Any, world: Wor
         assert facets == {"facets": {field: [] for field in FACET_FIELDS}}
         groups = await _get(http, f"{URL}/groups", cluster, by="cve_id", **at)
         assert groups == {"data": [], "next_cursor": None}
+        assert await _get(http, f"{URL}/top-hosts", cluster, **at) == {"hosts": []}
 
 
 # --- what a past time does not have ---------------------------------------------------------

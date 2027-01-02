@@ -238,8 +238,12 @@ NO_TOOL: dict[str, str] = {
     "/api/v1/contributors/export.csv": "an export file: contributors reads the same rows",
     "/api/v1/decisions/approvals/export.csv": "an export file: list_approvals reads the same rows",
     "/api/v1/dashboards/export.ndjson": "an export file: list_dashboards reads the same rows",
+    "/api/v1/hosts": "issue 1465 adds the tools for the hosts",
+    "/api/v1/hosts/facets": "issue 1465 adds the tools for the hosts",
+    "/api/v1/hosts/scans": "issue 1465 adds the tools for the hosts",
     "/api/v1/hosts/findings": "issue 1465 adds the tools for the hosts",
     "/api/v1/hosts/findings/facets": "issue 1465 adds the tools for the hosts",
     "/api/v1/hosts/findings/groups": "issue 1465 adds the tools for the hosts",
+    "/api/v1/hosts/findings/top-hosts": "issue 1465 adds the tools for the hosts",
     "/api/v1/trends/new-findings": "the New findings strip; search_findings reads the same rows",
 }
