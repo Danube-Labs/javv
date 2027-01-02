@@ -71,7 +71,7 @@ remediation bolt, a design brief) move to the matching path under `.deprecated/`
 
 ## `backend/` - the FastAPI service
 
-`backend/src/backend/`: `routers/` (HTTP surface) · `query/` (DSL builders, PIT guard, as-of dispatch) ·
+`backend/src/backend/`: `routers/` (HTTP surface) · `query/` (DSL builders, PIT guard, as-of dispatch, the hosts in a cluster and their findings) ·
 `repositories/` (bulk helper with backoff) · `services/` (watermarks, scan-orders, the push of an image and of a host, the hosts of a scan cycle) · `models/` ·
 `core/` (settings - validated at boot, logging shim, metrics) · `auth/` + `tenancy/` (sessions,
 capabilities, the always-applied `cluster_id` filter) · `triage/` · `decisions/` · `sla/` ·

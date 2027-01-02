@@ -91,6 +91,21 @@ REGISTRY: tuple[ListEndpoint, ...] = (
         why="DOCUMENTED EXCEPTION: cursor-paged but carries no total — composite-agg paging "
         "cannot cheaply produce one, so 'cursor implies three keys' does not hold.",
     ),
+    ListEndpoint(
+        path=f"/api/v1/hosts/findings?cluster_id={EMPTY_CLUSTER}&size=1",
+        route_path="/api/v1/hosts/findings",
+        family=CURSOR,
+        list_key="data",
+        total=WRAPPED,
+    ),
+    ListEndpoint(
+        path=f"/api/v1/hosts/findings/groups?cluster_id={EMPTY_CLUSTER}&by=cve_id&size=1",
+        route_path="/api/v1/hosts/findings/groups",
+        family=CURSOR,
+        list_key="data",
+        total=ABSENT,
+        why="the same exception as `/findings/groups`.",
+    ),
     # offset-paged (size/offset): named key, total already unwrapped to a plain number
     ListEndpoint(
         path=f"/api/v1/decisions/approvals?cluster_id={EMPTY_CLUSTER}&size=1",
@@ -265,6 +280,7 @@ EXEMPT_GET_ROUTES: dict[str, str] = {
     "/api/v1/trends/ingest-failures": "series keyed by scanner, not a list envelope",
     "/api/v1/trends/new-findings": "series keyed by severity, not a list envelope",
     "/api/v1/findings/facets": "aggregation buckets, own shape",
+    "/api/v1/hosts/findings/facets": "aggregation buckets, own shape",
     "/api/v1/audit/facets": "aggregation buckets, own shape",
     "/api/v1/findings/export.csv": "CSV stream",
     "/api/v1/audit/export.csv": "CSV stream",

@@ -26,14 +26,11 @@ from typing import Annotated, Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from opensearchpy.exceptions import ConnectionError as OSConnectionError
-from opensearchpy.exceptions import ConnectionTimeout
 
 from backend.auth.principal import Principal, get_current_principal
 from backend.core.identifiers import ClusterId
-from backend.core.metrics import OS_REQUEST_ERRORS, SLA_CLOCK_MISSING
+from backend.core.metrics import SLA_CLOCK_MISSING
 from backend.core.settings import get_settings
-from backend.query import pit_guard
 from backend.query.aggs import (
     build_composite_body,
     build_facets_body,
@@ -51,17 +48,16 @@ from backend.query.as_of import AsOfTReader, AsOfTUnavailable, as_of_t_reader, p
 from backend.query.pit import images_for_inventory_run, latest_committed_inventory
 from backend.query.search import (
     MAX_FILTER_VALUES,
-    CursorExpired,
     FilterValue64,
     FilterValue128,
     FilterValue256,
     FilterValue512,
     SearchFilters,
     conflicting_filter_pair,
-    cursor_pit_id,
     run_search,
 )
 from backend.query.trends import EXACT_MAX_SECONDS, EXACT_MIN_SECONDS
+from backend.routers.walks import read_walk_page
 from backend.sla.overdue import compute_overdue, overdue_cutoffs
 from backend.sla.policy import read_sla_policy
 from backend.tenancy.read_path import tenant_search
@@ -387,15 +383,9 @@ async def search_findings(
     # no read-side refresh (audit A-m2/#191): reads observe what's committed; triage writes with
     # refresh=wait_for and ingest refreshes post-merge, so a forced per-read Lucene refresh on the
     # hottest index was belt-and-suspenders that any cheap poll could turn into cluster work.
-    slot: pit_guard.Slot | None = None  # a cursor-less page opens a fresh PIT and takes a slot
-    if cursor is None:
-        try:
-            slot = pit_guard.acquire(principal.user_id)  # A-m12/#189: bound concurrent PITs
-        except pit_guard.PitCapExceeded as exc:
-            log.warning("PIT cap reached for principal", format="findings_page")
-            raise HTTPException(429, str(exc), headers={"Retry-After": "5"}) from exc
-    try:
-        out = await run_search(
+    out = await read_walk_page(
+        principal,
+        lambda: run_search(
             client,
             cluster_id=cluster_id,
             filters=filters,
@@ -405,30 +395,10 @@ async def search_findings(
             cursor=cursor,
             keep_open=keep_open,
             locations=locations,
-        )
-    except CursorExpired as exc:  # A-m1: idled past keep_alive → 410 Gone, restart the walk
-        pit_guard.release(principal.user_id, slot)
-        if cursor is not None:  # the walk's PIT is gone, so its slot is too
-            pit_guard.release_pit(principal.user_id, cursor_pit_id(cursor))
-        raise HTTPException(410, str(exc)) from exc
-    except ValueError as exc:  # tampered/undecodable cursor or bad sort/order — 422, not a 500
-        pit_guard.release(principal.user_id, slot)  # nothing usable to page — free the slot
-        raise HTTPException(422, str(exc)) from exc
-    except (OSConnectionError, ConnectionTimeout) as exc:  # A-m1: cluster down/slow → 503, not 500
-        pit_guard.release(principal.user_id, slot)
-        kind = "timeout" if isinstance(exc, ConnectionTimeout) else "conn"
-        OS_REQUEST_ERRORS.labels(kind).inc()  # M-2 (#220)
-        raise HTTPException(503, "search backend unavailable — retry") from exc
-    except BaseException:
-        pit_guard.release(principal.user_id, slot)
-        raise
-    walk = out["next_cursor"] or cursor
-    pit_guard.settle(
-        principal.user_id,
-        slot,
-        cursor_pit_id(walk) if walk else None,
-        # the final page closed its PIT (D38), unless a continuation asked to keep it
-        ended=out["next_cursor"] is None and not (keep_open and cursor is not None),
+        ),
+        name="findings_page",
+        cursor=cursor,
+        keep_open=keep_open,
     )
     await _decorate_overdue(client, cluster_id, out["data"])
     await _decorate_images_affected(client, cluster_id, out["data"])

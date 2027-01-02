@@ -16,11 +16,11 @@ from typing import Any
 
 import structlog
 from opensearchpy import AsyncOpenSearch
-from opensearchpy.exceptions import NotFoundError, RequestError
+from opensearchpy.exceptions import NotFoundError
 
 from backend.core.settings import get_settings
 from backend.query.aggs import _FACET_TERMS_SIZE, contains_pattern
-from backend.query.search import CursorExpired, decode_cursor, encode_cursor
+from backend.query.search import decode_cursor, encode_cursor, search_pit_page
 from backend.query.trends import range_bounds
 from backend.tenancy.read_path import tenant_query
 
@@ -204,34 +204,18 @@ async def run_audit_search(
     body = audit_tenant_query(
         cluster_id, body, account_events=account_events, dashboard_events=dashboard_events
     )
-    body["pit"] = {"id": pit_id, "keep_alive": keep_alive}
-    try:
-        resp = await client.search(body=body)
-    except NotFoundError as exc:  # the PIT is gone — expired past keep_alive, or a tampered id
-        if opened_here:
-            await client.delete_pit(body={"pit_id": [pit_id]})
-            raise
-        log.info("audit cursor PIT expired — client should restart", cluster_id=cluster_id)
-        raise CursorExpired(
-            f"cursor expired — restart the walk (PIT keep-alive is {keep_alive})"
-        ) from exc
-    except RequestError as exc:  # a decodable cursor OpenSearch rejects (tampered pit_id/fields)
-        if opened_here:
-            await client.delete_pit(body={"pit_id": [pit_id]})
-            raise
-        raise ValueError("invalid cursor") from exc
-    except BaseException:
-        if opened_here:  # reclaim ONLY the PIT we opened — a cursor PIT may still serve a retry
-            await client.delete_pit(body={"pit_id": [pit_id]})
-            log.warning("audit page failed — PIT reclaimed", cluster_id=cluster_id)
-        raise
-
+    resp, more = await search_pit_page(
+        client,
+        pit_id,
+        body,
+        read="audit",
+        cluster_id=cluster_id,
+        opened_here=opened_here,
+        keep_open=keep_open,
+    )
     hits = resp["hits"]["hits"]
-    if len(hits) < size:  # final page — the PIT dies with it (D38), unless the client keeps it
-        if opened_here or not keep_open:  # a first page gave the client no cursor to close it by
-            await client.delete_pit(body={"pit_id": [pit_id]})
-        next_cursor = None
-    else:
+    next_cursor = None
+    if more:
         next_cursor = encode_cursor(
             pit_id=pit_id, search_after=hits[-1]["sort"], sort=_SORT_KEY, order=order
         )

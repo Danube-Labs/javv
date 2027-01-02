@@ -17,8 +17,9 @@ import base64
 import binascii
 import json
 import string
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from dataclasses import fields as dataclass_fields
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -130,26 +131,30 @@ class SearchFilters:
     exclude_tag: list[str] | None = None
 
 
+def exclude_pairs(filters: type) -> list[tuple[str, str]]:
+    """Each filter of a filter class with its `exclude_` side."""
+    names = [f.name for f in dataclass_fields(filters)]
+    return [(n.removeprefix("exclude_"), n) for n in names if n.startswith("exclude_")]
+
+
 # the filters that cannot be sent together: a filter with its exclude_ side, a named owner
 # with "unassigned", and a named tag with "untagged". The findings route, saved views and
 # export settings refuse them with 422 from this one list, so a stored view or a queued export
 # cannot hold what the screen refuses.
 FILTER_PAIRS: tuple[tuple[str, str], ...] = (
-    *(
-        (name.removeprefix("exclude_"), name)
-        for name in SearchFilters.__dataclass_fields__
-        if name.startswith("exclude_")
-    ),
+    *exclude_pairs(SearchFilters),
     ("assignee", "unassigned"),
     ("tag", "untagged"),
     ("new_within_days", "new_within_seconds"),
 )
 
 
-def conflicting_filter_pair(values: Mapping[str, Any]) -> str | None:
+def conflicting_filter_pair(
+    values: Mapping[str, Any], pairs: Iterable[tuple[str, str]] = FILTER_PAIRS
+) -> str | None:
     """The message for the first pair with both sides set, or None. Set means not None, as the
     route reads its query: `unassigned=false` and an empty list are both real values here."""
-    for first, second in FILTER_PAIRS:
+    for first, second in pairs:
         if values.get(first) is not None and values.get(second) is not None:
             return f"{first} and {second} are mutually exclusive"
     return None
@@ -240,6 +245,20 @@ def _new_in_range(filters: SearchFilters, end: datetime) -> dict[str, str]:
         raise ValueError("new in range needs new_within_days or new_within_seconds")
     w = trend_window(filters.new_within_days, filters.new_within_seconds, end)
     return {"gte": w.gte, "lte": w.lte}
+
+
+def contains_any(fields: Iterable[str], text: str) -> dict[str, Any]:
+    """The rows where one of the keyword `fields` contains `text`, in any case. The text of a user
+    never goes into a `query_string`: that is a language of its own. Here, `*` and `?` in the text
+    are plain characters, so a user cannot send a slow pattern.
+
+    The search looks at each term of a field. When that gets too slow, change the mapping to a
+    `wildcard` field or to n-grams (docs/engineering/INDEX-MAP.md)."""
+    escaped = text.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?")
+    should = [
+        {"wildcard": {f: {"value": f"*{escaped}*", "case_insensitive": True}}} for f in fields
+    ]
+    return {"bool": {"should": should, "minimum_should_match": 1}}
 
 
 def build_search_body(
@@ -335,25 +354,8 @@ def build_search_body(
     if mn:
         bool_q["must_not"] = mn
     if filters.q is not None:
-        # contains-match across the identifier fields (M9b slice 4, operator ask). Structured
-        # wildcard clauses — NEVER query_string (DSL injection surface). `*`/`?` in user input
-        # are escaped so a crafted pattern can't go pathological; `case_insensitive` rides the
-        # lc-normalized keywords. COST NOTE: a leading wildcard scans the field's terms — fine
-        # at fleet-scaled MVP size; past that the fix is an INDEX-MAP change (wildcard field
-        # type / n-grams), not a bigger box.
-        escaped = filters.q.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?")
-        pattern = f"*{escaped}*"
-        bool_q["must"] = [
-            {
-                "bool": {
-                    "should": [
-                        {"wildcard": {f: {"value": pattern, "case_insensitive": True}}}
-                        for f in ("cve_id", "image_repo", "namespaces", "assignee", "package_name")
-                    ],
-                    "minimum_should_match": 1,
-                }
-            }
-        ]
+        fields = ("cve_id", "image_repo", "namespaces", "assignee", "package_name")
+        bool_q["must"] = [contains_any(fields, filters.q)]
     body: dict[str, Any] = {
         "size": size,
         "track_total_hits": True,
@@ -373,8 +375,11 @@ def encode_cursor(
     order: str,
     sla_cutoffs: dict[str, str] | None = None,
     now: datetime | None = None,
+    walk: str | None = None,
 ) -> str:
     payload: dict[str, Any] = {"p": pit_id, "a": search_after, "s": sort, "o": order}
+    if walk is not None:
+        payload["w"] = walk
     if sla_cutoffs is not None:
         # freeze the overdue cutoffs with the walk (issue 363): the PIT freezes the docs, so the
         # query must freeze too — a wall-clock cutoff drifting between pages could flip a row's
@@ -388,15 +393,29 @@ def encode_cursor(
     return base64.urlsafe_b64encode(raw.encode()).decode()
 
 
-def decode_cursor(
-    cursor: str,
-) -> tuple[str, list[Any], str, str, dict[str, str] | None, datetime | None]:
+def _cursor_payload(cursor: str) -> dict[str, Any]:
     try:
-        c = json.loads(base64.urlsafe_b64decode(cursor.encode()))
+        payload = json.loads(base64.urlsafe_b64decode(cursor.encode()))
+    except (binascii.Error, json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise ValueError("invalid cursor") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("invalid cursor")
+    return payload
+
+
+def decode_cursor(
+    cursor: str, *, walk: str | None = None
+) -> tuple[str, list[Any], str, str, dict[str, str] | None, datetime | None]:
+    """`walk` is the one that the route reads. The rows of another walk have other fields, so a
+    route refuses its cursor. Findings and the audit log have no name here: their sorts differ."""
+    c = _cursor_payload(cursor)
+    if c.get("w") != walk:
+        raise ValueError("invalid cursor")
+    try:
         pit_id, search_after, sort, order = c["p"], c["a"], c["s"], c["o"]
         sla_cutoffs = c.get("sc")
         now = None if c.get("n") is None else datetime.fromisoformat(c["n"])
-    except (binascii.Error, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("invalid cursor") from exc
     if now is not None and now.tzinfo is None:
         raise ValueError("invalid cursor")
@@ -428,8 +447,61 @@ def decode_cursor(
 
 
 def cursor_pit_id(cursor: str) -> str:
-    """The PIT a findings or audit cursor walks; `ValueError` for a cursor that does not decode."""
-    return decode_cursor(cursor)[0]
+    """The PIT of the cursor of any walk. A cursor that is not valid raises `ValueError`."""
+    return decode_cursor(cursor, walk=_cursor_payload(cursor).get("w"))[0]
+
+
+async def search_pit_page(
+    client: AsyncOpenSearch,
+    pit_id: str,
+    body: dict[str, Any],
+    *,
+    read: str,
+    cluster_id: str,
+    opened_here: bool,
+    keep_open: bool,
+) -> tuple[dict[str, Any], bool]:
+    """(the answer, more pages can follow) for one page of a walk. Each walk of the app reads its
+    pages here. So each one keeps its PIT by the same rules (D38):
+
+    - The PIT ends with the final page, unless a continuation has `keep_open`. A first page gave the
+      client no cursor to close it by, so its PIT ends always.
+    - An error on a page deletes the PIT only when this call opened it (`opened_here`). The PIT of a
+      cursor is the walk of the client: it lives to `keep_alive` for another try.
+
+    `body` has the tenant filter and a `size`. `read` names the walk in the log."""
+    keep_alive = get_settings().search_pit_keep_alive
+    try:
+        resp = await client.search(body=body | {"pit": {"id": pit_id, "keep_alive": keep_alive}})
+    except NotFoundError as exc:  # the PIT expired, or somebody changed its id
+        if opened_here:
+            await client.delete_pit(body={"pit_id": [pit_id]})
+            raise
+        # the route answers with 410. OpenSearch has no PIT to delete
+        log.info("cursor PIT expired — client should restart", read=read, cluster_id=cluster_id)
+        raise CursorExpired(
+            f"cursor expired — restart the search (PIT keep-alive is {keep_alive})"
+        ) from exc
+    except RequestError as exc:  # somebody changed the values in the cursor
+        if opened_here:  # no cursor: the fault is in our query, so it must show
+            await client.delete_pit(body={"pit_id": [pit_id]})
+            raise
+        raise ValueError("invalid cursor") from exc
+    except BaseException:
+        if opened_here:
+            await client.delete_pit(body={"pit_id": [pit_id]})
+            log.warning(
+                "search page failed — PIT reclaimed",
+                read=read,
+                cluster_id=cluster_id,
+                sort=next(iter(body["sort"][0])),
+            )
+        raise
+    if len(resp["hits"]["hits"]) == body["size"]:
+        return resp, True
+    if opened_here or not keep_open:
+        await client.delete_pit(body={"pit_id": [pit_id]})
+    return resp, False
 
 
 async def run_search(
@@ -485,37 +557,20 @@ async def run_search(
         now=now,
     )
     body = tenant_query(cluster_id, body)  # SEC-4 — the only guard on the index-less PIT path
-    body["pit"] = {"id": pit_id, "keep_alive": keep_alive}
     if not locations:
         body["_source"] = {"excludes": ["locations"]}
-    try:
-        resp = await client.search(body=body)
-    except NotFoundError as exc:  # the PIT is gone — expired past keep_alive, or a tampered id
-        if opened_here:  # our just-created PIT vanished — reclaim (near-impossible) and surface
-            await client.delete_pit(body={"pit_id": [pit_id]})
-            raise
-        # a client-owned cursor PIT expired: 410, not 500 — and never reclaim it (already gone)
-        log.info("cursor PIT expired — client should restart", cluster_id=cluster_id)
-        raise CursorExpired(
-            f"cursor expired — restart the search (PIT keep-alive is {keep_alive})"
-        ) from exc
-    except RequestError as exc:  # a decodable cursor OpenSearch rejects (tampered pit_id/fields)
-        if opened_here:  # a server-built query shouldn't 400 — reclaim our PIT and surface as-is
-            await client.delete_pit(body={"pit_id": [pit_id]})
-            raise
-        raise ValueError("invalid cursor") from exc
-    except BaseException:  # transient transport/cluster hiccup (or a cursorless re-raise above)
-        if opened_here:  # reclaim ONLY the PIT we opened — a cursor PIT is the client's walk, let
-            await client.delete_pit(body={"pit_id": [pit_id]})  # it live to keep_alive for a retry
-            log.warning("search page failed — PIT reclaimed", cluster_id=cluster_id, sort=sort)
-        raise
-
+    resp, more = await search_pit_page(
+        client,
+        pit_id,
+        body,
+        read="findings",
+        cluster_id=cluster_id,
+        opened_here=opened_here,
+        keep_open=keep_open,
+    )
     hits = resp["hits"]["hits"]
-    if len(hits) < size:  # final page — the PIT dies with it (D38), unless the client keeps it
-        if opened_here or not keep_open:  # a first page gave the client no cursor to close it by
-            await client.delete_pit(body={"pit_id": [pit_id]})
-        next_cursor = None
-    else:
+    next_cursor = None
+    if more:
         next_cursor = encode_cursor(
             pit_id=pit_id,
             search_after=hits[-1]["sort"],

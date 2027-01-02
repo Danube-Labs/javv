@@ -123,6 +123,15 @@ def test_after_cursor_round_trips_and_rejects_garbage() -> None:
         decode_after("!!not-a-cursor!!")
 
 
+@pytest.mark.parametrize(
+    "after", [{}, {"wrong": "x"}, {"key": 5}, {"key": None}, {"key": ["a"]}, {"key": "a", "b": "c"}]
+)
+def test_an_after_cursor_that_somebody_changed_is_refused(after: dict[str, Any]) -> None:
+    """OpenSearch refuses each of these, and the route then answers with a 500."""
+    with pytest.raises(ValueError, match="invalid cursor"):
+        decode_after(encode_after(after))
+
+
 def test_rail_dims_are_facetable_top_n() -> None:
     # M9b slice 4: namespaces/assignee are capped-with-intent rail dims — top-N by count for
     # the facet rail; their complete enumeration stays on the groups (composite) path.

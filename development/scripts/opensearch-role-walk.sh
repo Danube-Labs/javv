@@ -138,6 +138,31 @@ api GET "/api/v1/findings/facets?cluster_id=$C1" >/dev/null
 api GET "/api/v1/findings/groups?cluster_id=$C1&by=cve_id" >/dev/null
 api GET "/api/v1/findings/top-components?cluster_id=$C1" >/dev/null
 
+step "hosts: one scan, the end of its cycle, and the reads of its findings"
+host_token=$(api POST /api/v1/admin/tokens \
+  "{\"cluster_id\":\"$C1\",\"scanner\":\"trivy\",\"scope\":\"push:hosts\"}" | jq -r .token)
+push_host() {  # push_host PATH: a body on stdin
+  curl -sf -o /dev/null -X POST "$BACKEND/api/v1/ingest/$1" \
+    -H "Authorization: Bearer $host_token" -H 'content-type: application/json' --data-binary @- ||
+    fail "ingest/$1"
+}
+order=$(curl -sf -X POST "$BACKEND/api/v1/scan-runs" -H "Authorization: Bearer $host_token" |
+  jq -r .scan_order)
+cycle=$(jq -nc --arg c "$C1" --argjson order "$order" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  '{schema_version: 1, cluster_id: $c, scanner: "trivy", scan_run_id: "walkhosts1", scan_order: $order,
+    last_seen_at: $now}')
+jq '. + {host_id: "walk-node", findings: [{vuln_id: "CVE-2026-1", source_package: "openssl",
+  package_name: "libssl3", package_version: "3.0.1", severity: "HIGH"},
+  {vuln_id: "CVE-2026-2", source_package: "openssl", package_name: "libssl3",
+  package_version: "3.0.1", severity: "LOW"}]}' <<<"$cycle" | push_host host
+jq '. + {hosts: [{host_id: "walk-node", state: "scanned"}]}' <<<"$cycle" | push_host host-run
+hosts="/api/v1/hosts/findings"
+cursor=$(api GET "$hosts?cluster_id=$C1&size=1" | jq -r '.next_cursor // empty')
+[ -n "$cursor" ] || fail "the first page of the host findings carried no cursor"
+api GET "$hosts?cluster_id=$C1&size=1&cursor=$cursor" >/dev/null
+api GET "$hosts/facets?cluster_id=$C1" >/dev/null
+api GET "$hosts/groups?cluster_id=$C1&by=cve_id" >/dev/null
+
 step "triage: one finding, a bulk, the approvals queue"
 api PATCH "/api/v1/findings/$key/triage" '{"state":"acknowledged","notes":"role walk"}' >/dev/null
 cve=$(jq -r '.data[0].cve_id' <<<"$page")

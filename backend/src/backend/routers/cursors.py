@@ -1,8 +1,9 @@
 """Close a cursor walk early (issue 832): `POST /api/v1/cursors/close`.
 
-A findings or audit walk holds an OpenSearch PIT and one of the caller's PIT slots until its last
-page, or until the PIT's keep-alive ends. A list the user leaves, or a filter that starts a new
-walk, would otherwise hold the slot for the whole horizon; the web app closes the walk here.
+A walk of the findings, the audit log or the findings of the hosts holds an OpenSearch PIT and
+one of the caller's PIT slots until its last page, or until the PIT's keep-alive ends. A list the
+user leaves, or a filter that starts a new walk, would otherwise hold the slot for the whole
+horizon. The web app closes the walk here.
 
 The route only closes a walk that one of the caller's own slots holds (`pit_guard.holds`). Any
 other cursor, another user's, an ended walk's, or one from before a restart, answers the same 204
