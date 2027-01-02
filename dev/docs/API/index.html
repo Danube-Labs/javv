@@ -2773,7 +2773,7 @@ a hyphen.</p>
 </tr>
 <tr>
 <td>501</td>
-<td>The CSV or VEX export of findings got a past <code>as_of</code>. Make a report with <code>as_of_t</code> instead (<a href="#a-past-time-as_of">A past time: <code>as_of</code></a>). The findings of hosts also give 501 for a past <code>as_of</code>.</td>
+<td>The CSV or VEX export of findings got a past <code>as_of</code>. Make a report with <code>as_of_t</code> instead (<a href="#a-past-time-as_of">A past time: <code>as_of</code></a>).</td>
 </tr>
 <tr>
 <td>429</td>
@@ -3437,7 +3437,7 @@ state. With a time in the past, JAVV builds the state at that time from the hist
   recorded fields apply as usual. A group by <code>image_repo</code> works.</li>
 <li>The CSV and VEX exports of findings get 501. A report (<code>POST /api/v1/reports</code>) can use a past
   <code>as_of_t</code>.</li>
-<li>The findings of hosts get 501 too. They show only the current state.</li>
+<li>The findings of hosts take a past <code>as_of</code> too. <a href="#hosts-read">Hosts: read</a> gives the differences.</li>
 <li>The audit log and the failed pushes end their window at that time.</li>
 <li><code>present=false</code> can show a finding whose last scan the retention deleted. In such a row,
   <code>last_seen_at</code> and the <code>last_scan_</code> fields are <code>null</code>. When the row has paths
@@ -3535,7 +3535,7 @@ request. With <code>window_seconds</code>, a push that leaves the range during y
 </ul>
 <h3 id="hosts-read">Hosts: read<a class="headerlink" href="#hosts-read" title="Permanent link">&para;</a></h3>
 <p>These endpoints give the vulnerabilities of the hosts of a cluster, such as the nodes of Kubernetes.
-You must have a session only, and <code>cluster_id</code> is necessary. A time in the past in <code>as_of</code> gets 501.</p>
+You must have a session only, and <code>cluster_id</code> is necessary. Each endpoint takes <code>as_of</code>.</p>
 <table>
 <thead>
 <tr>
@@ -3581,6 +3581,22 @@ different things. The rows do not show the triage yet.</p>
 </ul>
 <p>A host that is not in the newest cycle left the cluster, so its findings do not count. When the host
 comes back, its findings are there again, with the same <code>first_seen_at</code>.</p>
+<p><strong>A past time.</strong> With a past <code>as_of</code>, the three endpoints show the hosts and the findings of that time.
+A host that left the cluster later is in the answer. The newest cycle is then the newest one that
+ended up to that time. These rules are different from a read now:</p>
+<ul>
+<li><code>epss</code> is <code>null</code> in the rows, and <code>sort=epss</code> gets 422. <code>kev</code> applies as usual.</li>
+<li><code>new_within_days</code> and <code>new_within_seconds</code> get 422.</li>
+<li><code>host_group</code> can be a later node pool than the one of that time. JAVV keeps no history of the node pool.</li>
+<li>A <code>cursor</code> of <code>GET /api/v1/hosts/findings</code> belongs to its time. With a different <code>as_of</code>, it gets 422.
+  A <code>cursor</code> of the groups does not hold its time, so send the same <code>as_of</code> with each page.</li>
+<li>A time before the oldest scan record of the cluster gives an empty answer.</li>
+<li>At a time after the start of a push that runs now, a read can show a part of its changes. Each finding
+  counts one time.</li>
+<li>A push that runs now, or that stopped, makes a copy of each finding that it changed. When the hosts
+  of the read have more than 65,535 such copies for that time, the read gets 503 with <code>Retry-After: 5</code>.
+  Without this limit, its counts can be wrong. Of the filters, only <code>scanner</code> makes this number smaller.</li>
+</ul>
 <p>These filters apply to the three endpoints:</p>
 <table>
 <thead>
@@ -3627,10 +3643,10 @@ comes back, its findings are there again, with the same <code>first_seen_at</cod
   pairs gets 422.</li>
 <li>A host with no node pool has <code>null</code> in <code>host_group</code>. The counts and the groups of <code>host_group</code> leave
   out its rows.</li>
-<li>The rows of a walk with <code>cursor</code> do not change. But when a host leaves the cluster during the walk,
-  the next pages do not show its rows.</li>
+<li>The rows of a walk with <code>cursor</code> do not change. But when a host leaves the cluster during a walk of
+  now, the next pages do not show its rows.</li>
 </ul>
-<p>Each read writes one <code>host read</code> line to the log:</p>
+<p>Each read of now writes one <code>host read</code> line to the log:</p>
 <table>
 <thead>
 <tr>
@@ -3669,6 +3685,35 @@ comes back, its findings are there again, with the same <code>first_seen_at</cod
 </tr>
 </tbody>
 </table>
+<p>A read at a past time writes one <code>past-time read</code> line in place of it. <code>read</code> is then <code>host_page</code>,
+<code>host_facets</code> or <code>host_groups</code>. The line has the same fields, and these ones:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it gives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>as_of</code></td>
+<td>The time of the read</td>
+</tr>
+<tr>
+<td><code>in_work</code></td>
+<td>The number of hosts in the read with a push that runs now, or that stopped</td>
+</tr>
+<tr>
+<td><code>copies</code></td>
+<td>The findings of these hosts that have a copy for that time. The read counts each one time.</td>
+</tr>
+<tr>
+<td><code>in_work_ms</code></td>
+<td>The time to find these pushes and findings</td>
+</tr>
+</tbody>
+</table>
+<p>A read that gets the 503 writes the warning <code>past-time read of hosts refused</code>.</p>
 <h3 id="findings-triage-and-decisions">Findings: triage and decisions<a class="headerlink" href="#findings-triage-and-decisions" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -4821,6 +4866,12 @@ it logs <code>ingest failure not recorded</code> with the <code>failure_id</code
 <td>counter</td>
 <td><code>scanner</code></td>
 <td>Rows that the scans of hosts wrote. A changed row counts two times: the copy of the old row, and the new values.</td>
+</tr>
+<tr>
+<td><code>javv_host_past_time_refused_total</code></td>
+<td>counter</td>
+<td>none</td>
+<td>Reads of hosts at a past time that got 503. The pushes in work had too many copies (<a href="#hosts-read">Hosts: read</a>).</td>
 </tr>
 <tr>
 <td><code>javv_host_run_hosts_total</code></td>
