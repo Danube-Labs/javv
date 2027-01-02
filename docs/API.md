@@ -668,7 +668,7 @@ ended up to that time. These rules are different from a read now:
 - A time before the oldest scan record of the cluster gives an empty answer.
 - At a time after the start of a push that runs now, a read can show a part of its changes. Each finding
   counts one time.
-- When the pushes that run now changed more than 65,536 findings of that time, a read gets 503 with
+- When the pushes that run now changed more than 65,535 findings of that time, a read gets 503 with
   `Retry-After: 5`. Without this limit, its counts can be wrong.
 
 These filters apply to the three endpoints:

@@ -86,8 +86,10 @@ _Q_FIELDS = ("cve_id", "host_id", "host_group", "source_package", "packages.name
 # values, so its counts leave out its own filter, as on Findings
 SEARCHABLE_FACETS = ("host_id", "host_group", "source_package")
 FACET_FIELDS = ("severity", "scanner", "fixable", "kev", *SEARCHABLE_FACETS)
+# the most copies of pushes in work. At one time, a finding has one copy, so this is also the number
+# of their findings. OpenSearch gives no more values (`search.max_buckets`)
+MOST_COPIES = 65_535
 _WALK = "hosts"
-_PAGE = 10_000
 _IS_OPEN = {"term": {"valid_to": OPEN_END}}
 
 
@@ -385,21 +387,19 @@ class HostFindings:
                 *valid_at(self.t),
                 {"range": {"valid_to": {"gte": found["earliest"]["value_as_string"]}}},
             ]
-            body: dict[str, Any] = {
-                "size": _PAGE,
-                "track_total_hits": MOST_NAMES + 1,
+            # `map` takes the keys from the copies. By default, OpenSearch first makes a table of
+            # all keys of the index, again after each push. Pages of hits took 6 times as long
+            keys = {"field": "finding_key", "size": MOST_NAMES, "execution_hint": "map"}
+            body = {
+                "size": 0,
+                "track_total_hits": MOST_COPIES + 1,
                 "query": {"bool": {"filter": copies, "must_not": [_IS_OPEN]}},
-                "sort": [{"finding_key": "asc"}],  # at one time, a finding has one copy
-                "_source": False,
+                "aggs": {"keys": {"terms": keys}},
             }
-            while True:
-                answer = (await self._search_pit(body, pit_id))["hits"]
-                if answer["total"]["value"] > MOST_NAMES:
-                    self._refuse()
-                self.copied += [hit["sort"][0] for hit in answer["hits"]]
-                if len(answer["hits"]) < _PAGE:
-                    return
-                body["search_after"] = answer["hits"][-1]["sort"]
+            answer = await self._search_pit(body, pit_id)
+            if answer["hits"]["total"]["value"] > MOST_COPIES:
+                self._refuse()
+            self.copied = [bucket["key"] for bucket in answer["aggregations"]["keys"]["buckets"]]
 
     def _refuse(self) -> None:
         HOST_PAST_TIME_REFUSED.inc()
@@ -407,7 +407,7 @@ class HostFindings:
             "past-time read of hosts refused",
             cluster_id=self.cluster_id,
             in_work=self.in_work,
-            most_copies=MOST_NAMES,
+            most_copies=MOST_COPIES,
         )
         raise TooManyInWork("too many scans of hosts are in work, so do the request again later")
 

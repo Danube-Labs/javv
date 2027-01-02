@@ -525,8 +525,8 @@ package. The packages of one source share their vulnerabilities, so one row list
   not, it does not see the copies, and the two rows stay.
 - **A read at a past time T counts a finding one time.** While a state row has the mark, an open row can have a copy
   that also counts at T. So the read gets the `finding_key` of each such copy, and leaves out the open rows with these
-  keys. When no copy counts at T, the open row stays. All searches of the read use one PIT of this index. A filter takes
-  at most 65,536 keys. With more, the read answers 503.
+  keys. When no copy counts at T, the open row stays. All searches of the read use one PIT of this index. OpenSearch
+  gives at most 65,535 keys in one answer. With more, the read answers 503.
 - **A push that nobody sends again** ends with the next scan. Some of its changes then start at its own time, and the
   others start at the time of the next scan. Each finding still has one row at each time.
 - **A push with the digest of the last one** changes no row, so the push stops there. This is true only when

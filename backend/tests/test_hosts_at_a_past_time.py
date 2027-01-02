@@ -236,7 +236,6 @@ async def test_a_push_in_work_counts_no_finding_two_times(
     login, client = env
     http, cluster = await login(), _new_cluster()
     pushes = await _with_a_push_in_work(client, monkeypatch, cluster, rows)
-    monkeypatch.setattr(host_findings, "_PAGE", 4)  # more than one page of copies
     for hours in (5, 15, 19.9):
         model = _model(pushes, _at(hours))
         assert len(model) == 80
@@ -273,6 +272,30 @@ async def test_a_walk_goes_on_while_a_push_ends(env: Any, monkeypatch: pytest.Mo
     assert sorted(map(_name, rows)) == sorted(map(_name, _model(pushes, _at(15))))
 
 
+async def test_each_search_has_the_filter_for_the_cluster(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An index has one cluster, so no answer shows a filter that is missing."""
+    login, client = env
+    http, cluster = await login(), _new_cluster()
+    await _with_a_push_in_work(client, monkeypatch, cluster, COPIES + 1)
+    queries: list[Any] = []
+    real = client.search
+
+    async def search(**kw: Any) -> Any:
+        queries.append(kw["body"]["query"])
+        return await real(**kw)
+
+    monkeypatch.setattr(client, "search", search)
+    for url, params in EACH.items():
+        queries.clear()
+        await _get(http, url, cluster, **params, as_of=_at(15).isoformat())
+        # the cycles, the hosts, the marks, the copies, and the rows: for facets, of each scanner
+        assert len(queries) == (6 if url.endswith("/facets") else 5)
+        for query in queries:
+            assert query["bool"]["filter"] == [{"term": {"cluster_id": cluster}}]
+
+
 async def test_a_clock_that_goes_back_counts_no_finding_two_times(
     env: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -303,7 +326,7 @@ async def test_too_many_copies_give_no_answer(env: Any, monkeypatch: pytest.Monk
     opened = _pits(client, monkeypatch)
     at = {"cluster_id": cluster, "as_of": _at(15).isoformat()}
     for most, status in ((20, 200), (19, 503)):
-        monkeypatch.setattr(host_findings, "MOST_NAMES", most)
+        monkeypatch.setattr(host_findings, "MOST_COPIES", most)
         for url, params in EACH.items():
             capture.entries.clear()
             before = REGISTRY.get_sample_value("javv_host_past_time_refused_total") or 0
