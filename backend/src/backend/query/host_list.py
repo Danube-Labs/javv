@@ -9,7 +9,8 @@ The filters, the order and the filter counts are made here, and not by OpenSearc
 exception to `.claude/rules/performance.md`. A host can have two records that count, one of the
 newest complete cycle and one of a later scan, and a search looks at each record alone. So it finds
 a host by its old kernel too. This code compares the records of a host and takes the newest one. It
-loads one small record for each host and scanner, and never a finding.
+loads at most two small records for each host and scanner, the newest one and the one of the last
+scan, and never a finding.
 """
 
 import asyncio
@@ -17,7 +18,7 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from opensearchpy import AsyncOpenSearch, RequestError
 
@@ -68,7 +69,13 @@ SCAN_FIELDS = (
     "report_entries",
     "applied",
 )
-_SCAN_SORT = [{"@timestamp": "desc"}, {"scanner": "asc"}, {"scan_order": "desc"}]
+# the two records of a host in a cycle with a rollover can differ in the last one only
+_SCAN_SORT = [
+    {"@timestamp": "desc"},
+    {"scanner": "asc"},
+    {"scan_order": "desc"},
+    {"ingested_at": "desc"},
+]
 
 
 @dataclass(frozen=True)
@@ -134,6 +141,13 @@ def _in_order(hosts: list[dict[str, Any]], sort: str, order: str) -> list[dict[s
     return [*known, *(host for host in by_name if host[sort] is None)]
 
 
+class _Records(NamedTuple):
+    """What JAVV knows of one host from one scanner."""
+
+    newest: dict[str, Any]
+    last: dict[str, Any] | None  # the last scan whose findings count
+
+
 class HostList(HostFindings):
     """The reads of the list, for one request. The counts use the searches of `HostFindings`."""
 
@@ -156,6 +170,11 @@ class HostList(HostFindings):
         between the two, the host was in the cluster, but this scan did not exist."""
         return self.t is not None and time_of(record["@timestamp"]) > self.t
 
+    def _has_its_scan(self, record: Mapping[str, Any]) -> bool:
+        """False for a late scan too: a newer one came before it, so it changed no finding."""
+        scanned = record["state"] == "scanned" and record.get("applied") is not False
+        return scanned and not self._after(record)
+
     async def _each(self) -> tuple[dict[str, list[str]], list[dict[str, Any]]]:
         """The names by scanner, and each host in the cluster with no counts. Of the filters, only
         the one on the scanner applies here. It changes the parts of a host and not its kernel, so
@@ -169,20 +188,16 @@ class HostList(HostFindings):
             newest = await self.records.newest(everybody)
             # most hosts have their last scan in the newest record
             earlier = {
-                scanner: [
-                    name
-                    for name, record in mine.items()
-                    if record["state"] != "scanned" or self._after(record)
-                ]
+                scanner: [name for name, record in mine.items() if not self._has_its_scan(record)]
                 for scanner, mine in newest.items()
             }
             scans = await self.records.last_scans(earlier)
         limit = (self.t or self.now) - timedelta(days=stale_after.freshness_days)
-        by_host: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(dict)
+        by_host: dict[str, dict[str, _Records]] = defaultdict(dict)
         for scanner, mine in newest.items():
             for name, record in mine.items():
-                last = scans[scanner].get(name) if name in earlier[scanner] else record
-                by_host[name][scanner] = [record] if last is None else [record, last]
+                last = record if self._has_its_scan(record) else scans[scanner].get(name)
+                by_host[name][scanner] = _Records(record, last)
         hosts = of_scanners(everybody, self.filters)
         chosen = {name for names in hosts.values() for name in names}
         return hosts, [
@@ -192,38 +207,53 @@ class HostList(HostFindings):
     def _row(
         self,
         name: str,
-        scanners: Mapping[str, list[dict[str, Any]]],
+        scanners: Mapping[str, _Records],
         chosen: Collection[str],
         limit: datetime,
     ) -> dict[str, Any]:
-        """One host, with a part for each scanner in `chosen`. `scanners` has the newest record of
-        each scanner, and its last scan if JAVV has one."""
-        records = [record for mine in scanners.values() for record in mine]
-        records.sort(key=lambda r: (not self._after(r), time_of(r["@timestamp"])), reverse=True)
-        # these three belong together: a host that started again has a new kernel, and the restart
-        # mark of an older record is about the old one
-        system = next((r for r in records if r.get("os") or r.get("kernel")), {})
+        """One host, with a part for each scanner in `chosen`."""
+        records = self._newest_first(scanners.values())
+
+        def newest(field: str) -> Any:
+            return next((value for r in records if (value := r.get(field))), None)
+
+        # a host that started again has a new kernel, and an older mark is about the old one. The
+        # end of a cycle names a kernel with no mark, so it must not hide the mark of a scan
+        kernel = newest("kernel")
+        marks = (r.get("restart_needed") for r in records if (r.get("kernel") or None) == kernel)
         by_scanner = {}
         for scanner, mine in sorted(scanners.items()):
             if scanner not in chosen:
                 continue
-            last = mine[1]["@timestamp"] if len(mine) == 2 else None
+            last = None if mine.last is None else mine.last["@timestamp"]
             by_scanner[scanner] = {
-                "state": mine[0]["state"],
-                "reason": mine[0].get("reason"),
+                "state": mine.newest["state"],
+                "reason": mine.newest.get("reason"),
                 "last_scan_at": last,
                 "stale": None if last is None else time_of(last) < limit,
             }
         times = [of["last_scan_at"] for of in by_scanner.values() if of["last_scan_at"]]
         return {
             "host_id": name,
-            "host_group": next((r["host_group"] for r in records if r.get("host_group")), None),
-            "os": system.get("os") or None,
-            "kernel": system.get("kernel") or None,
-            "restart_needed": system.get("restart_needed"),
+            "host_group": newest("host_group"),
+            "os": newest("os"),
+            "kernel": kernel,
+            "restart_needed": next((mark for mark in marks if mark is not None), None),
             "last_scan_at": max(times, key=time_of, default=None),
             "by_scanner": by_scanner,
         }
+
+    def _newest_first(self, scanners: Iterable[_Records]) -> list[dict[str, Any]]:
+        """In one scanner, the `scan_order` decides, because its clock can go back. The orders of
+        two scanners do not compare, so their times decide. A record after T comes last."""
+        each = []
+        for newest, last in scanners:
+            records = [newest] if last is None else [newest, last]
+            times = [time_of(record["@timestamp"]) for record in records]
+            for n, record in enumerate(records):
+                each.append((not self._after(record), max(times[n:]), record))
+        each.sort(key=lambda one: one[:2], reverse=True)  # the order of two equal ones stays
+        return [record for _, _, record in each]
 
     async def list_page(self, *, size: int, offset: int, sort: str, order: str) -> dict[str, Any]:
         """`{hosts, total}`. `total` is the number of hosts that the filters keep."""
@@ -239,7 +269,7 @@ class HostList(HostFindings):
             async with self._view(mine := only_hosts(hosts, page)) as pit_id:
                 counts = await self._counts(mine, pit_id)
         else:
-            async with self._view(mine := only_hosts(hosts, kept)) as pit_id:
+            async with self._view(mine := only_hosts(hosts, kept), searches=2) as pit_id:
                 ranked = await self._ranked(mine, pit_id, order=order)
                 no_finding = sorted(kept.keys() - set(ranked))
                 names = ranked + no_finding if order == "desc" else no_finding + ranked
@@ -252,12 +282,11 @@ class HostList(HostFindings):
     def _with_counts(
         self, host: dict[str, Any], counts: Mapping[str, dict[str, int]]
     ) -> dict[str, Any]:
-        """A scanner that never scanned the host has no counts: 0 findings is the result of a
-        scan. But its findings stay when the retention deletes the record of the last scan."""
+        """0 findings is the result of a scan. When JAVV knows no scan of the host, it has no
+        counts. But its findings stay when the retention deletes the record of the last scan."""
         by_scanner = {}
         for scanner, of in host["by_scanner"].items():
-            scanned = of["state"] == "scanned" or of["last_scan_at"] is not None
-            nothing = host_counts({}, 0, 0) if scanned else None
+            nothing = None if of["last_scan_at"] is None else host_counts({}, 0, 0)
             by_scanner[scanner] = of | {"counts": counts.get(scanner, nothing)}
         return host | {"by_scanner": by_scanner}
 
@@ -266,7 +295,8 @@ class HostList(HostFindings):
     ) -> dict[str, Any]:
         """`{facets}`, and `more` for a value search. `count` is a number of hosts, and `by_scanner`
         the hosts of each scanner. Most hosts have two scanners, so `count` is not their sum."""
-        chosen = list(LIST_FACET_FIELDS) if fields is None else fields
+        # each field one time: this loop holds the event loop
+        chosen = list(LIST_FACET_FIELDS) if fields is None else list(dict.fromkeys(fields))
         if bad := [f for f in chosen if f not in LIST_FACET_FIELDS]:
             raise ValueError(f"not facetable (whitelist {LIST_FACET_FIELDS}): {bad}")
         if contains is not None and (len(chosen) != 1 or chosen[0] not in LIST_SEARCHABLE_FACETS):
@@ -288,8 +318,9 @@ class HostList(HostFindings):
         self, host_id: str, *, scanner: str | None, size: int, cursor: str | None
     ) -> dict[str, Any]:
         """`{data, next_cursor, total}`: the scans of one host, from the newest to the oldest, also
-        the cycles with no scan of it. A new record comes before the cursor, so the walk needs no
-        PIT. A host that left the cluster keeps its scans."""
+        the cycles with no scan of it. A new cycle comes before the cursor, so the walk has no PIT.
+        But a push that arrives after the end of its cycle replaces a record, and the walk can show
+        that cycle two times. A host that left the cluster keeps its scans."""
         of_host = [{"term": {"kind": "host"}}, {"term": {"host_id": host_id}}]
         of_host += [] if scanner is None else [{"term": {"scanner": scanner}}]
         body: dict[str, Any] = {
@@ -300,7 +331,7 @@ class HostList(HostFindings):
             "_source": list(SCAN_FIELDS),
         }
         if cursor is not None:
-            body["search_after"] = decode_cursor(cursor, (int, str, int))
+            body["search_after"] = decode_cursor(cursor, (int, str, int, int))
         with self.steps.step("search"):
             try:
                 found = await self.records.search(body)

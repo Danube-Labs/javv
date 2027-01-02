@@ -36,7 +36,10 @@ _SCANNED = {"term": {"state": "scanned"}}
 # of two records in one cycle (docs/engineering/INDEX-MAP.md), a scan counts more than no scan, and
 # `scanned` is the last state in the order of the words
 _NEWEST = [{"scan_order": "desc"}, {"state": "desc"}, {"ingested_at": "desc"}]
-_RECORD = ["@timestamp", "host_id", "host_group", "os", "kernel", "restart_needed"]
+_RECORD = ["@timestamp", "host_id", "state", "reason", "applied"]
+_RECORD += ["host_group", "os", "kernel", "restart_needed"]
+# a late scan changed no finding, because a newer one came before it
+_LATE = {"term": {"applied": False}}
 
 
 async def hosts_in_cluster(
@@ -123,8 +126,10 @@ class HostRecords:
         return await self._one_for_each(hosts, [self.here])
 
     async def last_scans(self, hosts: Mapping[str, list[str]]) -> dict[str, dict[str, Any]]:
-        """scanner -> host -> the record of its last scan, also of an old cycle."""
-        return await self._one_for_each(hosts, [{"term": {"kind": "host"}}, _SCANNED, *self.until])
+        """scanner -> host -> the record of its last scan whose findings count, also of an old
+        cycle."""
+        scans = [{"term": {"kind": "host"}}, _SCANNED, *self.until]
+        return await self._one_for_each(hosts, [*scans, {"bool": {"must_not": [_LATE]}}])
 
     async def _one_for_each(
         self, hosts: Mapping[str, list[str]], of: list[dict[str, Any]]
@@ -145,7 +150,7 @@ class HostRecords:
                 "query": {"bool": {"filter": [*mine, *of]}},
                 "collapse": {"field": "host_id"},
                 "sort": _NEWEST,
-                "_source": [*_RECORD, "state", "reason"],
+                "_source": _RECORD,
             }
             found = await self.search(body, filter_path="hits.hits._source")
             return [hit["_source"] for hit in found.get("hits", {}).get("hits", [])]

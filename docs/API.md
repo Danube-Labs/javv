@@ -675,7 +675,9 @@ ended up to that time. These rules are different from a read now:
   counts one time.
 - A push that runs now, or that stopped, makes a copy of each finding that it changed. When the hosts
   of the read have more than 65,535 such copies for that time, the read gets 503 with `Retry-After: 5`.
-  Without this limit, its counts can be wrong. Of the filters, only `scanner` makes this number smaller.
+  Without this limit, its counts can be wrong. Of the filters of the findings, only `scanner` makes this number
+  smaller. In the list of the hosts, the filters make it smaller too. Each order but `severity` counts only the hosts
+  of the page.
 
 These filters apply to the endpoints of the findings:
 
@@ -708,7 +710,7 @@ Each read of now writes one `host read` line to the log:
 | `total_ms` | The time of the full read |
 | `hosts_ms` | The time to find the hosts in the cluster |
 | `records_ms` | For `list` and `list_facets`: the time to read the newest record of each host |
-| `open_ms` | The time to open the search of a first page |
+| `open_ms` | The time to open the search of a first page. The top hosts and the list by `severity` also have it. |
 | `search_ms` | The time of the search |
 | `order_ms`, `counts_ms` | For `list` and `top_hosts`, in place of `search_ms`: the time to put the hosts in order, and the time to count their findings |
 
@@ -731,7 +733,8 @@ A host has one row in `GET /api/v1/hosts`, also when two scanners know it:
 | Field | What it gives |
 |---|---|
 | `host_id`, `host_group` | The name of the host and its node pool |
-| `os`, `kernel`, `restart_needed` | The system, the kernel that runs, and `true` when a newer kernel is installed. The three values come from one record: the newest one of all scanners that names a system. |
+| `os`, `kernel` | The system, and the kernel that runs |
+| `restart_needed` | `true` when a newer kernel is installed than `kernel`. `null` when no scan of this kernel told it. |
 | `last_scan_at` | The newest scan of the scanners in `by_scanner` |
 | `by_scanner` | For each scanner that knows the host: `state`, `reason`, `last_scan_at`, `stale` and `counts` |
 
@@ -740,13 +743,19 @@ A host has one row in `GET /api/v1/hosts`, also when two scanners know it:
 - `stale` is `true` when the last scan is older than `freshness_days`
   ([Staleness](CONFIGURATION.md#staleness)). At a past time, it is the age at that time, with the
   setting of now.
+- `host_group`, `os` and `kernel` come from the newest record that has the value, of all scanners. The
+  filter `scanner` does not change them.
 - `counts` has `crit`, `high`, `med`, `low`, `negligible`, `unknown`, `total`, `fixable` and
   `package_count`. They are the findings that `GET /api/v1/hosts/findings` gives.
-- **A host that the scanner never scanned** has `null` in `counts`, and not 0. A host with a clean
-  scan has 0.
+- **No scan is not 0 findings.** A host with a clean scan has 0 in `counts`. When JAVV knows no scan of
+  the host by this scanner, `counts` is `null`.
 - **A host with no scan in the newest cycle** keeps the counts of its last scan.
 - `last_scan_at` and `stale` are `null` when JAVV has no record of a scan. This is also the case when
-  the retention deleted the record. The counts stay.
+  the retention deleted the record. The findings stay, so a host with findings keeps its counts.
+- A scan that arrived after a newer one (`late`) changed no finding. So it does not count as the last
+  scan.
+- A second scan in the same cycle replaces the record of the host. For a time between the two scans,
+  `last_scan_at` is the scan before them, or `null`. With `null` and no findings, `counts` is `null` too.
 - With `sort=severity`, the order adds the findings of the scanners. The hosts with no finding come
   last with `desc`, and first with `asc`. In the other orders, a host with no value comes last.
 - The pages come from separate requests. Thus a new scan between two requests can move a host to
@@ -781,6 +790,7 @@ starts at that time.
 - `report_entries` is the number of findings in the report of the scanner.
 - `applied` is `false` for a scan that arrived after a newer one. It did not change the findings.
 - When the index of the records rolls over in the middle of a cycle, the cycle can have two rows.
+- When a push arrives after the end of its cycle and during your walk, its cycle can show two times.
 
 ### Findings: triage and decisions
 
@@ -1148,7 +1158,7 @@ error. The last step in the line is the one that failed.
 `POST /api/v1/ingest/host-run` accepts the hosts of one scan cycle from one scanner, each with its state.
 The scanner sends it one time, after the last push of the cycle. The body can have
 `Content-Encoding: gzip`. [Body of the end of a host cycle](INGEST-CONTRACT.md#body-of-the-end-of-a-host-cycle)
-gives the fields. No other endpoint gives this data yet, and no screen shows it.
+gives the fields. [Hosts: read](#hosts-read) gives the hosts with their states. No screen shows them yet.
 
 The backend does the checks of [Ingest a scan](#ingest-a-scan), in the same order and with the same
 limits. The token needs `push:hosts`. The call counts for the rate limit of the token, and a refused call

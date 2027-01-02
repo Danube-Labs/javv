@@ -767,12 +767,8 @@ async def test_each_read_logs_its_size_and_its_steps(
     assert page["hosts"] == groups["hosts"] == len(each_host) and grype["hosts"] == 3
     assert (empty["hosts"], empty["rows"]) == (0, 0)
     assert none["rows"] == 0 < top["rows"] <= top["hosts"]
-    assert {k for k in top if k.endswith("_ms")} == {
-        "total_ms",
-        "hosts_ms",
-        "order_ms",
-        "counts_ms",
-    }
+    want = {"total_ms", "hosts_ms", "open_ms", "order_ms", "counts_ms"}
+    assert {k for k in top if k.endswith("_ms")} == want
     steps = {k for k in page if k.endswith("_ms")}
     assert steps == {"total_ms", "hosts_ms", "open_ms", "search_ms"}
     for entry in capture.entries:

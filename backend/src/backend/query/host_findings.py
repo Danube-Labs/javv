@@ -495,10 +495,14 @@ class HostFindings:
         return opened["pit_id"]
 
     @asynccontextmanager
-    async def _view(self, hosts: Mapping[str, list[str]]) -> AsyncIterator[str | None]:
-        """The PIT of a read that is no walk, for a past time only. One search of now sees the rows
-        of one moment without it, and no other search must agree with them."""
-        pit_id = None if self.t is None or not hosts else await self._open()
+    async def _view(
+        self, hosts: Mapping[str, list[str]], *, searches: int = 1
+    ) -> AsyncIterator[str | None]:
+        """The PIT of a read that is no walk. One search of now sees the rows of one moment without
+        it. A read at a past time has more searches, and so has a read of now with an order and
+        its counts (`searches`): a push between the two must not change the rows."""
+        needed = bool(hosts) and (self.t is not None or searches > 1)
+        pit_id = await self._open() if needed else None
         if pit_id is None:
             yield None
             return
@@ -656,7 +660,7 @@ class HostFindings:
     ) -> dict[str, Any]:
         """`{facets}`, and `more` for a value search. One search for each scanner, at one time: with
         1,000 hosts, one search for the two took 4 times as long (issue 1461)."""
-        chosen = list(FACET_FIELDS) if fields is None else fields
+        chosen = list(FACET_FIELDS) if fields is None else list(dict.fromkeys(fields))
         if bad := [f for f in chosen if f not in FACET_FIELDS]:
             raise ValueError(f"not facetable (whitelist {FACET_FIELDS}): {bad}")
         if contains is not None and (len(chosen) != 1 or chosen[0] not in SEARCHABLE_FACETS):
@@ -717,7 +721,7 @@ class HostFindings:
         """`{hosts}`: at most 100, from the most critical findings to the fewest, then by high,
         medium and low ones. A host with none of the four is not a row, as on Riskiest images."""
         hosts = await self._hosts()
-        async with self._view(hosts) as pit_id:
+        async with self._view(hosts, searches=2) as pit_id:
             names = await self._ranked(hosts, pit_id, size=TOP_HOSTS_SIZE)
             counts = await self._counts(only_hosts(hosts, names), pit_id)
         data = [

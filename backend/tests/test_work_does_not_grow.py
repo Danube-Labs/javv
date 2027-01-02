@@ -285,6 +285,12 @@ async def _seed_hosts(client: AsyncOpenSearch, cluster: str, hosts: int, finding
         if names:
             scanned = [{"host_id": name, "state": "scanned"} for name in names]
             await close_host_run(client, HostRun.model_validate({**cycle, "hosts": scanned}))
+            if order == 2:
+                # nobody scans the hosts in a third cycle, so the list also reads their last scans
+                later = {"scan_run_id": "hosts-3", "scan_order": 3, "last_seen_at": NOW.isoformat()}
+                none = [{"host_id": n, "state": "not_scanned", "reason": "a_reason"} for n in names]
+                run = HostRun.model_validate({**cycle, **later, "hosts": none})
+                await close_host_run(client, run)
     await client.indices.refresh(
         index=f"javv-host-findings-{cluster}-*,javv-host-scans-{cluster}-*"
     )

@@ -21,7 +21,7 @@ from opensearchpy import AsyncOpenSearch
 
 from backend.jobs.staleness import StalenessTimers, write_staleness_timers
 from backend.models.envelope import HostEnvelope, HostRun
-from backend.query import host_findings, hosts
+from backend.query import host_findings, host_list, hosts
 from backend.query.host_list import (
     LIST_FACET_FIELDS,
     LIST_SEARCHABLE_FACETS,
@@ -193,17 +193,19 @@ def model_of(pushes: list[Push], t: datetime, *, days: float = 3) -> list[dict[s
         records = sorted(
             (r for mine in scanners.values() for r in mine), key=lambda r: r["time"], reverse=True
         )
-        system = next((r for r in records if r["os"] or r["kernel"]), defaultdict(lambda: None))
+        newest = {
+            field: next((r[field] for r in records if r[field]), None)
+            for field in ("host_group", "os", "kernel")
+        }
+        marks = [r["restart_needed"] for r in records if r["kernel"] == newest["kernel"]]
         last = {
             s: [r["time"] for r in mine if r["state"] == "scanned"] for s, mine in scanners.items()
         }
         model.append(
             {
                 "host_id": name,
-                "host_group": next((r["host_group"] for r in records if r["host_group"]), None),
-                "os": system["os"],
-                "kernel": system["kernel"],
-                "restart_needed": system["restart_needed"],
+                **newest,
+                "restart_needed": next((mark for mark in marks if mark is not None), None),
                 "last_scan_at": max((times[0] for times in last.values() if times), default=None),
                 "by_scanner": {
                     scanner: {
@@ -422,9 +424,41 @@ async def test_a_host_that_started_again_loses_the_restart_mark_of_the_old_kerne
     end = _cycle(cluster, "trivy", 2, _at(6), a="not_scanned")
     await _write(client, scan, _end(end, a={"kernel": "6.8.0-45"}))
     (host,) = (await _get(http, URL, cluster))["hosts"]
-    # no value of two records together. But the node pool is not a part of the system
-    assert (host["kernel"], host["os"], host["restart_needed"]) == ("6.8.0-45", None, None)
-    assert host["host_group"] == "blue"
+    assert (host["kernel"], host["restart_needed"]) == ("6.8.0-45", None)
+    # the record with the new kernel does not tell these two
+    assert (host["os"], host["host_group"]) == ("Ubuntu", "blue")
+
+
+async def test_a_record_with_no_mark_or_kernel_does_not_hide_the_ones_of_a_scan(env: Any) -> None:
+    """The end of a cycle has no restart mark. With `grype` always after `trivy`, no host would show
+    its mark."""
+    login, client = env
+    http = await login()
+    for known in ({"kernel": "6.8.0-40"}, {"os": "Ubuntu"}):
+        cluster = _new_cluster()
+        scan = _scan(cluster, "trivy", "a", 1, _at(0), _one())
+        end = _cycle(cluster, "grype", 1, _at(6), a="not_supported")
+        await _write(
+            client,
+            _with(scan, kernel="6.8.0-40", os="Ubuntu", restart_needed=True),
+            _end(end, a=known),
+        )
+        (host,) = (await _get(http, URL, cluster, restart_needed="true"))["hosts"]
+        assert (host["kernel"], host["os"]) == ("6.8.0-40", "Ubuntu")
+
+
+async def test_in_one_scanner_the_scan_order_decides_and_not_the_time(env: Any) -> None:
+    """The clock of the scanner went back between the two."""
+    login, client = env
+    http, cluster = await login(), _new_cluster()
+    end = _cycle(cluster, "trivy", 2, _at(4), a="not_scanned")
+    await _write(
+        client,
+        _with(_scan(cluster, "trivy", "a", 1, _at(5), _one()), kernel="old"),
+        _end(end, a={"kernel": "new"}),
+    )
+    (host,) = (await _get(http, URL, cluster))["hosts"]
+    assert (host["by_scanner"]["trivy"]["state"], host["kernel"]) == ("not_scanned", "new")
 
 
 async def test_a_host_has_no_counts_before_its_first_scan_and_0_after_a_clean_one(env: Any) -> None:
@@ -477,6 +511,12 @@ async def test_the_retention_deletes_the_last_scan_and_not_the_counts(env: Any) 
     (host,) = (await _get(http, URL, cluster))["hosts"]
     part = host["by_scanner"]["trivy"]
     assert (part["last_scan_at"], part["stale"], part["counts"]["total"]) == (None, None, 1)
+    # with no record, JAVV does not know that a host with no finding had a clean scan
+    await ingest_host(client, _scan(cluster, "trivy", "a", 3, _at(9), []))
+    await _write(client, _cycle(cluster, "trivy", 4, _at(12), a="not_scanned"))
+    await client.delete_by_query(index=records, body=body, params={"refresh": "true"})
+    (host,) = (await _get(http, URL, cluster))["hosts"]
+    assert host["by_scanner"]["trivy"]["counts"] is None
 
 
 async def test_a_second_scan_in_a_cycle_does_not_give_its_time_to_the_past(env: Any) -> None:
@@ -499,7 +539,7 @@ async def test_a_second_scan_in_a_cycle_does_not_give_its_time_to_the_past(env: 
         assert (part["state"], part["last_scan_at"]) == ("scanned", _at(scan))
         assert (host["kernel"], part["counts"]["total"]) == (kernel, total)
 
-    # with no older scan, JAVV knows no time. But the cycle tells that somebody scanned the host
+    # with no older scan and no finding, JAVV does not know if the first scan was clean
     cluster = _new_cluster()
     await _write(
         client,
@@ -509,8 +549,42 @@ async def test_a_second_scan_in_a_cycle_does_not_give_its_time_to_the_past(env: 
     )
     (host,) = (await _get(http, URL, cluster, as_of=_at(7).isoformat()))["hosts"]
     part = host["by_scanner"]["trivy"]
-    assert (part["state"], part["last_scan_at"]) == ("scanned", None)
-    assert part["counts"] == _counts([])
+    assert (part["state"], part["last_scan_at"], part["counts"]) == ("scanned", None, None)
+
+
+async def test_a_host_does_not_look_clean_before_its_first_scan(env: Any) -> None:
+    """Its scan arrives after the end of the cycle, and replaces the record of a host with no
+    scan."""
+    login, client = env
+    http, cluster = await login(), _new_cluster()
+    await _write(client, _cycle(cluster, "trivy", 1, _at(6), a="not_scanned"))
+    for push in (None, _scan(cluster, "trivy", "a", 1, _at(9), _one())):
+        if push is not None:
+            await _write(client, push)
+        (host,) = (await _get(http, URL, cluster, as_of=_at(7).isoformat()))["hosts"]
+        part = host["by_scanner"]["trivy"]
+        assert (part["last_scan_at"], part["counts"]) == (None, None)
+
+
+async def test_a_late_scan_gives_no_counts_and_no_time(env: Any) -> None:
+    """A newer scan came before it, so its findings never counted."""
+    login, client = env
+    http, cluster = await login(), _new_cluster()
+    await _write(client, _scan(cluster, "trivy", "a", 5, _at(5), _one()))
+    await _write(client, _scan(cluster, "trivy", "a", 4, _at(4), _one()))
+
+    async def part(hours: float) -> dict[str, Any]:
+        (host,) = (await _get(http, URL, cluster, as_of=_at(hours).isoformat()))["hosts"]
+        return _plain(host)["by_scanner"]["trivy"]
+
+    late = await part(4.5)
+    assert (late["last_scan_at"], late["counts"]) == (None, None)
+    await _write(client, _scan(cluster, "trivy", "b", 1, _at(1), _one()))
+    await _write(client, _cycle(cluster, "trivy", 6, _at(6), a="not_scanned"))
+    after = await part(7)
+    assert (after["last_scan_at"], after["counts"]["total"]) == (_at(5), 1)
+    scans = (await _get(http, f"{URL}/scans", cluster, host_id="a", scanner="trivy"))["data"]
+    assert [row["applied"] for row in scans] == [None, True, False]
 
 
 async def test_a_host_with_two_records_in_one_cycle_shows_its_scan(env: Any) -> None:
@@ -523,6 +597,43 @@ async def test_a_host_with_two_records_in_one_cycle_shows_its_scan(env: Any) -> 
     page = await _get(http, URL, cluster)
     part = page["hosts"][0]["by_scanner"]["trivy"]
     assert (page["total"], part["state"], part["reason"]) == (1, "scanned", None)
+
+
+@pytest.mark.parametrize("scan_first", [True, False])
+async def test_the_order_of_two_records_in_one_cycle_does_not_count(
+    env: Any, scan_first: bool
+) -> None:
+    """A scan counts more than no scan. Of two scans, the newer one counts."""
+    login, client = env
+    http, cluster = await login(), _new_cluster()
+    scan = _with(_scan(cluster, "trivy", "a", 1, _at(0), _one()), kernel="first")
+    other: Push = _cycle(cluster, "trivy", 1, _at(0), a="not_scanned")
+    if scan_first:
+        # without the end of a cycle, a record of no scan does not count at all
+        await _write(client, scan, _cycle(cluster, "trivy", 1, _at(0), a="scanned"))
+        await client.indices.rollover(alias=f"javv-host-scans-{cluster}", body={})
+        body = {"query": {"term": {"kind": "host"}}}
+        found = await client.search(index=f"javv-host-scans-{cluster}-*", body=body)
+        (hit,) = found["hits"]["hits"]
+        later = {"state": "not_scanned", "reason": "a", "ingested_at": "2099-01-01T00:00:00Z"}
+        record = hit["_source"] | later
+        alias = f"javv-host-scans-{cluster}"
+        await client.index(index=alias, body=record, params={"refresh": "true"})
+    else:
+        await _write(client, other)
+        await client.indices.rollover(alias=f"javv-host-scans-{cluster}", body={})
+        await _write(client, scan)
+    page = await _get(http, URL, cluster)
+    assert page["hosts"][0]["by_scanner"]["trivy"]["state"] == "scanned"
+    # the walk has the two records, also when each page ends between them
+    pages = await _walk(http, f"{URL}/scans", cluster, host_id="a", size=1)
+    states = [row["state"] for page in pages for row in page["data"]]
+    assert (
+        sorted(states) == ["not_scanned", "scanned"] and len(states) == pages[0]["total"]["value"]
+    )
+    await client.indices.rollover(alias=f"javv-host-scans-{cluster}", body={})
+    await _write(client, _with(scan, kernel="second"))
+    assert (await _get(http, URL, cluster))["hosts"][0]["kernel"] == "second"
 
 
 async def test_a_scanner_that_ends_no_cycle_has_one_record_for_each_host(env: Any) -> None:
@@ -602,6 +713,52 @@ async def test_the_list_counts_the_findings_of_its_page_only(
         await _get(http, URL, world.cluster, sort=sort, size=2)
     # a host that nobody scanned has no findings to count
     assert len(sizes) == len(LIST_SORTS) and max(sizes) == 2
+
+
+@pytest.mark.parametrize("url", [URL, f"{URL}/findings/top-hosts"])
+async def test_a_push_between_the_order_and_the_counts_changes_neither(
+    env: Any, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    login, client = env
+    http, cluster, real = await login(), _new_cluster(), client.search
+    critical = [e | {"severity": "Critical"} for e in _one()]
+    await _write(
+        client,
+        _scan(cluster, "trivy", "a", 1, _at(0), critical),
+        _scan(cluster, "trivy", "b", 1, _at(0), _one()),
+    )
+    before = await _get(http, url, cluster)
+
+    pushes = [_scan(cluster, "trivy", "a", 2, _at(1), [])]
+
+    async def search(**kw: Any) -> Any:
+        found = await real(**kw)
+        if pushes and "shard_size" in str(kw["body"]):  # the order
+            await _write(client, pushes.pop())
+        return found
+
+    monkeypatch.setattr(client, "search", search)
+    pits = _pits(client, monkeypatch)
+    assert await _get(http, url, cluster) == before
+    assert await _get(http, url, cluster) != before
+    assert not pits
+
+
+async def test_a_field_that_comes_many_times_counts_one_time(
+    env: Any, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The backend counts the hosts itself, and each time holds all other requests."""
+    counted: list[str] = []
+    real = host_list._count
+
+    def count(found: Any, field: str) -> Any:
+        counted.append(field)
+        return real(found, field)
+
+    monkeypatch.setattr(host_list, "_count", count)
+    http = await env[0]()
+    await _get(http, f"{URL}/facets", world.cluster, fields=["kernel"] * 50 + ["os"])
+    assert counted == ["kernel", "os"]
 
 
 async def test_a_cluster_with_more_hosts_than_one_search_gives(
@@ -781,8 +938,8 @@ async def test_each_route_needs_a_session_and_a_cluster(env: Any, world: World, 
         ("/scans", {}),
         ("/scans", {"host_id": "a", "cursor": "bad"}),
         ("/scans", {"host_id": "a", "cursor": encode_cursor([1, "trivy"])}),
-        ("/scans", {"host_id": "a", "cursor": encode_cursor([1, "trivy", True])}),
-        ("/scans", {"host_id": "a", "cursor": encode_cursor([2**70, "trivy", 1])}),
+        ("/scans", {"host_id": "a", "cursor": encode_cursor([1, "trivy", True, 1])}),
+        ("/scans", {"host_id": "a", "cursor": encode_cursor([2**70, "trivy", 1, 1])}),
     ],
     ids=str,
 )
@@ -860,7 +1017,7 @@ async def test_each_read_logs_its_size_and_its_steps(
     monkeypatch.setattr(host_findings, "log", structlog.wrap_logger(None, processors=[capture]))
     http = await env[0]()
     steps = {
-        "list": {"hosts_ms", "records_ms", "order_ms", "counts_ms"},
+        "list": {"hosts_ms", "records_ms", "open_ms", "order_ms", "counts_ms"},
         "list_facets": {"hosts_ms", "records_ms"},
         "scans": {"search_ms"},
     }
@@ -877,7 +1034,7 @@ async def test_each_read_logs_its_size_and_its_steps(
             assert (entry["event"], entry["read"], entry["log_level"]) == (*event, "info")
             assert (entry["cluster_id"], entry.get("as_of")) == (world.cluster, at.get("as_of"))
             assert entry["hosts"] == (1 if read == "scans" else len(model))
-            want = steps[read] | ({"open_ms", "in_work_ms"} if past and read == "list" else set())
+            want = steps[read] | ({"in_work_ms"} if past and read == "list" else set())
             assert {k for k in entry if k.endswith("_ms")} == want | {"total_ms"}
             assert "node-a" not in str(entry)  # no value of a filter
         page, facets, scans = capture.entries
